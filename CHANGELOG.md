@@ -2,6 +2,10 @@
 
 Repo and deploy changes that are not worth repeating in long-lived READMEs. For what is live in GCP, query project `swiftborder` and refresh [docs/inventory.md](docs/inventory.md).
 
+## 2026-11-30 (commute buddy: wait only when it pays)
+
+- `forecast-api` `?advice=commute`: `decide` no longer waits hours for a small gain (for example 32 min now and 29 min in 3 h used to say "leave at 6 PM"). The earliest slot at or under 30 min (`GOOD_ENOUGH_MIN`) is taken at once. Otherwise waiting must save at least 1 min of crossing per 6 min of waiting (`WAIT_PER_MIN_SAVED`; score `trip + wait / 6`). The span covers the next slots within 2 min of the pick, and "N min expected" is the pick's own trip time. The span can now be a single 30-min slot. `basis` is `good_enough`, `soonest` or `worth_the_wait`; `p25_min` is replaced by `wait_min`, `wait_per_min_saved` and `good_enough_min`. On the 13 Nov 14:57 forecasts, To Singapore changes from 6:40-7:40 PM (30 min) to 3:10-3:40 PM (36 min). Scenarios: [`services/forecastapi/commute_buddy_recommendation.md`](services/forecastapi/commute_buddy_recommendation.md).
+
 ## 2026-11-13 (commute buddy loading)
 
 - `hosting/`: while the Commute Buddy waits for the AI, the card shows the same notice as the forecast charts (spinner, explicit "reading the forecast and writing your advice" text, countdown from 0:30, then "Still processing"). It starts only after the forecast has loaded. The "N min expected" and "slower than usual" pills are vertically centred (`align-items: center`, was `baseline`).

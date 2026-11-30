@@ -48,10 +48,11 @@ METADATA_TOKEN_URL = "http://metadata.google.internal/computeMetadata/v1/instanc
 LOOKAHEAD_DAYS = 21
 GOOD_WINDOW_MIN = 2.0  # a slot within this many minutes of the best counts as "about as good"
 NOW_STALE_MIN = 20  # an older Maps reading is not offered as "leave now"
-# Recommendation (decide): the earliest span of at least WINDOW_MIN whose slots are all in the
-# fastest GOOD_QUANTILE of the reachable slots
-GOOD_QUANTILE = 0.25
-WINDOW_MIN = 60
+# Recommendation (decide): waiting has to pay for itself. Every WAIT_PER_MIN_SAVED minutes of
+# waiting must save at least one minute of crossing, and any slot at or under GOOD_ENOUGH_MIN is
+# taken at once (the earliest one).
+WAIT_PER_MIN_SAVED = float(os.environ.get("WAIT_PER_MIN_SAVED", "6"))
+GOOD_ENOUGH_MIN = float(os.environ.get("GOOD_ENOUGH_MIN", "30"))  # "good time to cross" in SYSTEM_PROMPT
 SLOT_MIN = 30  # forecast step; each slot stands for the 30 minutes from its time
 APPROACH_MIN = int(os.environ.get("APPROACH_MIN", "30"))  # drive from home to the start of the measured route
 
@@ -123,58 +124,53 @@ def latest_now(traffic, series, now=None):
     return {"at": _clock(at), "at_iso": at.isoformat(), "minutes": round(sec / 60.0, 1)}
 
 
-def _quantile(values, q):
-    """Inclusive (linear) quantile, as numpy's default."""
-    xs = sorted(values)
-    pos = (len(xs) - 1) * q
-    lo = int(pos)
-    return xs[lo] + (xs[min(lo + 1, len(xs) - 1)] - xs[lo]) * (pos - lo)
-
-
 def decide(slots, now):
     """The span to recommend, in leave-home times. ``slots`` are leave-home slots, oldest first.
 
     1. Candidates: slots you can still make, leave-home time >= now (the route itself is then at
        least APPROACH_MIN away).
-    2. Good slots: trip time at or below the GOOD_QUANTILE (25th percentile) of the candidates.
-    3. Recommend the earliest run of consecutive good slots spanning at least WINDOW_MIN (1 hour,
-       two 30-min slots) - ``basis: "fastest_quarter"``.
-    4. If no good run is that long, the WINDOW_MIN stretch with the lowest mean trip time -
-       ``basis: "quickest_hour"``.
+    2. Good enough: the earliest candidate with trip time at or below GOOD_ENOUGH_MIN is taken at
+       once - ``basis: "good_enough"``.
+    3. Otherwise wait only if it pays: each candidate scores ``trip + wait / WAIT_PER_MIN_SAVED``
+       (wait = minutes after the soonest candidate) and the lowest score wins, the earliest on a
+       tie. With 6, waiting 30 min must save more than 5 min and 3 hours more than 30 min.
+       ``basis: "soonest"`` when that is the soonest slot, else ``"worth_the_wait"``.
+    4. The span runs from the pick through the following slots that are about as good (within
+       GOOD_WINDOW_MIN of the pick either way) or, for a good-enough pick, still at or below
+       GOOD_ENOUGH_MIN. ``crossing_min`` is the pick's own trip time, leaving at the start.
     """
     cands = [s for s in slots if s["at"] >= now] or slots[-1:]
-    need = max(1, -(-WINDOW_MIN // SLOT_MIN))  # slots per window, rounded up
-    p25 = _quantile([s["min"] for s in cands], GOOD_QUANTILE)
-    good = [s["min"] <= p25 + 1e-9 for s in cands]
-    pick, basis, i = None, "fastest_quarter", 0
-    while i < len(cands):
-        if good[i]:
-            j = i
-            while j + 1 < len(cands) and good[j + 1]:
-                j += 1
-            if j - i + 1 >= need:
-                pick = (i, j)
-                break
-            i = j + 1
-        else:
-            i += 1
-    if pick is None:
-        basis = "quickest_hour"
-        k = min(need, len(cands))
-        starts = range(len(cands) - k + 1)
-        i = min(starts, key=lambda st: sum(c["min"] for c in cands[st:st + k]) / k)
-        pick = (i, i + k - 1)
-    run = cands[pick[0]:pick[1] + 1]
+    t0 = cands[0]["at"]
+
+    def wait(s):
+        return (s["at"] - t0).total_seconds() / 60
+
+    good = next((i for i, s in enumerate(cands) if s["min"] <= GOOD_ENOUGH_MIN + 1e-9), None)
+    best = min(range(len(cands)), key=lambda i: (cands[i]["min"] + wait(cands[i]) / WAIT_PER_MIN_SAVED, i))
+    if good is not None and good <= best:
+        i, basis = good, "good_enough"
+    else:
+        i, basis = best, "soonest" if best == 0 else "worth_the_wait"
+    pick = cands[i]["min"]
+
+    def same(v):  # a later slot belongs to the span: about as good, or still good enough
+        return abs(v - pick) <= GOOD_WINDOW_MIN + 1e-9 or (basis == "good_enough" and v <= GOOD_ENOUGH_MIN + 1e-9)
+
+    j = i
+    while j + 1 < len(cands) and same(cands[j + 1]["min"]):
+        j += 1
+    run = cands[i:j + 1]
     vals = [s["min"] for s in run]
-    first = cands[0]["min"]
     return {
         "basis": basis,
         "window_start_iso": run[0]["at"].isoformat(),
         "window_end_iso": (run[-1]["at"] + datetime.timedelta(minutes=SLOT_MIN)).isoformat(),
-        "crossing_min": round(sum(vals) / len(vals), 1),
+        "crossing_min": round(pick, 1),  # leaving at the start of the span
         "range_min": [round(min(vals), 1), round(max(vals), 1)],
-        "p25_min": round(p25, 1),
-        "saving_vs_soonest_min": round(first - sum(vals) / len(vals), 1),
+        "wait_min": round(wait(run[0])),
+        "saving_vs_soonest_min": round(cands[0]["min"] - pick, 1),
+        "wait_per_min_saved": WAIT_PER_MIN_SAVED,
+        "good_enough_min": GOOD_ENOUGH_MIN,
     }
 
 

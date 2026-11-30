@@ -218,7 +218,7 @@ def test_endpoint_errors(monkeypatch):
     assert _get({"advice": "commute"})[1] == 503
 
 
-# --- recommendation (decide): earliest hour in the fastest quarter -------------------------
+# --- recommendation (decide): good enough, else only wait when it pays -----------------------
 
 T0 = datetime.datetime(2026, 11, 13, 6, 40, tzinfo=UTC)  # 14:40 SGT
 
@@ -246,38 +246,61 @@ def _live(vals):
 
 def test_live_13_nov_to_johor():
     d = _live([36.5, 38.7, 35.3, 39.3, 45.7, 47.1, 48.6, 47.6, 46.8, 46.2])
-    # reachable: leave home 15:10 (route 15:40) onwards; 25th percentile 39.3 -> 15:10, 15:40, 16:10
-    assert d["basis"] == "fastest_quarter" and d["p25_min"] == 39.3
-    assert _span(d) == ("15:10", "16:40") and d["range_min"] == [35.3, 39.3]
+    # reachable from 15:10 (38.7). 15:40 is 35.3: 3.4 min saved is not worth a 30-min wait (needs > 5)
+    assert d["basis"] == "soonest" and _span(d) == ("15:10", "15:40") and d["crossing_min"] == 38.7
 
 
 def test_live_13_nov_to_singapore():
     d = _live([31.8, 35.6, 44.8, 50.5, 49.6, 47.3, 43.6, 36.9, 31.9, 28.5])
-    # 25th percentile 35.6: 15:10 alone is under an hour, so the next good run 18:40-19:10 (to 19:40)
-    assert d["basis"] == "fastest_quarter" and d["p25_min"] == 35.6
-    assert _span(d) == ("18:40", "19:40") and d["range_min"] == [28.5, 31.9] and d["crossing_min"] == 30.2
+    # 15:10 is 35.6. The best later slot, 19:10 at 28.5, saves 7.1 min for a 4-hour wait: go now
+    # (the old rule said 18:40-19:40)
+    assert d["basis"] == "soonest" and _span(d) == ("15:10", "15:40") and d["crossing_min"] == 35.6
+
+
+# Every scenario in commute_buddy_recommendation.md: leave-home slots every 30 min from
+# 15:00 SGT, opened at 15:00. (id, trip minutes per slot, basis, span in SGT, expected min)
+S0 = datetime.datetime(2026, 11, 13, 7, 0, tzinfo=UTC)  # 15:00 SGT
+SCENARIOS = [
+    ("A_flat_then_slightly_better", [32, 32, 32, 32, 32, 32, 29, 29, 29], "soonest", ("15:00", "18:00"), 32),
+    ("B_break_even_waits_not", [38, 33, 40, 45], "soonest", ("15:00", "15:30"), 38),
+    ("C_just_worth_30_min", [38, 32.9, 40, 45], "worth_the_wait", ("15:30", "16:00"), 32.9),
+    ("D_good_enough_now", [28, 22, 18, 17], "good_enough", ("15:00", "17:00"), 28),
+    ("E_good_enough_later", [45, 29, 14, 14], "good_enough", ("15:30", "17:00"), 29),
+    ("F_jam_clears_in_an_hour", [60, 55, 35, 34, 40], "worth_the_wait", ("16:00", "17:00"), 35),
+    ("G_big_jam_worth_3_h", [70, 70, 70, 70, 70, 70, 35, 35], "worth_the_wait", ("18:00", "19:00"), 35),
+    ("H_bad_jam_3_h_not_worth_25", [50, 50, 50, 50, 50, 50, 25, 25], "soonest", ("15:00", "18:00"), 50),
+    ("I_getting_worse", [30.5, 35, 45, 55], "soonest", ("15:00", "15:30"), 30.5),
+    ("J_all_smooth", [25, 20, 18, 22, 29, 31], "good_enough", ("15:00", "17:30"), 25),
+    ("K_small_dip_not_worth_it", [40, 36, 48, 55, 50, 30], "soonest", ("15:00", "15:30"), 40),
+]
+
+
+@pytest.mark.parametrize("values, basis, span, trip", [s[1:] for s in SCENARIOS], ids=[s[0] for s in SCENARIOS])
+def test_scenarios(values, basis, span, trip):
+    d = main.decide(_home(values, S0), S0)
+    assert (d["basis"], _span(d), d["crossing_min"]) == (basis, span, trip)
+
+
+def test_waiting_must_save_a_minute_per_six():
+    # 1 hour later must save more than 10 min: 9.9 is not enough, 10.1 is
+    assert main.decide(_home([40, 45, 30.1], S0), S0)["basis"] == "soonest"  # 30.1 is above good-enough
+    d = main.decide(_home([41, 45, 30.9], S0), S0)  # 41 - 30.9 = 10.1 saved for 60 min
+    assert d["basis"] == "worth_the_wait" and d["wait_min"] == 60 and d["saving_vs_soonest_min"] == 10.1
+
+
+def test_ratio_is_tunable(monkeypatch):
+    monkeypatch.setattr(main, "WAIT_PER_MIN_SAVED", 10.0)  # more patient: 10 min of waiting per minute saved
+    assert main.decide(_home([38, 33, 40, 45], S0), S0)["basis"] == "worth_the_wait"
 
 
 def test_past_slots_are_not_candidates():
     d = main.decide(_home([10, 10, 30, 31, 30, 32, 40]), T0 + datetime.timedelta(minutes=45))
-    assert _span(d)[0] != "14:40" and _sgt(d["window_start_iso"]) >= "15:40"
-
-
-def test_falls_back_to_the_quickest_hour():
-    # the fastest quarter is two separate single slots, so no good run reaches an hour
-    d = main.decide(_home([30, 45, 31, 46, 47, 48, 49, 50]), T0)
-    assert d["basis"] == "quickest_hour" and _span(d) == ("14:40", "15:40")
-
-
-def test_window_is_at_least_an_hour():
-    d = main.decide(_home([40, 39, 20, 41, 42, 43, 44, 45]), T0)
-    start, end = (datetime.datetime.fromisoformat(d[k]) for k in ("window_start_iso", "window_end_iso"))
-    assert end - start >= datetime.timedelta(minutes=60)
+    assert _sgt(d["window_start_iso"]) >= "15:40"
 
 
 def test_decision_is_in_the_facts():
     facts = main.direction_facts(_curve([40, 35, 30], [30, 30, 30])["directions"]["SG_TO_MY"], NOW_POINT, NOW)
-    assert facts["decision"]["basis"] in ("fastest_quarter", "quickest_hour")
+    assert facts["decision"]["basis"] in ("good_enough", "soonest", "worth_the_wait")
 
 
 def test_for_llm_gives_sgt_windows_and_card_rounding():
@@ -288,7 +311,7 @@ def test_for_llm_gives_sgt_windows_and_card_rounding():
     f = main.direction_facts(curve, None, t0 + datetime.timedelta(minutes=17))
     payload = main.for_llm({"calendar": {"weekday": "Friday"}, "directions": {"SG_TO_MY": f}})
     d = payload["directions"]["SG_TO_MY"]
-    assert d["recommended_leave_sgt"] == "3:10–4:40 PM" and d["recommended_trip_min"] == 38  # mean 37.77
+    assert d["recommended_leave_sgt"] == "3:10–3:40 PM" and d["recommended_trip_min"] == 39  # 38.7
 
 
 def test_long_insight_stays_on_one_line():

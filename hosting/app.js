@@ -769,8 +769,8 @@ function clockSvg(f, key, nowMs) {
     return svg;
 }
 
-// forecast-api commute_advisor.decide: the earliest leave-home span of at least an hour whose
-// slots are all in the fastest quarter of the next 5 h (else the quickest hour). A response
+// forecast-api commute_advisor.decide: the first good-enough slot (<= 30 min), else the slot that
+// is worth the wait (each 6 min of waiting must save 1 min), as a leave-home span. A response
 // without `decision` (an older forecast-api) falls back to the plain best window.
 function leaveArcs(f, nowMs) { // [[startMs, endMs, startsNow]]
     const d = f.decision;
