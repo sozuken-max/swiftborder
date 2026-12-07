@@ -1,0 +1,40 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { ROUTES, routesFor } from '../routes.js';
+import { tomtomUrl } from '../tomtom.js';
+
+test('Google calls only the two Woodlands routes (forecast label, free-tier budget)', () => {
+  assert.deepEqual(
+    routesFor('gmaps').map((r) => r.route_id),
+    ['mandai_to_shell_jb', 'jb_to_woodlands']
+  );
+});
+
+test('TomTom calls Woodlands and both Tuas directions', () => {
+  assert.deepEqual(
+    routesFor('tomtom').map((r) => r.route_id),
+    ['mandai_to_shell_jb', 'jb_to_woodlands', 'tuas_sg_to_my', 'tuas_my_to_sg']
+  );
+  const tuas = routesFor('tomtom').filter((r) => r.crossing === 'tuas');
+  assert.deepEqual(tuas.map((r) => r.direction).sort(), ['MY_TO_SG', 'SG_TO_MY']);
+});
+
+test('route ids are unique and every route has a crossing, direction and provider', () => {
+  assert.equal(new Set(ROUTES.map((r) => r.route_id)).size, ROUTES.length);
+  for (const r of ROUTES) {
+    assert.ok(['woodlands', 'tuas'].includes(r.crossing), r.route_id);
+    assert.ok(['SG_TO_MY', 'MY_TO_SG'].includes(r.direction), r.route_id);
+    assert.ok(r.providers.length > 0, r.route_id);
+  }
+});
+
+test('Tuas TomTom requests carry a start heading', () => {
+  for (const r of routesFor('tomtom').filter((x) => x.crossing === 'tuas')) {
+    const heading = new URL(tomtomUrl(r, 'k')).searchParams.get('vehicleHeading');
+    assert.equal(heading, String(r.tomtom_heading), r.route_id);
+  }
+});
+
+test('unknown provider throws', () => {
+  assert.throws(() => routesFor('here'), /unknown provider/);
+});
