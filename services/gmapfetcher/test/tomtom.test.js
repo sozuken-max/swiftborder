@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyTomTomResponse, tomtomUrl } from '../tomtom.js';
+import { applyTomTomResponse, flagOffRoute, tomtomUrl } from '../tomtom.js';
 import { parseFlag } from '../carry.js';
 
 const route = {
@@ -38,6 +38,30 @@ test('url sends vehicleHeading only when the route sets one', () => {
   const url = new URL(tomtomUrl({ ...route, tomtom_heading: 198 }, 'k3y'));
   assert.equal(url.searchParams.get('vehicleHeading'), '198');
   assert.equal(new URL(tomtomUrl({ ...route, tomtom_heading: 0 }, 'k3y')).searchParams.get('vehicleHeading'), '0');
+});
+
+test('via pins go between origin and destination in order', () => {
+  const via = [{ lat: 1.5, lng: 103.7 }, { lat: 1.6, lng: 103.8 }];
+  const url = new URL(tomtomUrl({ ...route, tomtom_via: via }, 'k3y'));
+  assert.equal(
+    url.pathname,
+    '/routing/1/calculateRoute/1.4884465059461982,103.78625911225137:1.5,103.7:1.6,103.8:1.4401375461664851,103.76842889302142/json'
+  );
+});
+
+test('flagOffRoute marks OK rows outside the band and leaves the rest alone', () => {
+  const ok = { ...base, status: 'OK', distance_m: 6610, duration_in_traffic_sec: 900 };
+  assert.equal(flagOffRoute(ok, 6610), ok);
+  assert.equal(flagOffRoute({ ...ok, distance_m: 7600 }, 6610).status, 'OK'); // inside +15% (7,601 m), still OK
+  const uturn = flagOffRoute({ ...ok, distance_m: 8453 }, 6610); // the pre-1.4.1 wrong-carriageway reading
+  assert.equal(uturn.status, 'OFF_ROUTE');
+  assert.equal(uturn.duration_in_traffic_sec, 900); // numbers kept for the record
+  assert.equal(uturn.error_message, 'distance 8453 m outside 5619-7601 m (expected 6610 m)');
+  assert.equal(flagOffRoute({ ...ok, distance_m: 52000 }, 6610).status, 'OFF_ROUTE'); // via Tuas
+  assert.equal(flagOffRoute({ ...ok, distance_m: 4000 }, 6610).status, 'OFF_ROUTE'); // too short
+  const failed = { ...base, status: 'HTTP_429' };
+  assert.equal(flagOffRoute(failed, 6610), failed);
+  assert.equal(flagOffRoute(ok, undefined), ok); // no expected length: unchecked
 });
 
 test('OK reply fills the same columns as a Distance Matrix row', () => {

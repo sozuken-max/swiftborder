@@ -5,6 +5,8 @@
 -- same_road: the two routes are within 300 m of each other. TomTom jb_to_woodlands rows from before
 -- 1.4.1 (vehicleHeading fix, about 8,450 m) come out FALSE; filter on it before comparing durations.
 -- diff_min / diff_pct are TomTom minus Google (positive = TomTom slower).
+-- Woodlands routes only: from gmapfetcher 1.5.0 TomTom also logs Tuas (tuas_sg_to_my, tuas_my_to_sg),
+-- which Google does not call, so those would show up as bins with no Google reading.
 
 CREATE OR REPLACE VIEW `swiftborder.causeway.v_provider_compare`
 AS
@@ -18,7 +20,8 @@ WITH obs AS (
   UNION ALL
   SELECT 'tomtom' AS provider, route_id, direction, observed_at, distance_m, duration_in_traffic_sec, speed_kmh
   FROM `swiftborder.causeway.travel_times_tomtom`
-  WHERE status = 'OK'
+  WHERE route_id IN ('mandai_to_shell_jb', 'jb_to_woodlands')
+    AND status = 'OK'
     AND duration_in_traffic_sec IS NOT NULL
     AND NOT STARTS_WITH(IFNULL(error_message, ''), 'carried_forward')
 ),

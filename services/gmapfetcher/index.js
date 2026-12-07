@@ -4,7 +4,8 @@ import { BigQuery } from '@google-cloud/bigquery';
 import { Storage } from '@google-cloud/storage';
 import { fillMidpoints } from './snapshot.js';
 import { CARRY_TAG, carryForward, parseFlag, parseInterval, toSgtParts } from './carry.js';
-import { applyTomTomResponse, tomtomUrl } from './tomtom.js';
+import { applyTomTomResponse, flagOffRoute, tomtomUrl } from './tomtom.js';
+import { routesFor } from './routes.js';
 
 const MAPS_KEY = process.env.GOOGLE_MAPS_API_KEY;
 const TOMTOM_KEY = process.env.TOMTOM_API_KEY;
@@ -33,26 +34,6 @@ if (TOMTOM_SNAPSHOT_OBJECT === SNAPSHOT_OBJECT) {
 const maps = new Client({});
 const bigquery = new BigQuery();
 const storage = new Storage();
-
-const ROUTES = [
-  {
-    route_id: 'mandai_to_shell_jb',
-    route_name: 'Mandai Rd to Shell after Woodlands checkpoint',
-    direction: 'SG_TO_MY',
-    origin: { lat: 1.4122921412065066, lng: 103.77127314705015 },
-    destination: { lat: 1.4706219584484974, lng: 103.76692293761168 },
-  },
-  {
-    route_id: 'jb_to_woodlands',
-    route_name: 'JB approach to Woodlands (post-checkpoint)',
-    direction: 'MY_TO_SG',
-    origin: { lat: 1.4884465059461982, lng: 103.78625911225137 },
-    destination: { lat: 1.4401375461664851, lng: 103.76842889302142 },
-    // Without a heading TomTom starts on the northbound carriageway and U-turns ~0.9 km north
-    // (8,453 m vs Google's 6,639 m). Facing south-south-west it takes Google's road (6,610 m).
-    tomtom_heading: 198,
-  },
-];
 
 function baseRow(route, observedAt) {
   const sgt = toSgtParts(observedAt);
@@ -136,7 +117,7 @@ async function fetchTomTomRoute(route, observedAt) {
   try {
     const res = await fetch(tomtomUrl(route, TOMTOM_KEY), { signal: AbortSignal.timeout(10000) });
     const body = await res.json().catch(() => null);
-    return applyTomTomResponse(row, res.status, body);
+    return flagOffRoute(applyTomTomResponse(row, res.status, body), route.tomtom_expected_m);
   } catch (err) {
     // The key is in the URL; keep it out of BigQuery and the logs.
     row.error_message = String(err?.message || err).split(TOMTOM_KEY).join('***').slice(0, 1000);
@@ -152,6 +133,7 @@ const PROVIDERS = [
     key: MAPS_KEY,
     keyVar: 'GOOGLE_MAPS_API_KEY',
     fetchRoute,
+    routes: routesFor('gmaps'),
     table: BQ_TABLE,
     snapshotObject: SNAPSHOT_OBJECT,
   },
@@ -161,13 +143,15 @@ const PROVIDERS = [
     key: TOMTOM_KEY,
     keyVar: 'TOMTOM_API_KEY',
     fetchRoute: fetchTomTomRoute,
+    routes: routesFor('tomtom'),
     table: TOMTOM_BQ_TABLE,
     snapshotObject: TOMTOM_SNAPSHOT_OBJECT,
   },
 ];
 
 // Query the last 24h of `table` and overwrite its public JSON snapshot (the website reads Google's).
-async function writeSnapshot(observedAt, table, snapshotObject) {
+// One series per route in `routes`.
+async function writeSnapshot(observedAt, routes, table, snapshotObject) {
   const query = `
     SELECT
       FORMAT_DATETIME('%Y-%m-%dT%H:%M', observed_at_sgt) AS t,
@@ -185,8 +169,8 @@ async function writeSnapshot(observedAt, table, snapshotObject) {
   const [rows] = await bigquery.query({ query, location: BQ_LOCATION });
 
   const series = {};
-  for (const r of ROUTES) {
-    series[r.route_id] = { name: r.route_name, direction: r.direction, points: [] };
+  for (const r of routes) {
+    series[r.route_id] = { name: r.route_name, crossing: r.crossing, direction: r.direction, points: [] };
   }
   for (const row of rows) {
     if (!series[row.route_id]) continue;
@@ -212,12 +196,12 @@ async function writeSnapshot(observedAt, table, snapshotObject) {
   return rows.length;
 }
 
-// One provider's run: fetch both routes, insert into its table, rebuild its snapshot.
+// One provider's run: fetch its routes, insert into its table, rebuild its snapshot.
 // Never throws, so one provider failing cannot stop the other.
 async function runProvider(p, observedAt) {
   if (!p.key) return { error: `${p.keyVar} not set` };
 
-  const rows = await Promise.all(ROUTES.map((r) => p.fetchRoute(r, observedAt)));
+  const rows = await Promise.all(p.routes.map((r) => p.fetchRoute(r, observedAt)));
   const carried = carryForward(rows, FETCH_INTERVAL_MIN);
 
   try {
@@ -235,7 +219,7 @@ async function runProvider(p, observedAt) {
   let snapshotPoints = null;
   let snapshotError = null;
   try {
-    snapshotPoints = await writeSnapshot(observedAt, p.table, p.snapshotObject);
+    snapshotPoints = await writeSnapshot(observedAt, p.routes, p.table, p.snapshotObject);
   } catch (err) {
     snapshotError = String(err?.message || err).slice(0, 500);
     console.error(`[${p.name}] Snapshot write failed:`, snapshotError);
