@@ -8,7 +8,8 @@
 // start point to the opposite carriageway of a dual carriageway and U-turn, which adds distance and time.
 //
 // `tomtom_via` are pins TomTom must pass through, in order (extra locations in calculateRoute). Each Tuas route
-// has one on its own carriageway of the Second Link bridge, so a jam cannot send it round by Woodlands. A pin on
+// has one on its own carriageway of the Second Link bridge, so a jam cannot send it round by Woodlands;
+// mandai_to_shell_jb has one on the BKE before the checkpoint, so it stays on the expressway. A pin on
 // the other carriageway forces a U-turn: with the two pins swapped OSRM gave about 20 km instead of 9.1-9.4 km.
 //
 // `tomtom_expected_m` is the route's normal length. A TomTom reading more than OFF_ROUTE_TOLERANCE away from it
@@ -26,9 +27,14 @@ export const ROUTES = [
     providers: ['gmaps', 'tomtom'],
     origin: { lat: 1.4122921412065066, lng: 103.77127314705015 },
     destination: { lat: 1.4706219584484974, lng: 103.76692293761168 },
+    // BKE northbound, just before the Woodlands Checkpoint entrance, so TomTom cannot leave the expressway and
+    // come back on smaller roads. OSRM snaps it to the BKE 5 m away and gives 7,343 m with or without it (no U-turn).
+    // It holds the SG side only up to this point; the checkpoint and the JB side are not pinned.
+    tomtom_via: [{ lat: 1.4349125529072522, lng: 103.76844827048414 }],
     tomtom_expected_m: 6980,
-    // TomTom picks between a few paths to the same end point: 7,001-8,610 m on 2026-12-07, all via the
-    // Causeway. 8,610 m is +23%, so 15% flagged it. A detour via Tuas would be tens of km.
+    // TomTom picked between a few paths to the same end point before the pin: 7,001-8,610 m on 2026-12-07, all
+    // via the Causeway. 8,610 m is +23%, so 15% flagged it. A detour via Tuas would be tens of km. Tighten once
+    // readings with the pin show the spread.
     tomtom_tolerance: 0.3,
   },
   {

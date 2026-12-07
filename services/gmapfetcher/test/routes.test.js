@@ -69,3 +69,11 @@ test('2026-12-07 TomTom readings: normal paths pass, the Tuas Circus loop does n
   assert.equal(check('mandai_to_shell_jb', 45000), 'OFF_ROUTE'); // via Tuas
   assert.equal(check('jb_to_woodlands', 8453), 'OFF_ROUTE'); // pre-1.4.1 wrong carriageway
 });
+
+test('Woodlands SG to MY passes the BKE pin before the checkpoint; Google requests are unpinned', () => {
+  const r = routesFor('tomtom').find((x) => x.route_id === 'mandai_to_shell_jb');
+  const path = new URL(tomtomUrl(r, 'k')).pathname.split('/')[4];
+  assert.equal(path, '1.4122921412065066,103.77127314705015:1.4349125529072522,103.76844827048414:1.4706219584484974,103.76692293761168');
+  // Distance Matrix has no waypoints: the Google route is the same object but fetchRoute ignores tomtom_via.
+  assert.ok(routesFor('gmaps').some((x) => x.route_id === 'mandai_to_shell_jb'));
+});

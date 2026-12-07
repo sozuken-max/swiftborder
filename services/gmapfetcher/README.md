@@ -24,7 +24,7 @@ sits on the right carriageway, not a TomTom or Google reading.
 
 | `route_id` | Crossing | Direction | Providers | Start, end | OSRM length |
 | --- | --- | --- | --- | --- | --- |
-| `mandai_to_shell_jb` | Woodlands | `SG_TO_MY` | Google, TomTom | Mandai Rd, Shell after the JB checkpoint | see TomTom notes |
+| `mandai_to_shell_jb` | Woodlands | `SG_TO_MY` | Google, TomTom | Mandai Rd, Shell after the JB checkpoint; TomTom pinned on the BKE just before the Woodlands Checkpoint | 7,343 m (OSRM, with or without the pin) |
 | `jb_to_woodlands` | Woodlands | `MY_TO_SG` | Google, TomTom | JB approach, after Woodlands Checkpoint | see TomTom notes |
 | `tuas_sg_to_my` | Tuas | `SG_TO_MY` | TomTom | AYE westbound (1.328305, 103.657788) ~3.1 km before the Tuas Checkpoint fork, E3 just after Sultan Abu Bakar CIQ (Tanjung Kupang); pinned on the bridge's westbound side | 9,108 m with heading 313 |
 | `tuas_my_to_sg` | Tuas | `MY_TO_SG` | TomTom | E3 southbound ~3 km before Sultan Abu Bakar CIQ, AYE just after Tuas Checkpoint; pinned on the bridge's eastbound side | 9,370 m with heading 216 |
@@ -44,6 +44,10 @@ sits on the right carriageway, not a TomTom or Google reading.
   bridge (SG to MY 1.35940, 103.62151; MY to SG 1.35963, 103.62140), so a jam cannot send it round by
   Woodlands. OSRM through each pin gives the same length as without it; with the pins swapped it gives about
   20 km (a U-turn on the bridge), which the off-route check below would flag.
+- **Woodlands BKE pin:** `mandai_to_shell_jb` passes a pin on the northbound BKE just before the Woodlands
+  Checkpoint entrance (1.43491, 103.76845), so TomTom cannot leave the expressway and come back on smaller
+  roads. OSRM snaps it to the BKE (5 m) and the route is the same length through it. It does not hold the path
+  inside the checkpoint or on the JB side. Google cannot be pinned (Distance Matrix has no waypoints).
 - **Off-route check (TomTom only):** each route has `tomtom_expected_m` (Woodlands: TomTom trial readings
   6,980 and 6,610 m; Tuas: the OSRM lengths above). An `OK` reading more than 15% away (`OFF_ROUTE_TOLERANCE`,
   or the route's own `tomtom_tolerance`) is stored with `status = 'OFF_ROUTE'` and its distance and times kept, and `error_message` says why. It is
