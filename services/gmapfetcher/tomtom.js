@@ -2,11 +2,17 @@
 
 export const TOMTOM_ROUTING_URL = 'https://api.tomtom.com/routing/1/calculateRoute';
 
+// A reading further than this fraction from the route's expected length is OFF_ROUTE. A U-turn adds about
+// 1.8 km (+20-27% on these routes); a Woodlands-to-Tuas detour is several times the length.
+export const OFF_ROUTE_TOLERANCE = 0.15;
+
 // Live-traffic car route leaving now. computeTravelTimeFor=all adds noTrafficTravelTimeInSeconds.
 // `route.tomtom_heading` (degrees from north) sets which way the car faces at the origin, so TomTom
 // snaps to the same carriageway as Google instead of starting the wrong way.
+// `route.tomtom_via` pins go between origin and destination; the summary covers the whole route.
 export function tomtomUrl(route, key) {
   const loc = (p) => `${p.lat},${p.lng}`;
+  const locations = [route.origin, ...(route.tomtom_via || []), route.destination].map(loc).join(':');
   const params = new URLSearchParams({
     key,
     traffic: 'true',
@@ -16,7 +22,7 @@ export function tomtomUrl(route, key) {
     computeTravelTimeFor: 'all',
   });
   if (route.tomtom_heading != null) params.set('vehicleHeading', String(route.tomtom_heading));
-  return `${TOMTOM_ROUTING_URL}/${loc(route.origin)}:${loc(route.destination)}/json?${params}`;
+  return `${TOMTOM_ROUTING_URL}/${locations}/json?${params}`;
 }
 
 // Fill a travel_times row from a calculateRoute reply. Same columns as the Distance Matrix row:
@@ -52,4 +58,18 @@ export function applyTomTomResponse(row, httpStatus, body) {
   out.speed_kmh =
     distanceM && trafficSec ? +((distanceM / 1000) / (trafficSec / 3600)).toFixed(2) : null;
   return out;
+}
+
+// An OK row whose distance is outside expectedM +/- tolerance becomes OFF_ROUTE: kept in BigQuery with its
+// numbers, but not OK, so it is never binned, carried forward or put in the snapshot. Other rows pass through.
+export function flagOffRoute(row, expectedM, tolerance = OFF_ROUTE_TOLERANCE) {
+  if (row.status !== 'OK' || !expectedM || row.distance_m == null) return row;
+  const lo = Math.round(expectedM * (1 - tolerance));
+  const hi = Math.round(expectedM * (1 + tolerance));
+  if (row.distance_m >= lo && row.distance_m <= hi) return row;
+  return {
+    ...row,
+    status: 'OFF_ROUTE',
+    error_message: `distance ${row.distance_m} m outside ${lo}-${hi} m (expected ${expectedM} m)`,
+  };
 }

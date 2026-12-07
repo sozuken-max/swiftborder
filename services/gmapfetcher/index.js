@@ -4,7 +4,7 @@ import { BigQuery } from '@google-cloud/bigquery';
 import { Storage } from '@google-cloud/storage';
 import { fillMidpoints } from './snapshot.js';
 import { CARRY_TAG, carryForward, parseFlag, parseInterval, toSgtParts } from './carry.js';
-import { applyTomTomResponse, tomtomUrl } from './tomtom.js';
+import { applyTomTomResponse, flagOffRoute, tomtomUrl } from './tomtom.js';
 import { routesFor } from './routes.js';
 
 const MAPS_KEY = process.env.GOOGLE_MAPS_API_KEY;
@@ -117,7 +117,7 @@ async function fetchTomTomRoute(route, observedAt) {
   try {
     const res = await fetch(tomtomUrl(route, TOMTOM_KEY), { signal: AbortSignal.timeout(10000) });
     const body = await res.json().catch(() => null);
-    return applyTomTomResponse(row, res.status, body);
+    return flagOffRoute(applyTomTomResponse(row, res.status, body), route.tomtom_expected_m);
   } catch (err) {
     // The key is in the URL; keep it out of BigQuery and the logs.
     row.error_message = String(err?.message || err).split(TOMTOM_KEY).join('***').slice(0, 1000);

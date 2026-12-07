@@ -26,8 +26,8 @@ sits on the right carriageway, not a TomTom or Google reading.
 | --- | --- | --- | --- | --- | --- |
 | `mandai_to_shell_jb` | Woodlands | `SG_TO_MY` | Google, TomTom | Mandai Rd, Shell after the JB checkpoint | see TomTom notes |
 | `jb_to_woodlands` | Woodlands | `MY_TO_SG` | Google, TomTom | JB approach, after Woodlands Checkpoint | see TomTom notes |
-| `tuas_sg_to_my` | Tuas | `SG_TO_MY` | TomTom | AYE westbound ~3.1 km before the Tuas Checkpoint fork, E3 just after Sultan Abu Bakar CIQ (Tanjung Kupang) | 9,108 m with heading 313 |
-| `tuas_my_to_sg` | Tuas | `MY_TO_SG` | TomTom | E3 southbound ~3 km before Sultan Abu Bakar CIQ, AYE just after Tuas Checkpoint | 9,370 m with heading 216 |
+| `tuas_sg_to_my` | Tuas | `SG_TO_MY` | TomTom | AYE westbound ~3.1 km before the Tuas Checkpoint fork, E3 just after Sultan Abu Bakar CIQ (Tanjung Kupang); pinned on the bridge's westbound side | 9,108 m with heading 313 |
+| `tuas_my_to_sg` | Tuas | `MY_TO_SG` | TomTom | E3 southbound ~3 km before Sultan Abu Bakar CIQ, AYE just after Tuas Checkpoint; pinned on the bridge's eastbound side | 9,370 m with heading 216 |
 
 - **Why Google stays on Woodlands only:** the Woodlands rows are the forecast's label, and 2 routes every
   20 minutes (about 4,400 elements a month) already sits just under the Distance Matrix Advanced free tier
@@ -39,6 +39,17 @@ sits on the right carriageway, not a TomTom or Google reading.
   snapped it to the city-bound side, left at Tuas Circus and came back (10,946 m). `tuas_my_to_sg` already
   started southbound; its heading is a guard. Check the first TomTom rows' `distance_m` against the table
   above (within a few hundred metres) before using them.
+- **Second Link pins (`tomtom_via`):** each Tuas route passes a pin on its own carriageway of the Second Link
+  bridge (SG to MY 1.35940, 103.62151; MY to SG 1.35963, 103.62140), so a jam cannot send it round by
+  Woodlands. OSRM through each pin gives the same length as without it; with the pins swapped it gives about
+  20 km (a U-turn on the bridge), which the off-route check below would flag.
+- **Off-route check (TomTom only):** each route has `tomtom_expected_m` (Woodlands: TomTom trial readings
+  6,980 and 6,610 m; Tuas: the OSRM lengths above). An `OK` reading more than 15% away (`OFF_ROUTE_TOLERANCE`)
+  is stored with `status = 'OFF_ROUTE'` and its distance and times kept, and `error_message` says why. It is
+  not `OK`, so it is never carried forward, put in the snapshot or paired in `v_provider_compare`. This is what
+  catches a Woodlands route that TomTom sends via Tuas in a bad jam: those readings are missing from the `OK`
+  series instead of wrong, so count `OFF_ROUTE` rows by hour before reading the worst Woodlands times. Google rows
+  are not checked: they label the forecast, and changing which of them count is a separate decision.
 - **Tuas is not a forecast input.** Its rows are only in `travel_times_tomtom` and `traffic-24h-tomtom.json`.
   Nothing reads them for training or `forecast-api`, and the website's Tuas tab still has no travel-time
   feed. Woodlands-vs-Tuas comparisons must use TomTom on both sides (`route_id` tells them apart; the
@@ -60,7 +71,7 @@ fails does not stop the other; the run then returns 500.
 - **Columns:** `duration_in_traffic_sec` = `travelTimeInSeconds`; `duration_sec` =
   `noTrafficTravelTimeInSeconds` (free flow). Google's `duration` is a typical-traffic time, so
   `congestion_ratio` is **not** comparable across providers; compare `duration_in_traffic_sec`.
-  Failed calls are kept as `HTTP_<code>`, `NO_ROUTE` or `ERROR` rows. Carried-forward rows work as for Google.
+  Failed calls are kept as `HTTP_<code>`, `NO_ROUTE` or `ERROR` rows, detours as `OFF_ROUTE` (see Routes). Carried-forward rows work as for Google.
 - **Snapshot:** `gs://swiftborder-public/traffic-24h-tomtom.json` (`TOMTOM_SNAPSHOT_OBJECT`), same format,
   with all four routes. Each series also carries `crossing` (`woodlands` or `tuas`). The website still reads
   only `traffic-24h.json`.

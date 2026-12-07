@@ -38,3 +38,19 @@ test('Tuas TomTom requests carry a start heading', () => {
 test('unknown provider throws', () => {
   assert.throws(() => routesFor('here'), /unknown provider/);
 });
+
+test('Tuas TomTom requests pass through their own Second Link bridge pin', () => {
+  const pinOf = (id) => routesFor('tomtom').find((r) => r.route_id === id).tomtom_via;
+  for (const id of ['tuas_sg_to_my', 'tuas_my_to_sg']) {
+    const r = routesFor('tomtom').find((x) => x.route_id === id);
+    const path = new URL(tomtomUrl(r, 'k')).pathname.split('/')[4];
+    const loc = (p) => `${p.lat},${p.lng}`;
+    assert.equal(path, [r.origin, ...r.tomtom_via, r.destination].map(loc).join(':'), id);
+  }
+  // one pin per carriageway: the two directions must not share a pin
+  assert.notDeepEqual(pinOf('tuas_sg_to_my'), pinOf('tuas_my_to_sg'));
+});
+
+test('every TomTom route has an expected length for the off-route check', () => {
+  for (const r of routesFor('tomtom')) assert.ok(r.tomtom_expected_m > 0, r.route_id);
+});
