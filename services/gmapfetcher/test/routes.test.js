@@ -59,10 +59,11 @@ test('route names stay short enough to read in a table', () => {
   for (const r of ROUTES) assert.ok(r.route_name.length <= 50, `${r.route_id}: ${r.route_name.length} chars`);
 });
 
-test('2026-12-07 TomTom readings: normal paths pass, the Tuas Circus loop does not', () => {
+test('2026-12-07 TomTom readings: on-road lengths pass; the Tuas Circus loop and long Mandai paths do not', () => {
   const byId = Object.fromEntries(routesFor('tomtom').map((r) => [r.route_id, r]));
-  const check = (id, m) => flagOffRoute({ status: 'OK', distance_m: m }, byId[id].tomtom_expected_m, byId[id].tomtom_tolerance).status;
-  for (const m of [7001, 7063, 7682, 7703, 7764, 8589, 8610]) assert.equal(check('mandai_to_shell_jb', m), 'OK', `${m}`);
+  const check = (id, m) => flagOffRoute({ status: 'OK', distance_m: m }, byId[id].tomtom_expected_m).status;
+  for (const m of [7001, 7063, 7682, 7703, 7764]) assert.equal(check('mandai_to_shell_jb', m), 'OK', `${m}`);
+  for (const m of [8589, 8610]) assert.equal(check('mandai_to_shell_jb', m), 'OFF_ROUTE', `${m}`);
   for (const m of [6610, 6611]) assert.equal(check('jb_to_woodlands', m), 'OK');
   for (const m of [9360, 9815]) assert.equal(check('tuas_my_to_sg', m), 'OK');
   for (const m of [10751, 10998]) assert.equal(check('tuas_sg_to_my', m), 'OFF_ROUTE');

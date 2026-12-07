@@ -14,7 +14,7 @@
 //
 // `tomtom_expected_m` is the route's normal length. A TomTom reading more than OFF_ROUTE_TOLERANCE away from it
 // is stored as OFF_ROUTE, not OK (see tomtom.js flagOffRoute), so a detour or U-turn never passes as a crossing
-// time. `tomtom_tolerance` overrides OFF_ROUTE_TOLERANCE for a route whose normal readings spread wider.
+// time.
 // Woodlands values are TomTom readings from the 1.4.1 trial; Tuas values are OSRM, confirmed by TomTom on
 // 2026-12-07 for MY to SG (9,360 m).
 
@@ -31,11 +31,9 @@ export const ROUTES = [
     // come back on smaller roads. OSRM snaps it to the BKE 5 m away and gives 7,343 m with or without it (no U-turn).
     // It holds the SG side only up to this point; the checkpoint and the JB side are not pinned.
     tomtom_via: [{ lat: 1.4349125529072522, lng: 103.76844827048414 }],
+    // Before the pin TomTom read 7,001-8,610 m on 2026-12-07. The route measures congestion on these roads, not
+    // the fastest path, so the 15% band stays: readings past 8,027 m (such as 8,589 and 8,610) are OFF_ROUTE.
     tomtom_expected_m: 6980,
-    // TomTom picked between a few paths to the same end point before the pin: 7,001-8,610 m on 2026-12-07, all
-    // via the Causeway. 8,610 m is +23%, so 15% flagged it. A detour via Tuas would be tens of km. Tighten once
-    // readings with the pin show the spread.
-    tomtom_tolerance: 0.3,
   },
   {
     route_id: 'jb_to_woodlands',

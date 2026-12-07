@@ -49,13 +49,15 @@ sits on the right carriageway, not a TomTom or Google reading.
   roads. OSRM snaps it to the BKE (5 m) and the route is the same length through it. It does not hold the path
   inside the checkpoint or on the JB side. Google cannot be pinned (Distance Matrix has no waypoints).
 - **Off-route check (TomTom only):** each route has `tomtom_expected_m` (Woodlands: TomTom trial readings
-  6,980 and 6,610 m; Tuas: the OSRM lengths above). An `OK` reading more than 15% away (`OFF_ROUTE_TOLERANCE`,
-  or the route's own `tomtom_tolerance`) is stored with `status = 'OFF_ROUTE'` and its distance and times kept, and `error_message` says why. It is
-  not `OK`, so it is never carried forward, put in the snapshot or paired in `v_provider_compare`. This is what
-  catches a Woodlands route that TomTom sends via Tuas in a bad jam: those readings are missing from the `OK`
-  series instead of wrong. `mandai_to_shell_jb` has `tomtom_tolerance` 0.3: TomTom uses a few paths to the same
-  end point (7,001-8,610 m on 2026-12-07, all via the Causeway), and 15% flagged the 8,610 m one, so count `OFF_ROUTE` rows by hour before reading the worst Woodlands times. Google rows
-  are not checked: they label the forecast, and changing which of them count is a separate decision.
+  6,980 and 6,610 m; Tuas: the OSRM lengths above). An `OK` reading more than 15% away (`OFF_ROUTE_TOLERANCE`)
+  is stored with `status = 'OFF_ROUTE'`, its distance and times kept, and `error_message` says why. It is not
+  `OK`, so it is never carried forward, put in the snapshot or paired in `v_provider_compare`. The routes
+  measure congestion on fixed roads, not the fastest path, so any path more than 15% off counts as off route:
+  a Woodlands route sent via Tuas in a bad jam, a U-turn, or a loop on smaller roads (before the BKE pin,
+  `mandai_to_shell_jb` read 7,001-8,610 m on 2026-12-07; its 8,589 and 8,610 m paths are off route). Those
+  readings are missing from the `OK` series instead of wrong, so count `OFF_ROUTE` rows by hour before reading
+  the worst times. Google rows are not checked: they label the forecast, and changing which of them count is a
+  separate decision.
 - **Tuas is not a forecast input.** Its rows are only in `travel_times_tomtom` and `traffic-24h-tomtom.json`.
   Nothing reads them for training or `forecast-api`, and the website's Tuas tab still has no travel-time
   feed. Woodlands-vs-Tuas comparisons must use TomTom on both sides (`route_id` tells them apart; the
