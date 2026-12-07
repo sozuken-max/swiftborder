@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ROUTES, routesFor } from '../routes.js';
-import { tomtomUrl } from '../tomtom.js';
+import { flagOffRoute, tomtomUrl } from '../tomtom.js';
 
 test('Google calls only the two Woodlands routes (forecast label, free-tier budget)', () => {
   assert.deepEqual(
@@ -53,4 +53,28 @@ test('Tuas TomTom requests pass through their own Second Link bridge pin', () =>
 
 test('every TomTom route has an expected length for the off-route check', () => {
   for (const r of routesFor('tomtom')) assert.ok(r.tomtom_expected_m > 0, r.route_id);
+});
+
+test('route names stay short enough to read in a table', () => {
+  for (const r of ROUTES) assert.ok(r.route_name.length <= 50, `${r.route_id}: ${r.route_name.length} chars`);
+});
+
+test('2026-12-07 TomTom readings: on-road lengths pass; the Tuas Circus loop and long Mandai paths do not', () => {
+  const byId = Object.fromEntries(routesFor('tomtom').map((r) => [r.route_id, r]));
+  const check = (id, m) => flagOffRoute({ status: 'OK', distance_m: m }, byId[id].tomtom_expected_m).status;
+  for (const m of [7001, 7063, 7682, 7703, 7764]) assert.equal(check('mandai_to_shell_jb', m), 'OK', `${m}`);
+  for (const m of [8589, 8610]) assert.equal(check('mandai_to_shell_jb', m), 'OFF_ROUTE', `${m}`);
+  for (const m of [6610, 6611]) assert.equal(check('jb_to_woodlands', m), 'OK');
+  for (const m of [9360, 9815]) assert.equal(check('tuas_my_to_sg', m), 'OK');
+  for (const m of [10751, 10998]) assert.equal(check('tuas_sg_to_my', m), 'OFF_ROUTE');
+  assert.equal(check('mandai_to_shell_jb', 45000), 'OFF_ROUTE'); // via Tuas
+  assert.equal(check('jb_to_woodlands', 8453), 'OFF_ROUTE'); // pre-1.4.1 wrong carriageway
+});
+
+test('Woodlands SG to MY passes the BKE pin before the checkpoint; Google requests are unpinned', () => {
+  const r = routesFor('tomtom').find((x) => x.route_id === 'mandai_to_shell_jb');
+  const path = new URL(tomtomUrl(r, 'k')).pathname.split('/')[4];
+  assert.equal(path, '1.4122921412065066,103.77127314705015:1.4349125529072522,103.76844827048414:1.4706219584484974,103.76692293761168');
+  // Distance Matrix has no waypoints: the Google route is the same object but fetchRoute ignores tomtom_via.
+  assert.ok(routesFor('gmaps').some((x) => x.route_id === 'mandai_to_shell_jb'));
 });

@@ -8,12 +8,15 @@
 // start point to the opposite carriageway of a dual carriageway and U-turn, which adds distance and time.
 //
 // `tomtom_via` are pins TomTom must pass through, in order (extra locations in calculateRoute). Each Tuas route
-// has one on its own carriageway of the Second Link bridge, so a jam cannot send it round by Woodlands. A pin on
+// has one on its own carriageway of the Second Link bridge, so a jam cannot send it round by Woodlands;
+// mandai_to_shell_jb has one on the BKE before the checkpoint, so it stays on the expressway. A pin on
 // the other carriageway forces a U-turn: with the two pins swapped OSRM gave about 20 km instead of 9.1-9.4 km.
 //
 // `tomtom_expected_m` is the route's normal length. A TomTom reading more than OFF_ROUTE_TOLERANCE away from it
 // is stored as OFF_ROUTE, not OK (see tomtom.js flagOffRoute), so a detour or U-turn never passes as a crossing
-// time. Woodlands values are TomTom readings from the 1.4.1 trial; Tuas values are OSRM (no TomTom reading yet).
+// time.
+// Woodlands values are TomTom readings from the 1.4.1 trial; Tuas values are OSRM, confirmed by TomTom on
+// 2026-12-07 for MY to SG (9,360 m).
 
 export const ROUTES = [
   {
@@ -24,6 +27,12 @@ export const ROUTES = [
     providers: ['gmaps', 'tomtom'],
     origin: { lat: 1.4122921412065066, lng: 103.77127314705015 },
     destination: { lat: 1.4706219584484974, lng: 103.76692293761168 },
+    // BKE northbound, just before the Woodlands Checkpoint entrance, so TomTom cannot leave the expressway and
+    // come back on smaller roads. OSRM snaps it to the BKE 5 m away and gives 7,343 m with or without it (no U-turn).
+    // It holds the SG side only up to this point; the checkpoint and the JB side are not pinned.
+    tomtom_via: [{ lat: 1.4349125529072522, lng: 103.76844827048414 }],
+    // Before the pin TomTom read 7,001-8,610 m on 2026-12-07. The route measures congestion on these roads, not
+    // the fastest path, so the 15% band stays: readings past 8,027 m (such as 8,589 and 8,610) are OFF_ROUTE.
     tomtom_expected_m: 6980,
   },
   {
@@ -41,14 +50,15 @@ export const ROUTES = [
   },
   {
     route_id: 'tuas_sg_to_my',
-    route_name: 'AYE ~3 km before Tuas Checkpoint to after Sultan Abu Bakar CIQ (Tanjung Kupang)',
+    route_name: 'AYE (Tuas) to after Tanjung Kupang CIQ',
     crossing: 'tuas',
     direction: 'SG_TO_MY',
     providers: ['tomtom'],
-    origin: { lat: 1.3285544689053483, lng: 103.65802499402459 },
+    // On the westbound AYE itself. The first origin (1.3285544689053483, 103.65802499402459) was 38 m away,
+    // nearer the city-bound side: TomTom looped via Tuas Circus on every run despite the heading (10,751-10,998 m,
+    // all OFF_ROUTE, as OSRM's 10,946 m loop). From this point OSRM goes straight even without a heading (9,108 m).
+    origin: { lat: 1.328305, lng: 103.657788 },
     destination: { lat: 1.3791362665799682, lng: 103.59591592474086 },
-    // The origin is between the AYE carriageways. Without a heading OSRM snapped it to the city-bound side,
-    // left at Tuas Circus and came back (10,946 m); facing west-north-west it stays on the AYE (9,108 m).
     tomtom_heading: 313,
     // Second Link bridge, westbound carriageway. OSRM through it: 9,108 m, the same as without it.
     tomtom_via: [{ lat: 1.3593997845967927, lng: 103.62151372526735 }],
@@ -56,7 +66,7 @@ export const ROUTES = [
   },
   {
     route_id: 'tuas_my_to_sg',
-    route_name: 'Second Link Expressway ~3 km before Sultan Abu Bakar CIQ to AYE after Tuas Checkpoint',
+    route_name: 'Second Link Expwy to after Tuas Checkpoint',
     crossing: 'tuas',
     direction: 'MY_TO_SG',
     providers: ['tomtom'],
