@@ -117,7 +117,7 @@ async function fetchTomTomRoute(route, observedAt) {
   try {
     const res = await fetch(tomtomUrl(route, TOMTOM_KEY), { signal: AbortSignal.timeout(10000) });
     const body = await res.json().catch(() => null);
-    return flagOffRoute(applyTomTomResponse(row, res.status, body), route.tomtom_expected_m);
+    return flagOffRoute(applyTomTomResponse(row, res.status, body), route.tomtom_expected_m, route.tomtom_tolerance);
   } catch (err) {
     // The key is in the URL; keep it out of BigQuery and the logs.
     row.error_message = String(err?.message || err).split(TOMTOM_KEY).join('***').slice(0, 1000);

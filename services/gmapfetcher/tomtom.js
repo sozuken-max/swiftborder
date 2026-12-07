@@ -62,6 +62,7 @@ export function applyTomTomResponse(row, httpStatus, body) {
 
 // An OK row whose distance is outside expectedM +/- tolerance becomes OFF_ROUTE: kept in BigQuery with its
 // numbers, but not OK, so it is never binned, carried forward or put in the snapshot. Other rows pass through.
+// `tolerance` undefined (a route without its own) means OFF_ROUTE_TOLERANCE.
 export function flagOffRoute(row, expectedM, tolerance = OFF_ROUTE_TOLERANCE) {
   if (row.status !== 'OK' || !expectedM || row.distance_m == null) return row;
   const lo = Math.round(expectedM * (1 - tolerance));

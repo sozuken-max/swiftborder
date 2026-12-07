@@ -26,7 +26,7 @@ sits on the right carriageway, not a TomTom or Google reading.
 | --- | --- | --- | --- | --- | --- |
 | `mandai_to_shell_jb` | Woodlands | `SG_TO_MY` | Google, TomTom | Mandai Rd, Shell after the JB checkpoint | see TomTom notes |
 | `jb_to_woodlands` | Woodlands | `MY_TO_SG` | Google, TomTom | JB approach, after Woodlands Checkpoint | see TomTom notes |
-| `tuas_sg_to_my` | Tuas | `SG_TO_MY` | TomTom | AYE westbound ~3.1 km before the Tuas Checkpoint fork, E3 just after Sultan Abu Bakar CIQ (Tanjung Kupang); pinned on the bridge's westbound side | 9,108 m with heading 313 |
+| `tuas_sg_to_my` | Tuas | `SG_TO_MY` | TomTom | AYE westbound (1.328305, 103.657788) ~3.1 km before the Tuas Checkpoint fork, E3 just after Sultan Abu Bakar CIQ (Tanjung Kupang); pinned on the bridge's westbound side | 9,108 m with heading 313 |
 | `tuas_my_to_sg` | Tuas | `MY_TO_SG` | TomTom | E3 southbound ~3 km before Sultan Abu Bakar CIQ, AYE just after Tuas Checkpoint; pinned on the bridge's eastbound side | 9,370 m with heading 216 |
 
 - **Why Google stays on Woodlands only:** the Woodlands rows are the forecast's label, and 2 routes every
@@ -35,20 +35,22 @@ sits on the right carriageway, not a TomTom or Google reading.
 - **TomTom budget:** 4 calls a run. Every 20 minutes that is 288 a day, about 8,900 in a 31-day month,
   under half of a 20,000-a-month quota. Every 10 minutes would be about 17,900 (89%); keep TomTom at 20.
   Manual test calls count against the same quota.
-- **Tuas headings:** the `tuas_sg_to_my` start lies between the AYE carriageways. Without a heading OSRM
-  snapped it to the city-bound side, left at Tuas Circus and came back (10,946 m). `tuas_my_to_sg` already
-  started southbound; its heading is a guard. Check the first TomTom rows' `distance_m` against the table
-  above (within a few hundred metres) before using them.
+- **Tuas start points:** the first `tuas_sg_to_my` origin (1.32855, 103.65802, in 1.5.0) lay nearer the
+  city-bound AYE. TomTom looped via Tuas Circus on every run on 2026-12-07 despite `vehicleHeading` 313
+  (10,751-10,998 m, all `OFF_ROUTE`; OSRM's loop is 10,946 m). From 1.5.1 the origin is 38 m away on the
+  westbound carriageway, where OSRM goes straight even without a heading. `OFF_ROUTE` rows for that route
+  before 1.5.1 are that loop. `tuas_my_to_sg` read 9,360 m (and once 9,815 m) on its first day, as expected.
 - **Second Link pins (`tomtom_via`):** each Tuas route passes a pin on its own carriageway of the Second Link
   bridge (SG to MY 1.35940, 103.62151; MY to SG 1.35963, 103.62140), so a jam cannot send it round by
   Woodlands. OSRM through each pin gives the same length as without it; with the pins swapped it gives about
   20 km (a U-turn on the bridge), which the off-route check below would flag.
 - **Off-route check (TomTom only):** each route has `tomtom_expected_m` (Woodlands: TomTom trial readings
-  6,980 and 6,610 m; Tuas: the OSRM lengths above). An `OK` reading more than 15% away (`OFF_ROUTE_TOLERANCE`)
-  is stored with `status = 'OFF_ROUTE'` and its distance and times kept, and `error_message` says why. It is
+  6,980 and 6,610 m; Tuas: the OSRM lengths above). An `OK` reading more than 15% away (`OFF_ROUTE_TOLERANCE`,
+  or the route's own `tomtom_tolerance`) is stored with `status = 'OFF_ROUTE'` and its distance and times kept, and `error_message` says why. It is
   not `OK`, so it is never carried forward, put in the snapshot or paired in `v_provider_compare`. This is what
   catches a Woodlands route that TomTom sends via Tuas in a bad jam: those readings are missing from the `OK`
-  series instead of wrong, so count `OFF_ROUTE` rows by hour before reading the worst Woodlands times. Google rows
+  series instead of wrong. `mandai_to_shell_jb` has `tomtom_tolerance` 0.3: TomTom uses a few paths to the same
+  end point (7,001-8,610 m on 2026-12-07, all via the Causeway), and 15% flagged the 8,610 m one, so count `OFF_ROUTE` rows by hour before reading the worst Woodlands times. Google rows
   are not checked: they label the forecast, and changing which of them count is a separate decision.
 - **Tuas is not a forecast input.** Its rows are only in `travel_times_tomtom` and `traffic-24h-tomtom.json`.
   Nothing reads them for training or `forecast-api`, and the website's Tuas tab still has no travel-time
