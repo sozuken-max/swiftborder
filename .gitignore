@@ -58,3 +58,10 @@ services/forecastapi/shipped_eval/**
 
 # Local automated review scratchpad
 semantic-review/
+
+# Unlisted backend page: scripts/stage_backend_page.sh copies hosting_private/backend/ into
+# hosting/<random>/ before `firebase deploy`. That folder name is the page's secret address and this
+# repo is public, so no folder under hosting/ is committed except assets/.
+hosting/*/
+!hosting/assets/
+.backend-page-slug

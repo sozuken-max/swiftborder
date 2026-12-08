@@ -80,6 +80,28 @@ gcloud secrets add-iam-policy-binding openai-api-key --member=serviceAccount:for
 
 A new key version is picked up within an hour, or on the next instance start.
 
+## Backend history (`?history=daily`, password)
+
+Feeds the unlisted backend data page ([`hosting_private/backend/index.html`](../../hosting_private/backend/index.html)). Two layers: the page is served only under a random 32-hex-character folder that is never committed (this repo is public), and every data request needs the password below. Deploy steps: [`scripts/stage_backend_page.sh`](../../scripts/stage_backend_page.sh). Code: [`traffic_history.py`](traffic_history.py); tests: [`tests/test_traffic_history.py`](tests/test_traffic_history.py). A data view, not a forecast and not an error metric.
+
+- **Request:** `GET ?history=daily&from=YYYY-MM-DD&to=YYYY-MM-DD` (SGT days, inclusive, at most 120; default the last 28 ending today) with header `Authorization: Bearer <password>`. A password in the query string is ignored, because Cloud Run logs URLs.
+- **Reads:** `causeway.travel_times` (Google, Woodlands) and `causeway.travel_times_tomtom` (TomTom, Woodlands and Tuas), one query per range, cached 5 minutes per instance. Only real readings are averaged (`status = 'OK'`, carried-forward copies excluded).
+- **Response:** one series per route and provider (`gmaps:` and `tomtom:` Woodlands, `tomtom:` Tuas), each with `days` (per SGT day, 144 ten-minute means in minutes, `null` where there is no real reading) and `health` (per day: real, carried-forward, `OFF_ROUTE` and failed row counts). The page resamples, averages days, and draws the average day, the weekday panels, the daily heatmap and the health table in the browser.
+- **Password:** `BACKEND_PASSWORD` if set (local runs), else Secret Manager secret `backend-password` (`BACKEND_PASSWORD_SECRET`), read at run time with the instance's metadata token and re-read every 5 minutes, so a new version applies without a deploy. With neither, the endpoint answers `503` (closed, never open). The compare is constant-time. After 10 wrong passwords in 5 minutes an instance answers `429` to everyone, the right password included, until the window passes. Use a long random password: this is one shared secret, not per-user accounts.
+- **Errors:** `401` missing or wrong password, `429` throttled, `503` no password configured, `400` bad `history` value or range, `502` query failure. Responses are `Cache-Control: private, no-store`.
+
+One-time setup (the first command generates a 24-character password and prints it once; keep it in a password manager):
+
+```bash
+PW=$(openssl rand -base64 18) && printf '%s' "$PW" | gcloud secrets create backend-password --data-file=- --replication-policy=automatic --project=swiftborder && echo "$PW"; unset PW
+```
+
+```bash
+gcloud secrets add-iam-policy-binding backend-password --member=serviceAccount:forecast-api@swiftborder.iam.gserviceaccount.com --role=roles/secretmanager.secretAccessor --project=swiftborder
+```
+
+To change it, add a version (`gcloud secrets versions add backend-password --data-file=-`); instances pick it up within 5 minutes.
+
 ## Model cards
 
 `GET /?list=cards` (same body as `GET /?view=cards`) returns a JSON array the frontend can render as cards. `GET /?list=models` is unchanged. A card's `callable` flag matches the forecast allow-list. `timesfm` is a card only. `fcm_mlp` is not its own query id; the mix calls that network as one half.
