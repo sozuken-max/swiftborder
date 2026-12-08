@@ -82,7 +82,7 @@ A new key version is picked up within an hour, or on the next instance start.
 
 ## Backend history (`?history=daily`, password)
 
-Feeds the unlisted backend data page ([`hosting_private/backend/index.html`](../../hosting_private/backend/index.html)). Two layers: the page is served only under a random 32-hex-character folder that is never committed (this repo is public), and every data request needs the password below. Deploy steps: [`scripts/stage_backend_page.sh`](../../scripts/stage_backend_page.sh). Code: [`traffic_history.py`](traffic_history.py); tests: [`tests/test_traffic_history.py`](tests/test_traffic_history.py). A data view, not a forecast and not an error metric.
+Feeds the backend data page [`hosting/backend/`](../../hosting/backend/index.html) (`/backend/` on Hosting). It is not linked from the dashboard and tells crawlers not to index it (`noindex` meta tag and `X-Robots-Tag` header), but the path is in this public repo, so the protection is the password below. Code: [`traffic_history.py`](traffic_history.py); tests: [`tests/test_traffic_history.py`](tests/test_traffic_history.py). A data view, not a forecast and not an error metric.
 
 - **Request:** `GET ?history=daily&from=YYYY-MM-DD&to=YYYY-MM-DD` (SGT days, inclusive, at most 120; default the last 28 ending today) with header `Authorization: Bearer <password>`. A password in the query string is ignored, because Cloud Run logs URLs.
 - **Reads:** `causeway.travel_times` (Google, Woodlands) and `causeway.travel_times_tomtom` (TomTom, Woodlands and Tuas), one query per range, cached 5 minutes per instance. Only real readings are averaged (`status = 'OK'`, carried-forward copies excluded).
