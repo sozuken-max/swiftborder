@@ -47,6 +47,7 @@ import pandas as pd
 import commute_advisor
 import local_models as lm
 import mix_bridge
+import traffic_history
 
 logger = logging.getLogger("forecastapi")
 
@@ -271,6 +272,11 @@ def fetch_latest(directions, now):
         ]
     )
     return client.query(_LATEST_SQL, job_config=cfg, location=BQ_LOCATION).to_dataframe()
+
+
+def fetch_history(start, end):
+    """Per-day, per-10-minute travel-time rows for ``?history=daily`` (``traffic_history.SQL``)."""
+    return traffic_history.fetch(_bigquery(), BQ_PROJECT, BQ_LOCATION, start, end)
 
 
 def fetch_training(labels_before):
@@ -1074,6 +1080,9 @@ def list_models():
             "baseline": "profile, with hours=1..%d: the calendar-profile baseline curve (not a forecast)" % CURVE_MAX_HOURS,
             "list": "models (catalog), cards (frontend model cards), or horizon-study for the exploratory study results",
             "view": "cards: the same JSON array as list=cards",
+            "history": "daily, with from/to (YYYY-MM-DD SGT, inclusive, at most %d days; default the last %d): "
+                       "10-minute travel-time means per day for every route and provider (a data view, not a forecast)"
+                       % (traffic_history.MAX_DAYS, traffic_history.DEFAULT_DAYS),
         },
     }
 
@@ -1360,6 +1369,30 @@ def _handle(request):
             except Exception:
                 logger.exception("baseline curve failed")
                 return _error("Forecast query failed", 502)
+            _cache_put(key, payload)
+        return _ok(payload, headers)
+
+    history_raw = _param(body, args, "history")
+    if history_raw is not None and str(history_raw).strip() != "":
+        if str(history_raw).strip() != "daily":
+            return _error("history must be daily", 400)
+        try:  # before any parsing or query, so an unauthorised caller learns nothing about the data
+            traffic_history.authorize(traffic_history.bearer(request.headers.get("Authorization")), commute_advisor._read_secret)
+        except traffic_history.Denied as exc:
+            return _error(str(exc), exc.status)
+        headers = {**_cors_headers(), "Content-Type": "application/json", "Cache-Control": "private, no-store"}
+        try:
+            start, end = traffic_history.parse_range(_param(body, args, "from"), _param(body, args, "to"), _now())
+        except traffic_history.BadRange as exc:
+            return _error(str(exc), 400)
+        key = ("history-daily", start.isoformat(), end.isoformat())
+        payload = _cache_get(key)
+        if payload is None:
+            try:
+                payload = traffic_history.build(fetch_history(start, end), start, end, _now())
+            except Exception:
+                logger.exception("traffic history query failed")
+                return _error("History query failed", 502)
             _cache_put(key, payload)
         return _ok(payload, headers)
 

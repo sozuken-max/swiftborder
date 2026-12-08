@@ -339,17 +339,18 @@ Reply with JSON only:
 ADVICE_KEYS = ("insight", "tips")
 
 
-def _read_secret():
-    """The latest version of the OpenAI secret, read with the service account's metadata token."""
+def _read_secret(name=None):
+    """The latest version of a secret (default: the OpenAI key), read with the service account's metadata token."""
     import base64
 
     tok = requests.get(METADATA_TOKEN_URL, headers={"Metadata-Flavor": "Google"}, timeout=5)
     tok.raise_for_status()
+    name = name or SECRET_NAME
     url = (f"https://secretmanager.googleapis.com/v1/projects/{SECRET_PROJECT}/secrets/"
-           f"{SECRET_NAME}/versions/latest:access")
+           f"{name}/versions/latest:access")
     res = requests.get(url, headers={"Authorization": f"Bearer {tok.json()['access_token']}"}, timeout=10)
     if res.status_code != 200:
-        raise RuntimeError(f"Secret Manager returned {res.status_code} for {SECRET_NAME}")
+        raise RuntimeError(f"Secret Manager returned {res.status_code} for {name}")
     return base64.b64decode(res.json()["payload"]["data"]).decode("utf-8").strip()
 
 
