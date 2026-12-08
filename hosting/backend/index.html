@@ -864,6 +864,13 @@
                 if (id !== inflight) return;
                 if (res.status === 401 || res.status === 429) { lock(body.error || 'Wrong password.'); status.textContent = ''; return; }
                 if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`);
+                if (body.kind !== 'traffic history' || !Array.isArray(body.series)) {
+                    // An older forecast-api ignores ?history=daily and answers with a forecast, without
+                    // checking the password. Nothing has been verified, so stay locked.
+                    lock('forecast-api is not serving the history endpoint yet (an older revision answered). Try again once its deploy has finished.');
+                    status.textContent = '';
+                    return;
+                }
                 $('gate').hidden = true;
                 document.body.classList.remove('locked');
                 state.data = body;
