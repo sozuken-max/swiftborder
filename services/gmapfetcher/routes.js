@@ -14,7 +14,8 @@
 // of 9.1-9.4 km. The Causeway carriageways are only about 23 m apart, so its pins are on TomTom's own points.
 //
 // `tomtom_destination`, where set, is TomTom's end instead of `destination`; Google keeps `destination`, so the
-// forecast label does not move. Used where `destination` sits on a slip road TomTom can only reach by looping round.
+// forecast label does not move. Used where `destination` sits on a slip road TomTom can only reach by looping round,
+// or where it would decide which way TomTom leaves a checkpoint.
 //
 // `tomtom_expected_m` is the route's normal length. A TomTom reading more than OFF_ROUTE_TOLERANCE away from it
 // is stored as OFF_ROUTE, not OK (see tomtom.js flagOffRoute), so a detour or U-turn never passes as a crossing
@@ -89,7 +90,11 @@ export const ROUTES = [
       { lat: 1.4486288948993824, lng: 103.77034581737969 },
       { lat: 1.4462, lng: 103.7697 },
     ],
-    tomtom_expected_m: 6610,
+    // TomTom ends on the BKE (1.7.3), where the roads out of zones 1-2 and 3-4 have merged, so the end does not
+    // decide which way TomTom leaves the checkpoint. Google keeps `destination`. OSRM, with all four pins: 7,203 m
+    // to this end (3.8 m from it), 6,655 m to `destination`; so 6,610 + 548, an estimate until the first readings.
+    tomtom_destination: { lat: 1.4351544089735682, lng: 103.7686768064861 },
+    tomtom_expected_m: 7160,
     checkpoints: [
       { name: 'JB CIQ (BSI)', start: { lat: 1.465611, lng: 103.768435 }, end: { lat: 1.462886, lng: 103.765653 } },
       { name: 'Woodlands Checkpoint', start: { lat: 1.448718, lng: 103.7703 }, end: { lat: 1.443159, lng: 103.768393 } },
