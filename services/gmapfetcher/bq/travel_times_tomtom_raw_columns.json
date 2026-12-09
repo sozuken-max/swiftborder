@@ -3,71 +3,73 @@
     "name": "historic_traffic_sec",
     "type": "INTEGER",
     "mode": "NULLABLE",
-    "description": "TomTom historicTrafficTravelTimeInSeconds: typical travel time for this time of day"
+    "description": "TomTom historicTrafficTravelTimeInSeconds: typical travel time for this weekday and time"
   },
   {
     "name": "live_incidents_sec",
     "type": "INTEGER",
     "mode": "NULLABLE",
-    "description": "TomTom liveTrafficIncidentsTravelTimeInSeconds"
+    "description": "TomTom liveTrafficIncidentsTravelTimeInSeconds: travel time with live incidents only"
   },
   {
     "name": "traffic_delay_sec",
     "type": "INTEGER",
     "mode": "NULLABLE",
-    "description": "TomTom trafficDelayInSeconds: delay against free flow"
+    "description": "TomTom trafficDelayInSeconds: live delay against free flow"
   },
   {
     "name": "traffic_length_m",
     "type": "INTEGER",
     "mode": "NULLABLE",
-    "description": "TomTom trafficLengthInMeters: length of the route in traffic"
+    "description": "TomTom trafficLengthInMeters: length of the route in traffic events"
   },
   {
     "name": "points_status",
     "type": "STRING",
     "mode": "NULLABLE",
-    "description": "OK, or NO_PROGRESS / POINT_INDEX_MISMATCH (points kept, distance_m and travel_sec null)"
+    "description": "OK: every point has distance_m and travel_sec. NO_PROGRESS or POINT_INDEX_MISMATCH: points and indexes as sent, distance_m and travel_sec null"
   },
   {
     "name": "points",
     "type": "RECORD",
     "mode": "REPEATED",
-    "description": "Every route point in travel order (TomTom legs[].points)",
+    "description": "The route, every TomTom point in travel order (the point repeated where two legs meet is dropped)",
     "fields": [
       {
         "name": "i",
         "type": "INTEGER",
         "mode": "NULLABLE",
-        "description": "Point index, as TomTom section and progress indexes count"
+        "description": "Position in the route, 0 at the start; traffic.start_i and end_i point here"
       },
       {
         "name": "lat",
         "type": "FLOAT",
-        "mode": "NULLABLE"
+        "mode": "NULLABLE",
+        "description": "Latitude as sent"
       },
       {
         "name": "lng",
         "type": "FLOAT",
-        "mode": "NULLABLE"
+        "mode": "NULLABLE",
+        "description": "Longitude as sent"
       },
       {
         "name": "distance_m",
         "type": "FLOAT",
         "mode": "NULLABLE",
-        "description": "Distance from the route start (TomTom progress)"
+        "description": "Metres from the start"
       },
       {
         "name": "travel_sec",
         "type": "FLOAT",
         "mode": "NULLABLE",
-        "description": "Live travel time from the route start (TomTom progress)"
+        "description": "Live travel time from the start, seconds"
       },
       {
-        "name": "tomtom",
+        "name": "interpolated",
         "type": "BOOLEAN",
         "mode": "NULLABLE",
-        "description": "True where TomTom sent distance_m and travel_sec; false where filled in linearly between two such points, as TomTom's docs describe"
+        "description": "true: distance_m and travel_sec filled in between two values TomTom sent (linear, as TomTom documents); false: sent by TomTom"
       }
     ]
   },
@@ -75,19 +77,19 @@
     "name": "traffic",
     "type": "RECORD",
     "mode": "REPEATED",
-    "description": "TomTom TRAFFIC sections as sent, in travel order",
+    "description": "TomTom TRAFFIC sections as sent: jams, road works and other notices",
     "fields": [
       {
         "name": "start_i",
         "type": "INTEGER",
         "mode": "NULLABLE",
-        "description": "startPointIndex: points.i of the queue's tail"
+        "description": "points.i where the section starts (queue tail)"
       },
       {
         "name": "end_i",
         "type": "INTEGER",
         "mode": "NULLABLE",
-        "description": "endPointIndex: points.i of the queue's front"
+        "description": "points.i where the section ends (queue front)"
       },
       {
         "name": "delay_sec",
@@ -111,36 +113,19 @@
         "name": "magnitude",
         "type": "INTEGER",
         "mode": "NULLABLE",
-        "description": "magnitudeOfDelay: 0 unknown, 1 minor, 2 moderate, 3 major, 4 undefined"
+        "description": "magnitudeOfDelay: 0 unknown, 1 minor, 2 moderate, 3 major, 4 undefined (closures, road works)"
       },
       {
         "name": "event_id",
         "type": "STRING",
         "mode": "NULLABLE",
-        "description": "eventId"
+        "description": "eventId: the same jam keeps its id across readings"
       },
       {
-        "name": "tec_effect_code",
+        "name": "cause_code",
         "type": "INTEGER",
         "mode": "NULLABLE",
-        "description": "tec.effectCode (TPEG2-TEC)"
-      },
-      {
-        "name": "tec_causes",
-        "type": "RECORD",
-        "mode": "REPEATED",
-        "fields": [
-          {
-            "name": "main_cause_code",
-            "type": "INTEGER",
-            "mode": "NULLABLE"
-          },
-          {
-            "name": "sub_cause_code",
-            "type": "INTEGER",
-            "mode": "NULLABLE"
-          }
-        ]
+        "description": "First TEC mainCauseCode, e.g. 1 traffic congestion, 2 accident, 3 road works"
       }
     ]
   }

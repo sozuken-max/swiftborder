@@ -1,62 +1,59 @@
--- TomTom readings split at the checkpoints and the border, one row per real OK reading.
+-- TomTom readings split at the two checkpoints, one row per real OK reading.
 -- Written 2026-12-09 for services/gmapfetcher 1.6.0. Run in location US. Not used by training or forecast-api.
 --
 -- The table keeps TomTom's route raw: `points` (every route point with distance_m and travel_sec from the
 -- start) and `traffic` (TomTom's sections as point index ranges). This view places the markers below on each
 -- stored reading, so moving a marker re-splits every reading already collected: edit the coordinate, re-run.
 --
--- Markers, per route and direction, in travel order:
---   SG_TO_MY: sg_checkpoint_start, sg_checkpoint_end, border, my_checkpoint_start, my_checkpoint_end
---   MY_TO_SG: my_checkpoint_start, my_checkpoint_end, border, sg_checkpoint_start, sg_checkpoint_end
+-- Four markers per route and direction, in travel order:
+--   SG_TO_MY: sg_checkpoint_start, sg_checkpoint_end, my_checkpoint_start, my_checkpoint_end
+--   MY_TO_SG: my_checkpoint_start, my_checkpoint_end, sg_checkpoint_start, sg_checkpoint_end
 -- "start" is where a car enters the checkpoint going this way, "end" where it leaves. A marker lands on the spot
--- of the route nearest its coordinate, between two points if need be (TomTom's points are up to ~600 m apart
+-- of the route nearest its coordinate, between two points if need be (TomTom's points are up to ~800 m apart
 -- on bridges; distance and time between two points are linear, as TomTom documents), then shift_m metres along
--- the route (negative = back towards the start). <marker>_i is the route point just before that spot.
--- zone_status is OK when all five land within max_snap_m of their coordinate and in travel order.
+-- the route (negative = back towards the start). <marker>_i is the route point at or just before that spot.
+-- zone_status is OK when all four land within max_snap_m of their coordinate and in travel order.
 --
--- Zones, the same names both ways: sg_road, sg_checkpoint, link (first checkpoint's end to the second one's
--- start, with the border inside it), my_checkpoint, my_road. <zone>_jam_m / _jam_kmh: the part of the zone
--- inside a jam and its speed.
--- Jams: TomTom sections with category JAM (ROAD_WORK, OTHER etc. stay in the table, not here). TomTom's jam
+-- Five zones, the same names both ways: sg_road, sg_checkpoint, link (first checkpoint's end to the second
+-- one's start: the Causeway or Second Link and its approach roads), my_checkpoint, my_road.
+-- <zone>_jam_m / _jam_kmh: the part of the zone inside a queue and its speed.
+-- Queues: TomTom sections with category JAM (ROAD_WORK, OTHER etc. stay in the table, not here). TomTom's jam
 -- sections can overlap (seen 2026-12-09 on mandai_to_shell_jb), so overlapping ones are merged into one queue
--- before measuring; `queues` lists the merged queues, each with the TomTom sections it holds.
+-- before measuring; each queue lists the TomTom sections it holds, and tail_zone / head_zone say where it starts
+-- and ends, so a queue from the second checkpoint backing up through the link shows as tail_zone link or the
+-- first checkpoint. link_backed_up: queues cover the link to within link_backed_up_gap_m.
 -- A queue belongs to whoever holds its front end: the country whose road or checkpoint it ends in; in the link,
 -- the entry country, whose checkpoint it is waiting for. bottleneck_side: the side holding more jam delay; NONE
 -- below bottleneck_min_delay_sec in all (a chosen threshold).
 --
 -- Starting coordinates (2026-12-09): checkpoint start and end where the expressway gives way to the checkpoint's
--- own named lanes along the OSRM route (OpenStreetMap), and back; the border where Nominatim's country flips on
--- that route, to about 20 m. On TomTom's routes of 2026-12-09 all 20 lie within 46 m of the route, most within
--- 15 m (sg_checkpoint_end on mandai_to_shell_jb: 101 m from the nearest point, inside a 289 m gap).
+-- own named lanes along the OSRM route (OpenStreetMap), and back. On TomTom's routes of 2026-12-09 all 16 lie
+-- within 68 m of the route, most within 15 m. The Tuas SG lanes and the Sultan Abu Bakar departure lanes are rough.
 
 CREATE OR REPLACE VIEW `swiftborder.causeway.v_tomtom_zones`
 AS
 WITH
 settings AS (
-  SELECT 250.0 AS max_snap_m, 60 AS bottleneck_min_delay_sec
+  SELECT 250.0 AS max_snap_m, 60 AS bottleneck_min_delay_sec, 100.0 AS link_backed_up_gap_m
 ),
 markers AS (
   SELECT * FROM UNNEST([
     STRUCT('mandai_to_shell_jb' AS route_id, 'sg_checkpoint_start' AS marker, 1.444292 AS lat, 103.767366 AS lng, 0.0 AS shift_m), -- Woodlands Crossing splits into the departure lanes
     ('mandai_to_shell_jb', 'sg_checkpoint_end', 1.446812, 103.767951, 0.0),  -- joins the Causeway
-    ('mandai_to_shell_jb', 'border', 1.452635, 103.769176, 0.0),  -- on the Causeway
     ('mandai_to_shell_jb', 'my_checkpoint_start', 1.464563, 103.765009, 0.0),  -- "JB CIQ ke Malaysia (Kereta)"
     ('mandai_to_shell_jb', 'my_checkpoint_end', 1.466256, 103.76813, 0.0),  -- after "JB CIQ Keluar ke Malaysia"
     ('jb_to_woodlands', 'my_checkpoint_start', 1.465611, 103.768435, 0.0),  -- "JB CIQ ke Singapura (Kereta)"
     ('jb_to_woodlands', 'my_checkpoint_end', 1.462886, 103.765653, 0.0),  -- after "JB CIQ Keluar ke Singapura"
-    ('jb_to_woodlands', 'border', 1.452635, 103.769176, 0.0),  -- on the Causeway
     ('jb_to_woodlands', 'sg_checkpoint_start', 1.448718, 103.7703, 0.0),  -- off the Causeway into the arrival zones
     ('jb_to_woodlands', 'sg_checkpoint_end', 1.443159, 103.768393, 0.0),  -- back on Woodlands Crossing
     ('tuas_sg_to_my', 'sg_checkpoint_start', 1.347398, 103.636932, 0.0),  -- off the AYE (rough: unnamed lanes in OSM)
     ('tuas_sg_to_my', 'sg_checkpoint_end', 1.349844, 103.634276, 0.0),  -- before the Second Link (rough)
-    ('tuas_sg_to_my', 'border', 1.350728, 103.633199, 0.0),  -- on the Second Link, near the Tuas end
     ('tuas_sg_to_my', 'my_checkpoint_start', 1.376672, 103.601053, 0.0),  -- "CIQ Sultan Abu Bakar ... ke Malaysia (Kereta)"
     ('tuas_sg_to_my', 'my_checkpoint_end', 1.377927, 103.598062, 0.0),  -- back on the E3
     ('tuas_my_to_sg', 'my_checkpoint_start', 1.378416, 103.59788, 0.0),  -- rough: OSM does not route cars through the departure booths
     ('tuas_my_to_sg', 'my_checkpoint_end', 1.377484, 103.600372, 0.0),  -- rough, as above
-    ('tuas_my_to_sg', 'border', 1.350728, 103.633199, 0.0),  -- on the Second Link, near the Tuas end
     ('tuas_my_to_sg', 'sg_checkpoint_start', 1.349811, 103.634451, 0.0),  -- "Tuas Checkpoint - Block A1"
-    ('tuas_my_to_sg', 'sg_checkpoint_end', 1.348193, 103.637254, 0.0),  -- AYE slip road
+    ('tuas_my_to_sg', 'sg_checkpoint_end', 1.348193, 103.637254, 0.0)   -- AYE slip road
   ])
 ),
 readings AS (
@@ -133,8 +130,6 @@ pos AS (
     MAX(IF(marker = 'sg_checkpoint_end', pt.i, NULL)) AS sge_i,
     MAX(IF(marker = 'sg_checkpoint_end', pt.distance_m, NULL)) AS sge_m,
     MAX(IF(marker = 'sg_checkpoint_end', pt.travel_sec, NULL)) AS sge_s,
-    MAX(IF(marker = 'border', pt.i, NULL)) AS bor_i,
-    MAX(IF(marker = 'border', pt.distance_m, NULL)) AS bor_m,
     MAX(IF(marker = 'my_checkpoint_start', pt.i, NULL)) AS mys_i,
     MAX(IF(marker = 'my_checkpoint_start', pt.distance_m, NULL)) AS mys_m,
     MAX(IF(marker = 'my_checkpoint_start', pt.travel_sec, NULL)) AS mys_s,
@@ -150,11 +145,11 @@ checked AS (
     p.* EXCEPT (route_id, observed_at),
     r.direction = 'SG_TO_MY' AS north,
     CASE
-      WHEN p.n_markers IS NULL OR p.n_markers < 5 THEN 'NO_MARKERS'
+      WHEN p.n_markers IS NULL OR p.n_markers < 4 THEN 'NO_MARKERS'
       WHEN p.max_off_m > (SELECT max_snap_m FROM settings) THEN 'ANCHOR_OFF_ROUTE'
-      WHEN r.direction = 'SG_TO_MY' AND NOT (p.sgs_m < p.sge_m AND p.sge_m <= p.bor_m AND p.bor_m <= p.mys_m AND p.mys_m < p.mye_m)
+      WHEN r.direction = 'SG_TO_MY' AND NOT (p.sgs_m < p.sge_m AND p.sge_m <= p.mys_m AND p.mys_m < p.mye_m)
         THEN 'ANCHOR_ORDER'
-      WHEN r.direction = 'MY_TO_SG' AND NOT (p.mys_m < p.mye_m AND p.mye_m <= p.bor_m AND p.bor_m <= p.sgs_m AND p.sgs_m < p.sge_m)
+      WHEN r.direction = 'MY_TO_SG' AND NOT (p.mys_m < p.mye_m AND p.mye_m <= p.sgs_m AND p.sgs_m < p.sge_m)
         THEN 'ANCHOR_ORDER'
       ELSE 'OK'
     END AS zone_status
@@ -184,7 +179,7 @@ jams AS (
       SELECT AS STRUCT
         MIN(start_m) AS start_m, MAX(end_m) AS end_m, MIN(start_s) AS start_s, MAX(end_s) AS end_s,
         SUM(delay_sec) AS delay_sec,
-        ARRAY_AGG(STRUCT(start_i, end_i, delay_sec, tomtom_speed_kmh, magnitude, event_id) ORDER BY start_m) AS sections
+        ARRAY_AGG(STRUCT(start_i, end_i, delay_sec, tomtom_speed_kmh, magnitude, event_id, cause_code) ORDER BY start_m) AS sections
       FROM (
         SELECT *, SUM(new_queue) OVER (ORDER BY start_m, end_m) AS q
         FROM (
@@ -195,7 +190,7 @@ jams AS (
             SELECT
               t.start_i, t.end_i, ps.distance_m AS start_m, pe.distance_m AS end_m,
               ps.travel_sec AS start_s, pe.travel_sec AS end_s,
-              t.delay_sec, t.speed_kmh AS tomtom_speed_kmh, t.magnitude, t.event_id
+              t.delay_sec, t.speed_kmh AS tomtom_speed_kmh, t.magnitude, t.event_id, t.cause_code
             FROM UNNEST(b.traffic) AS t
             JOIN UNNEST(b.points) AS ps ON ps.i = t.start_i
             JOIN UNNEST(b.points) AS pe ON pe.i = t.end_i
@@ -220,6 +215,7 @@ queued AS (
         u.end_s - u.start_s AS sec,
         SAFE_DIVIDE((u.end_m - u.start_m) * 3.6, u.end_s - u.start_s) AS kmh,
         u.delay_sec,
+        tz.zone AS tail_zone,
         hz.zone AS head_zone,
         CASE
           WHEN hz.zone IS NULL THEN NULL
@@ -229,6 +225,7 @@ queued AS (
         END AS side,
         u.sections
       FROM UNNEST(j.merged) AS u WITH OFFSET AS k
+      LEFT JOIN UNNEST(j.zb) AS tz ON u.start_m >= tz.a_m AND u.start_m < tz.b_m
       LEFT JOIN UNNEST(j.zb) AS hz ON u.end_m > hz.a_m AND u.end_m <= hz.b_m
       ORDER BY k
     ) AS queues
@@ -271,10 +268,9 @@ SELECT
   traffic_delay_sec,
   zone_status,
   max_off_m AS marker_max_off_m,
-  -- markers: distance from the start, and the route point (points.i) just before each
+  -- markers: distance from the start, and the route point (points.i) at or just before each
   sgs_m AS sg_checkpoint_start_at_m, sgs_i AS sg_checkpoint_start_i,
   sge_m AS sg_checkpoint_end_at_m, sge_i AS sg_checkpoint_end_i,
-  bor_m AS border_at_m, bor_i AS border_i,
   mys_m AS my_checkpoint_start_at_m, mys_i AS my_checkpoint_start_i,
   mye_m AS my_checkpoint_end_at_m, mye_i AS my_checkpoint_end_i,
   zs[SAFE_OFFSET(0)].m AS sg_road_m, zs[SAFE_OFFSET(0)].sec AS sg_road_sec, zs[SAFE_OFFSET(0)].kmh AS sg_road_kmh,
@@ -288,6 +284,8 @@ SELECT
   zs[SAFE_OFFSET(4)].m AS my_road_m, zs[SAFE_OFFSET(4)].sec AS my_road_sec, zs[SAFE_OFFSET(4)].kmh AS my_road_kmh,
   zs[SAFE_OFFSET(4)].jam_m AS my_road_jam_m, zs[SAFE_OFFSET(4)].jam_kmh AS my_road_jam_kmh,
   queues,
+  IF(zone_status = 'OK', zs[SAFE_OFFSET(2)].jam_m >= zs[SAFE_OFFSET(2)].m - (SELECT link_backed_up_gap_m FROM settings), NULL)
+    AS link_backed_up,
   sg_delay AS queue_delay_sg_sec,
   my_delay AS queue_delay_my_sec,
   CASE

@@ -1,6 +1,6 @@
 // Pure helpers for the TomTom Routing API; no network or Google client imports, so tests run without npm install.
 
-import { routeWithProgress, trafficSections } from './points.js';
+import { routeRaw } from './points.js';
 
 export const TOMTOM_ROUTING_URL = 'https://api.tomtom.com/routing/1/calculateRoute';
 
@@ -71,8 +71,8 @@ export function applyTomTomResponse(row, httpStatus, body) {
 
 // Columns 1.6.0 adds to travel_times_tomtom, in the order of bq/travel_times_tomtom_raw_columns.json: the
 // TomTom summary times the base columns did not keep (duration_sec already holds free flow), and the route as
-// points with distance and time, plus TomTom's traffic sections. Raw only: checkpoints and zones are worked out
-// at query time (v_tomtom_zones).
+// points with distance and time, plus TomTom's traffic sections. Raw only: checkpoints and zones are placed at
+// query time (v_tomtom_zones).
 export const RAW_COLUMNS = [
   'historic_traffic_sec',
   'live_incidents_sec',
@@ -89,15 +89,18 @@ export function tomtomRawColumns(httpStatus, body) {
   const r = body?.routes?.[0];
   if (httpStatus !== 200 || !r) return null;
   const sum = r.summary || {};
+  const { points_status, points, traffic } = routeRaw(r);
   return {
     historic_traffic_sec: sum.historicTrafficTravelTimeInSeconds ?? null,
     live_incidents_sec: sum.liveTrafficIncidentsTravelTimeInSeconds ?? null,
     traffic_delay_sec: sum.trafficDelayInSeconds ?? null,
     traffic_length_m: sum.trafficLengthInMeters ?? null,
-    ...routeWithProgress(r),
-    traffic: trafficSections(r),
+    points_status,
+    points,
+    traffic,
   };
 }
+
 
 // An OK row whose distance is outside expectedM +/- tolerance becomes OFF_ROUTE: kept in BigQuery with its
 // numbers, but not OK, so it is never binned, carried forward or put in the snapshot. Other rows pass through.
