@@ -80,10 +80,14 @@ export const ROUTES = [
     // on the same line as without them.
     // Then inside the Woodlands Checkpoint, a car lane (zone 3/4): without it TomTom's line ran 16 m away, through
     // lanes cars cannot use (bus lanes). OSRM passes 3.7 m from it and gives 6,653 m with it, 6,647 m without.
+    // That pin is where the zones split, before the booths: at 17:00 SGT TomTom passed it (5 m) and then ran down
+    // the west side of the arrival car booths, about 40 m from them. So a fourth pin (1.7.2) on the through lane in
+    // the middle of the car booths. OSRM passes 0.6 m from it: 6,655 m with it, 6,653 m without.
     tomtom_via: [
       { lat: 1.4689664609453916, lng: 103.77081345248479 },
       { lat: 1.4529502731738182, lng: 103.769182734433 },
       { lat: 1.4486288948993824, lng: 103.77034581737969 },
+      { lat: 1.4462, lng: 103.7697 },
     ],
     tomtom_expected_m: 6610,
     checkpoints: [
