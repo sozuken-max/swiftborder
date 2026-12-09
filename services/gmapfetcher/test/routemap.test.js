@@ -85,6 +85,6 @@ test('buildRouteMap: newest line per route, checkpoints as zones, every TomTom r
   const last = w.readings[1];
   assert.equal(last.sec_raw, 900);
   assert.equal(last.sec, calibratedSec('mandai_to_shell_jb', 900, '2026-12-09T18:40'));
-  assert.deepEqual(last.segs, calibrateReading('mandai_to_shell_jb', compactReading(row())).segs);
+  assert.deepEqual(last.segs, calibrateReading('mandai_to_shell_jb', compactReading(row()), w.zones).segs);
   assert.equal(map.calibration.id, CALIBRATION_ID);
 });

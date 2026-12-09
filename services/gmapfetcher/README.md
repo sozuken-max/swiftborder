@@ -123,10 +123,15 @@ fails does not stop the other; the run then returns 500.
   weekend: minutes = a + b × TomTom minutes, never below TomTom's own. It was fitted to checkpoint.sg's 7-day
   chart for 8 days (Woodlands) and 3 days (Tuas), which is checkpoint.sg's estimate, not a measured crossing
   ([`eval/studies/tomtom_calibration.py`](../../eval/studies/tomtom_calibration.py); results in
-  [`docs/findings.md`](../../docs/findings.md)). Distance is fixed, so a time k times longer comes with every speed
-  k times slower, stretch by stretch, and the stretches still add up. Only the public JSON is calibrated:
+  [`docs/findings.md`](../../docs/findings.md)). Distance is fixed, so the extra time has to be slower road.
+  `placeExtra` puts it where queues grow: each road into a checkpoint with a queue (a minute or more under
+  30 km/h) takes a share in proportion to its queue time, and its queue grows back from the checkpoint at
+  TomTom's own queue speed (4-15 km/h) while the road behind keeps TomTom's speed. What a road cannot hold, and
+  all of it when there is no queue, is time inside the checkpoints. The stretches add up to the calibrated
+  total. A first version slowed every stretch by the same factor: the free-flowing road turned yellow while the
+  queue stayed TomTom's short one, unlike Google's map of the same minute. Only the public JSON is calibrated:
   **BigQuery keeps TomTom's reply as sent**, and nothing calibrated is ever written to a table. `free_sec`,
-  `typical_sec` and jam `delay_sec` stay raw. A new chart or card over TomTom data calls `calibratedSec`,
+  `typical_sec` and `jams` stay raw. A new chart or card over TomTom data calls `calibratedSec`,
   `calibrateReading` or `calibratePoint` rather than reading `duration_in_traffic_sec` directly.
 - **Same road as Google:** `jb_to_woodlands` sends `vehicleHeading=198`. Without it TomTom started on the
   northbound carriageway and U-turned (8,453 m vs Google's 6,639 m); with it, 6,610 m on 2026-10-30.
@@ -151,8 +156,8 @@ the run's JSON reports `route_map_readings` and `route_map_error`. Same bucket a
 | `routes.<route_id>.shape` | The newest reading's route line, `[lat, lng]` at 5 decimals |
 | `routes.<route_id>.zones` | Each checkpoint (`checkpoints` in [`routes.js`](routes.js), the coordinates below) placed on that line: `{ name, from, to }` as shares of the route |
 | `routes.<route_id>.readings[]` | One per run, oldest first: `t` (SGT minute), `sec` (calibrated), `sec_raw` (TomTom's), `free_sec`, `typical_sec` (TomTom's typical time, raw), `distance_m`, `segs` and `jams` |
-| `segs` | `[from, to, speed_kmh]` between consecutive `progress` entries, positions as shares of TomTom's distance; speed calibrated (TomTom's × `sec_raw / sec`) |
-| `jams` | `[from, to, delay_sec, speed_kmh, magnitude]` for `JAM` and `ROAD_CLOSURE` sections, shares of that reading's line; speed calibrated, delay raw |
+| `segs` | `[from, to, speed_kmh]` between consecutive `progress` entries, positions as shares of TomTom's distance; calibrated: the extra time is a longer queue behind each checkpoint (`placeExtra`), so a stretch can be split where its queue now ends |
+| `jams` | `[from, to, delay_sec, speed_kmh, magnitude]` for `JAM` and `ROAD_CLOSURE` sections, shares of that reading's line; TomTom's, not calibrated |
 | `calibration` | The model's id and what it applies to ([`calibration.js`](calibration.js)) |
 
 Positions are shares of the route, not point indexes or metres, because TomTom's line changes slightly between

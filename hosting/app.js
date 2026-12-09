@@ -246,31 +246,8 @@ async function updateSummary() {
 // after midnight), plus the forecast drawn as a dashed extension in extra 5-min slots after
 // the newest observation.
 //
-// Display only: the observed line is drawn smoothed (a Gaussian over time, TREND_SMOOTH_MIN wide)
-// and as a monotone curve, which is close to checkpoint.sg's look. The data is not changed: tooltips
-// show the samples as fetched, and nothing smoothed is stored or sent anywhere.
-const TREND_SMOOTH_MIN = 40;
-
-// Gaussian average of `pts` ({ t: epoch ms, v }) over time, sigma `sigmaMin` minutes. The sigma tapers
-// to 0 toward both ends (at most half the time to the first or newest sample), so the newest point is
-// the real reading and the forecast's dashed line still starts where the data ends.
-function smoothOverTime(pts, sigmaMin) {
-    if (pts.length < 3 || !(sigmaMin > 0)) return pts.map(p => p.v);
-    const t0 = pts[0].t, t1 = pts[pts.length - 1].t;
-    return pts.map(({ t, v }) => {
-        const sigma = Math.min(sigmaMin, (t - t0) / 60000 / 2, (t1 - t) / 60000 / 2);
-        if (sigma < 1) return v;
-        let sum = 0, wsum = 0;
-        for (const q of pts) {
-            const dm = (q.t - t) / 60000;
-            if (Math.abs(dm) > 3 * sigma) continue;
-            const w = Math.exp(-0.5 * (dm / sigma) ** 2);
-            sum += w * q.v;
-            wsum += w;
-        }
-        return sum / wsum;
-    });
-}
+// Display only: lines are drawn as a monotone curve through every fetched reading (no averaging), close to
+// checkpoint.sg's look. The data is not changed: every reading is where it was, tooltips show the feed's values.
 
 // SVG path data through [x, y] points as a monotone cubic (Fritsch-Carlson, like d3.curveMonotoneX):
 // smooth, through every point, and never overshooting between two of them. `move` false continues
@@ -322,15 +299,11 @@ async function renderTrendChart() {
     const series = DIRECTIONS.map(d => {
         const pts = (data.series?.[d.series]?.points || [])
             .filter(p => p[1] != null && parseSgt(p[0]) >= cutoff)
-            .map(p => ({ key: p[0], label: p[0].slice(11, 16), mins: p[1] / 60 }));
-        // `drawn`: the smoothed minutes the line is drawn at (display only); `map` keeps the samples.
-        const sm = smoothOverTime(pts.map(p => ({ t: parseSgt(p.key), v: p.mins })), TREND_SMOOTH_MIN);
-        return {
-            d, pts,
-            map: Object.fromEntries(pts.map(p => [p.key, p.mins])),
-            drawn: Object.fromEntries(pts.map((p, i) => [p.key, sm[i]])),
-            fc: {},
-        };
+            .map(p => ({ key: p[0], label: p[0].slice(11, 16), mins: p[1] / 60, filled: p[3] === true }));
+        // `real`: the fetched readings only. The 5-min points in between are straight-line fills
+        // (gmapfetcher fillMidpoints); a curve forced through them would stay straight.
+        const real = new Set(pts.filter((p, i) => !p.filled || i === pts.length - 1).map(p => p.key));
+        return { d, pts, real, map: Object.fromEntries(pts.map(p => [p.key, p.mins])), fc: {} };
     });
     if (series.every(s => !s.pts.length)) { showMessage('No data in the last 24 hours yet.'); return; }
 
@@ -371,10 +344,9 @@ async function renderTrendChart() {
     const dotStroke = dotR >= 2.6 ? 1.5 : 1;
     const lineW = n > 120 ? 1.8 : 2.5;
 
-    // Line, area and dots follow the smoothed values (`drawn`); the forecast continues from the newest
-    // point, which smoothing leaves at its real value.
-    function seriesSvg({ d, drawn, fc }) {
-        const pts = keys.map((k, i) => drawn[k] != null ? [xOf(i), yOf(drawn[k])] : null).filter(Boolean);
+    // Line and area are a monotone curve through every fetched reading; the forecast continues from the newest.
+    function seriesSvg({ d, map, real, fc }) {
+        const pts = keys.map((k, i) => map[k] != null && real.has(k) ? [xOf(i), yOf(map[k])] : null).filter(Boolean);
         if (!pts.length) return '';
         const [lx, ly] = pts[pts.length - 1];
         const base = (padT + plotH).toFixed(1);
@@ -442,14 +414,19 @@ async function renderTrendChart() {
     tip.hidden = true;
     area.appendChild(tip);
 
+    const realIdxs = keys.map((k, i) => series.some(sr => sr.real.has(k)) ? i : -1).filter(i => i >= 0);
+
     function showAt(evt) {
         const pt = svg.createSVGPoint();
         pt.x = evt.clientX;
         pt.y = evt.clientY;
         const x = pt.matrixTransform(svg.getScreenCTM().inverse()).x;
         let i = Math.max(0, Math.min(N - 1, Math.round(((x - padL) / plotW) * (N - 1))));
-        // Past the newest observation, snap to the nearest forecast point.
-        if (hasFc && i > n - 1) i = fcIdxs.reduce((best, k) => Math.abs(k - i) < Math.abs(best - i) ? k : best, fcIdxs[0]);
+        // Past the newest observation, snap to the nearest forecast point; before it, to the nearest fetched
+        // reading, so the ring sits on the curve.
+        const nearest = (idxs) => idxs.reduce((best, k) => Math.abs(k - i) < Math.abs(best - i) ? k : best, idxs[0]);
+        if (hasFc && i > n - 1) i = nearest(fcIdxs);
+        else if (realIdxs.length) i = nearest(realIdxs);
         const isFc = hasFc && i > n - 1;
         const cx = xOf(i).toFixed(1);
         cross.setAttribute('x1', cx);
@@ -457,13 +434,12 @@ async function renderTrendChart() {
         cross.style.display = '';
 
         const rows = [];
-        series.forEach(({ d, map, drawn, fc }) => {
-            // The tooltip gives the sample as fetched; the ring sits on the drawn (smoothed) line.
-            const v = isFc ? fc[i - (n - 1)]?.mins : map[keys[i]];
+        series.forEach(({ d, map, real, fc }) => {
+            const v = isFc ? fc[i - (n - 1)]?.mins : real.has(keys[i]) ? map[keys[i]] : null;
             const ring = rings[d.key];
             if (v == null) { ring.style.display = 'none'; return; }
             ring.setAttribute('cx', cx);
-            ring.setAttribute('cy', yOf(isFc ? v : drawn[keys[i]]).toFixed(1));
+            ring.setAttribute('cy', yOf(v).toFixed(1));
             ring.style.display = '';
             rows.push(`<div class="lc-tt-row"><span class="lc-dot ${d.key}"></span>${d.label}<strong>${v.toFixed(1)} min${isFc ? ' (forecast)' : ''}</strong></div>`);
         });

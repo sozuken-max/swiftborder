@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MODELS, calibratedSec, calibratePoint, calibrateReading, coefficients } from '../calibration.js';
+import { MODELS, calibratedSec, calibratePoint, calibrateReading, coefficients, placeExtra } from '../calibration.js';
 import { routesFor } from '../routes.js';
 
 test('every TomTom route has a model covering all 24 hours, weekday and weekend', () => {
@@ -33,30 +33,78 @@ test('calibratedSec: a + b x TomTom minutes, whole seconds, never below TomTom, 
   assert.equal(calibratedSec('jb_to_woodlands', 600, null), 600);
 });
 
-test('calibrateReading: time up by k, every speed down by k, stretches still add up', () => {
-  const metres = 4448;
+const METRES = 4000;
+const total = (segs) => segs.reduce((n, [a, b, kmh]) => n + ((b - a) * METRES) / (kmh / 3.6), 0);
+const ZONES = [{ from: 0.5, to: 0.6 }];
+
+test('placeExtra: the queue grows back from the checkpoint; the road behind keeps its speed', () => {
+  // 0-0.4 at 72 km/h, a 400 m queue at 6 km/h up to the checkpoint, the checkpoint, then 72 km/h.
+  const segs = [[0, 0.4, 72], [0.4, 0.5, 6], [0.5, 0.6, 12], [0.6, 1, 72]];
+  const out = placeExtra(segs, METRES, 300, ZONES);
+  assert.ok(Math.abs(total(out) - (total(segs) + 300)) < 2, `${total(out)} vs ${total(segs) + 300}`);
+  // 300 s at 6 km/h instead of 72: (1/1.667 - 1/20) s/m -> 545 m more queue, from 0.4 back to about 0.264.
+  const q = out.filter(([, , kmh]) => kmh === 6);
+  assert.equal(q.length, 1);
+  assert.ok(Math.abs(q[0][0] - (0.4 - 545 / METRES)) < 0.002, JSON.stringify(out));
+  assert.equal(q[0][1], 0.5);
+  assert.deepEqual(out[0], [0, q[0][0], 72]); // behind the queue: TomTom's speed
+  assert.deepEqual(out.slice(-2), [[0.5, 0.6, 12], [0.6, 1, 72]]); // checkpoint and road after: unchanged
+});
+
+test('placeExtra: a road all queue sends the rest into the checkpoint; no queue sends all of it there', () => {
+  const full = placeExtra([[0, 0.5, 6], [0.5, 0.6, 12], [0.6, 1, 72]], METRES, 600, ZONES);
+  assert.deepEqual(full[0], [0, 0.5, 6]);
+  assert.ok(full[1][2] < 12 && full[2][2] === 72, JSON.stringify(full));
+  assert.ok(Math.abs(total(full) - (total([[0, 0.5, 6], [0.5, 0.6, 12], [0.6, 1, 72]]) + 600)) < 2);
+
+  const night = [[0, 0.5, 72], [0.5, 0.6, 20], [0.6, 1, 72]];
+  const out = placeExtra(night, METRES, 120, ZONES);
+  assert.deepEqual([out[0], out[2]], [[0, 0.5, 72], [0.6, 1, 72]]);
+  assert.ok(Math.abs(total(out) - (total(night) + 120)) < 2);
+});
+
+test('placeExtra: a queue already back to the start fills the checkpoint to 1 km/h, then slows the queue', () => {
+  const segs = [[0, 0.5, 6], [0.5, 0.6, 12], [0.6, 1, 25]];
+  const out = placeExtra(segs, METRES, 1500, ZONES); // 400 m of checkpoint at 1 km/h holds 1,440 s, 120 s already
+  assert.ok(Math.abs(total(out) - (total(segs) + 1500)) < 2, JSON.stringify(out));
+  assert.deepEqual(out[1], [0.5, 0.6, 1]);
+  assert.ok(out[0][2] < 6, 'the queue takes the rest');
+  assert.deepEqual(out[2], [0.6, 1, 25], 'the road after the checkpoint is not a queue');
+});
+
+test('placeExtra: two checkpoints share the time by their queue time; no checkpoints slows evenly', () => {
+  const zones = [{ from: 0.3, to: 0.35 }, { from: 0.8, to: 0.85 }];
+  const segs = [[0, 0.25, 60], [0.25, 0.3, 5], [0.3, 0.35, 10], [0.35, 0.7, 60], [0.7, 0.8, 5], [0.8, 0.85, 10], [0.85, 1, 60]];
+  const out = placeExtra(segs, METRES, 400, zones);
+  assert.ok(Math.abs(total(out) - (total(segs) + 400)) < 2);
+  const queueLen = (from, to) => out.filter(([a, b, k]) => k === 5 && a >= from && b <= to).reduce((n, [a, b]) => n + b - a, 0);
+  // The second queue is twice as long, so it grows by about twice as much.
+  const g1 = queueLen(0, 0.3) - 0.05;
+  const g2 = queueLen(0.35, 0.8) - 0.1;
+  assert.ok(g1 > 0 && Math.abs(g2 / g1 - 2) < 0.05, `${g1} ${g2}`);
+
+  const even = placeExtra([[0, 1, 60]], METRES, 240, []);
+  assert.ok(Math.abs(total(even) - (total([[0, 1, 60]]) + 240)) < 1);
+  assert.deepEqual(placeExtra([[0, 1, 60]], METRES, 0, ZONES), [[0, 1, 60]]);
+});
+
+test('calibrateReading: calibrated sec, TomTom sec_raw, stretches add up, jams and raw fields untouched', () => {
   const reading = {
     t: '2026-12-09T18:40',
     sec: 900,
     free_sec: 400,
     typical_sec: 600,
-    distance_m: metres,
-    segs: [[0, 0.5, 80.06], [0.5, 1, 10.01]],
-    jams: [[0.5, 1, 700, 10, 4], [0.2, 0.3, 50, null, 1]],
+    distance_m: METRES,
+    segs: [[0, 0.4, 72], [0.4, 0.5, 6], [0.5, 0.6, 12], [0.6, 1, 72]],
+    jams: [[0.4, 0.5, 700, 6, 4]],
   };
-  const out = calibrateReading('mandai_to_shell_jb', reading);
-  const k = out.sec / 900;
+  const out = calibrateReading('mandai_to_shell_jb', reading, ZONES);
   assert.equal(out.sec_raw, 900);
   assert.equal(out.sec, Math.round(900 * 1.8797));
-  assert.equal(out.free_sec, 400); // raw
-  assert.equal(out.typical_sec, 600); // raw
-  assert.deepEqual(out.segs.map((s) => s.slice(0, 2)), [[0, 0.5], [0.5, 1]]);
-  for (let i = 0; i < 2; i++) assert.ok(Math.abs(out.segs[i][2] - reading.segs[i][2] / k) < 0.01);
-  const sum = (segs) => segs.reduce((n, [a, b, kmh]) => n + ((b - a) * metres) / (kmh / 3.6), 0);
-  assert.ok(Math.abs(sum(out.segs) - k * sum(reading.segs)) < 2, `${sum(out.segs)} vs ${k * sum(reading.segs)}`);
-  assert.equal(out.jams[0][2], 700); // delay stays raw
-  assert.ok(Math.abs(out.jams[0][3] - 10 / k) < 0.01);
-  assert.equal(out.jams[1][3], null);
+  assert.equal(out.free_sec, 400);
+  assert.equal(out.typical_sec, 600);
+  assert.deepEqual(out.jams, reading.jams);
+  assert.ok(Math.abs(total(out.segs) - (total(reading.segs) + out.sec - 900)) < 3);
   assert.equal(reading.sec, 900, 'input not changed');
   assert.equal(calibrateReading('mandai_to_shell_jb', null), null);
 });

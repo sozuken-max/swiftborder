@@ -1,8 +1,9 @@
 // Route-map snapshot for the website's live maps: the last few hours of TomTom readings, made small enough for a
 // browser. Pure helpers; no Google client imports, so tests run without npm install.
 //
-// Every reading's live time and speeds go through calibration.js (calibrateReading): `sec` and the speeds in
-// `segs` and `jams` are calibrated, `sec_raw` is TomTom's own time. compactReading itself stays raw.
+// Every reading goes through calibration.js (calibrateReading): `sec` and the speeds in `segs` are calibrated
+// (the extra time as a longer queue behind each checkpoint), `sec_raw` is TomTom's own time, jams stay TomTom's.
+// compactReading itself stays raw.
 //
 // BigQuery keeps each reply as sent (points.js). This file derives, for the website only:
 //   shape     the newest reading's route line, [lat, lng] at 5 decimals (about 1 m)
@@ -130,9 +131,8 @@ export function buildRouteMap({ rows, routes, hours, updatedAtSgt }) {
   for (const row of rows) {
     const route = out[row.route_id];
     if (!route) continue;
-    const raw = compactReading(row);
-    if (!raw) continue;
-    const reading = calibrateReading(row.route_id, raw);
+    const reading = compactReading(row);
+    if (!reading) continue;
     route.readings.push(reading);
     if ((row.points || []).length >= 2) newestLine[row.route_id] = row.points;
   }
@@ -150,6 +150,11 @@ export function buildRouteMap({ rows, routes, hours, updatedAtSgt }) {
       if (a == null || b == null) continue;
       route.zones.push({ name: c.name, from: Math.min(a, b), to: Math.max(a, b) });
     }
+  }
+
+  // Calibrate last: where the extra time goes depends on the checkpoints (calibration.js placeExtra).
+  for (const [id, route] of Object.entries(out)) {
+    route.readings = route.readings.map((r) => calibrateReading(id, r, route.zones));
   }
 
   return {
