@@ -62,7 +62,7 @@ sits on the right carriageway, not a TomTom or Google reading.
   lines as without them (within 1 m). They do not hold the path inside the checkpoints. Google cannot be
   pinned (Distance Matrix has no waypoints).
 - **Off-route check (TomTom only):** each route has `tomtom_expected_m` (Woodlands: TomTom trial readings
-  6,980 and 6,610 m; Tuas: the OSRM lengths above). An `OK` reading more than 15% away (`OFF_ROUTE_TOLERANCE`)
+  6,980 and 6,610 m, with `mandai_to_shell_jb` estimated at 6,830 m from 1.7.1 until readings at its new end; Tuas: the OSRM lengths above). An `OK` reading more than 15% away (`OFF_ROUTE_TOLERANCE`)
   is stored with `status = 'OFF_ROUTE'`, its distance and times kept, and `error_message` says why. It is not
   `OK`, so it is never carried forward, put in the snapshot or paired in `v_provider_compare`. The routes
   measure congestion on fixed roads, not the fastest path, so any path more than 15% off counts as off route:
