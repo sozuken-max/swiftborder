@@ -2,6 +2,17 @@
 
 Dated copy of GCP project `swiftborder`. When this file and the project disagree, the project wins; re-query and update this file. Older blocks below are history. They keep the revisions and sentences that were true at their own timestamps.
 
+## `causeway.travel_times_tomtom` schema: 2026-12-09, approximately 13:30 SGT
+
+Schema change by the project owner in Cloud Shell, for gmapfetcher 1.6.0 (PR #75). The owner merged the existing schema with `services/gmapfetcher/bq/travel_times_tomtom_raw_columns.json` from the PR branch, ran `bq update` ("successfully updated"), then read the schema back with `bq show --schema`. Nothing else was changed or re-counted.
+
+- New nullable columns: `historic_traffic_sec`, `live_incidents_sec`, `traffic_delay_sec`, `traffic_length_m` (INTEGER), `points_status` (STRING), and three REPEATED RECORDs. As read back:
+  - `points`: `i`, `lat`, `lng`
+  - `progress`: `i`, `distance_m`, `travel_sec`
+  - `traffic`: `start_i`, `end_i`, `delay_sec`, `speed_kmh`, `category`, `magnitude`, `event_id`, `cause_code`
+- Existing rows have these columns null. The running fetcher revision was not changed by this step and does not write them. Rows with them filled start once 1.6.0 is deployed: check `points_status` on the first rows then.
+- Row counts, the deployed revision and the Scheduler cadence were not re-read in this step.
+
 ## Counts and Maps bins for the substitution run: 2026-10-17, approximately 16:15 SGT
 
 Read-only. `bq query` on `traffic_prediction.v_bins_10min` (location `US`) and `cam2701.local_counts` (location `asia-southeast1`). No join across locations, no write, no Roboflow call.
