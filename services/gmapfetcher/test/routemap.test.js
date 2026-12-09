@@ -81,3 +81,17 @@ test('buildRouteMap: newest line per route, checkpoints as zones, every TomTom r
   assert.deepEqual(map.routes.tuas_sg_to_my.readings, []);
   assert.equal(map.window_hours, 3);
 });
+
+test('buildRouteMap: readings from an earlier, different line are left out; TomTom jitter is kept', () => {
+  const map = buildRouteMap({
+    rows: [
+      row({ t: '2026-12-09T18:00', distance_m: 4100 }), // before a routes.js change: 8% shorter
+      row({ t: '2026-12-09T18:20', distance_m: 4440 }), // the same line, 8 m shorter
+      row(),
+    ],
+    routes: routesFor('tomtom'),
+    hours: 3,
+    updatedAtSgt: '2026-12-09T18:41:00',
+  });
+  assert.deepEqual(map.routes.mandai_to_shell_jb.readings.map((r) => r.t), ['2026-12-09T18:20', '2026-12-09T18:40']);
+});
