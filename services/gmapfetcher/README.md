@@ -25,7 +25,7 @@ sits on the right carriageway, not a TomTom or Google reading.
 | `route_id` | Crossing | Direction | Providers | Start, end | OSRM length |
 | --- | --- | --- | --- | --- | --- |
 | `mandai_to_shell_jb` | Woodlands | `SG_TO_MY` | Google, TomTom | Mandai Rd, Shell after the JB checkpoint; TomTom pinned on the BKE just before the Woodlands Checkpoint, on a car lane inside it (1.7.1), and on the JB CIQ exit ramp, and from 1.7.1 ends on Jalan Lingkaran Dalam (188) about 100 m further on (`tomtom_destination`) | Google's end 7,343 m; TomTom's 7,194 m (OSRM, with or without the ramp pin) |
-| `jb_to_woodlands` | Woodlands | `MY_TO_SG` | Google, TomTom | JB approach, after Woodlands Checkpoint; TomTom pinned on the JB highway, the Causeway southbound and, from 1.7.1, a car lane inside the Woodlands Checkpoint (two from 1.7.2) | see TomTom notes |
+| `jb_to_woodlands` | Woodlands | `MY_TO_SG` | Google, TomTom | JB approach, after Woodlands Checkpoint; TomTom pinned on the JB highway, the Causeway southbound and, from 1.7.1, a car lane inside the Woodlands Checkpoint, and from 1.7.3 ends on the BKE about 550 m further on (`tomtom_destination`) | Google's end 6,655 m (OSRM); TomTom's end 7,170 m (TomTom, 2026-12-09) |
 | `tuas_sg_to_my` | Tuas | `SG_TO_MY` | TomTom | AYE westbound (1.328305, 103.657788) ~3.1 km before the Tuas Checkpoint fork, E3 just after Sultan Abu Bakar CIQ (Tanjung Kupang); pinned on the bridge's westbound side | 9,108 m with heading 313 |
 | `tuas_my_to_sg` | Tuas | `MY_TO_SG` | TomTom | E3 southbound ~3 km before Sultan Abu Bakar CIQ, AYE just after Tuas Checkpoint; pinned on the bridge's eastbound side | 9,370 m with heading 216 |
 
@@ -45,14 +45,25 @@ sits on the right carriageway, not a TomTom or Google reading.
   the towards-Singapore line passed its pin (which is where the zones split, before the booths) and then ran down
   the west side of the arrival car booths, about 40 m from them. `jb_to_woodlands` now also passes 1.4462,
   103.7697, the through lane in the middle of those booths. OSRM passes 0.6 m from it: 6,655 m against 6,653 m.
+  1.7.3 drops it: TomTom's map has no road inside the booths and moves a pin to its nearest road. A TomTom check
+  on 2026-12-09 put that pin on the same west-side road, 42 m away (7,170 m, the line without it), and a pin at
+  1.4460876, 103.7698890 on the motorcycle lane, 19 m away, which made TomTom leave for the BKE, come back up the
+  motorcycle lane and down again (8,069 m, inside the 15% off-route band, so it would have passed as `OK`). The
+  west-side road TomTom keeps to runs along the west edge of the car booths; its times there are TomTom's own,
+  whatever OpenStreetMap calls that road.
+- **`jb_to_woodlands` end (1.7.3):** the original end (1.44014, 103.76843) is on the road out of one side of the
+  checkpoint, so it decided which exit TomTom took. TomTom now ends on the BKE (1.43515, 103.76868), where the
+  roads out of zones 1-2 and 3-4 have merged. Google keeps the old end, so `travel_times`, `v_bins_10min` and
+  `forecast-api` are unchanged, but a TomTom reading now covers about 550 m of BKE more than Google's: allow for
+  it when comparing the two (`v_provider_compare`).
 - **`mandai_to_shell_jb` end (1.7.1):** the original end (1.47062, 103.76692) is on the slip road that joins 188
   from Jalan Storey, not on 188. TomTom could reach it only from behind: up 188, left and back along the slip
   road (6,980 m), or back down from the CIQ through Bukit Chagar (7,764 m), and switched between the two
   within two hours on 2026-12-09, which also drew a hook at the end of the route map. TomTom now ends on 188
   northbound past that junction (1.47123, 103.76628) and passes a pin on the CIQ exit ramp up to 188
   (1.469025, 103.768185), past the Bukit Chagar turn. Google keeps the original end, so the forecast label is
-  unchanged; TomTom rows record their own end in `dest_lat` / `dest_lng`. `tomtom_expected_m` 6,830 is an
-  estimate until the first readings.
+  unchanged; TomTom rows record their own end in `dest_lat` / `dest_lng`. `tomtom_expected_m` was an
+  estimate of 6,830 m in 1.7.1; TomTom then read 7,168-7,169 m, so 1.7.3 sets 7,170 m.
 - **Tuas start points:** the first `tuas_sg_to_my` origin (1.32855, 103.65802, in 1.5.0) lay nearer the
   city-bound AYE. TomTom looped via Tuas Circus on every run on 2026-12-07 despite `vehicleHeading` 313
   (10,751-10,998 m, all `OFF_ROUTE`; OSRM's loop is 10,946 m). From 1.5.1 the origin is 38 m away on the
@@ -72,7 +83,7 @@ sits on the right carriageway, not a TomTom or Google reading.
   lines as without them (within 1 m). They do not hold the path inside the checkpoints. Google cannot be
   pinned (Distance Matrix has no waypoints).
 - **Off-route check (TomTom only):** each route has `tomtom_expected_m` (Woodlands: TomTom trial readings
-  6,980 and 6,610 m, with `mandai_to_shell_jb` estimated at 6,830 m from 1.7.1 until readings at its new end; Tuas: the OSRM lengths above). An `OK` reading more than 15% away (`OFF_ROUTE_TOLERANCE`)
+  6,980 and 6,610 m, from 1.7.3 TomTom readings at their new ends, 7,170 m each; Tuas: the OSRM lengths above). An `OK` reading more than 15% away (`OFF_ROUTE_TOLERANCE`)
   is stored with `status = 'OFF_ROUTE'`, its distance and times kept, and `error_message` says why. It is not
   `OK`, so it is never carried forward, put in the snapshot or paired in `v_provider_compare`. The routes
   measure congestion on fixed roads, not the fastest path, so any path more than 15% off counts as off route:

@@ -86,8 +86,7 @@ test('Woodlands routes pass their pins in order (expressway, Woodlands Checkpoin
     '1.4689664609453916,103.77081345248479', // JB highway before the CIQ
     '1.4529502731738182,103.769182734433', // Causeway southbound
     '1.4486288948993824,103.77034581737969', // Woodlands Checkpoint, car lane
-    '1.4462,103.7697', // Woodlands Checkpoint, through lane in the middle of the car booths
-    '1.4401375461664851,103.76842889302142',
+    '1.4351544089735682,103.7686768064861', // tomtom_destination: BKE, past where the checkpoint exits merge
   ].join(':'));
   // Distance Matrix has no waypoints: the Google route is the same object but fetchRoute ignores tomtom_via.
   assert.ok(routesFor('gmaps').some((x) => x.route_id === 'mandai_to_shell_jb'));
@@ -97,6 +96,12 @@ test('mandai_to_shell_jb: only TomTom moves its end; Google keeps the forecast l
   const g = routesFor('gmaps').find((r) => r.route_id === 'mandai_to_shell_jb');
   assert.deepEqual(g.destination, { lat: 1.4706219584484974, lng: 103.76692293761168 });
   assert.deepEqual(tomtomDestination(g), { lat: 1.4712265381197875, lng: 103.76628277676849 });
+});
+
+test('jb_to_woodlands: only TomTom ends on the BKE; Google keeps the forecast label\'s destination', () => {
+  const g = routesFor('gmaps').find((r) => r.route_id === 'jb_to_woodlands');
+  assert.deepEqual(g.destination, { lat: 1.4401375461664851, lng: 103.76842889302142 });
+  assert.deepEqual(tomtomDestination(g), { lat: 1.4351544089735682, lng: 103.7686768064861 });
 });
 
 test('without tomtom_destination TomTom ends where Google does', () => {

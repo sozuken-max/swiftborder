@@ -9,6 +9,10 @@
 // and the road after the last one get one colour each. A banner on each line names its direction and trip time;
 // clicking one on the open map greys out the other direction.
 //
+// On the open map each direction also reads as two legs, up to and through each checkpoint. Each leg has one
+// label, fixed beside its checkpoint's entrance (its queue: length, speed, minutes in it), and tapping the label
+// or the line opens a card with the leg's minutes now and one bar per reading over the window.
+//
 // Data: route-map-tomtom.json, written by gmapfetcher every run (services/gmapfetcher/routemap.js): per route the
 // newest route line, its checkpoints as shares of the route, and every reading of the last ROUTE_MAP_HOURS.
 // Base map: OpenFreeMap vector tiles (OpenStreetMap data, no key), drawn by MapLibre GL in a dark style of our own.
@@ -27,30 +31,34 @@
         // raising this needs that raised too.
         playbackHours: 3,
         refreshMs: 300000,          // the snapshot is rewritten every 20 min; check every 5
-        playStepMs: 900,
+        // Playback runs on a clock, not reading by reading: this many minutes of the window per second (3 h in about
+        // 10 s). Between readings the lines blend the two either side; the numbers are the nearest reading's.
+        playMinPerSec: 18,
+        playStepMs: 1100,           // with the system's reduce-motion setting: one reading per step, no blending
+        clockStepMin: 5,            // the playback clock counts in steps of this many minutes
         marginM: 300,               // the furthest view shows this much around the routes, and no more
         edgePadPx: 14,              // room between the routes and the header or footer
         sidePx: 16,
         maxZoom: 18,
-        // Colour is a part's average speed (its length over its time), on one scale everywhere: roads, inside
-        // checkpoints, before and after. Green from `fast`, yellow from `slow`, orange from `crawl`, red below;
-        // maroon below `stopped` is drawn but not in the legend. Where the queue is, is the labels' job (CFG.queue), not the colour's.
+        // Colour is a part's average speed (its length over its time): green from `fast`, yellow from `slow`, orange
+        // from `crawl`, red below; maroon below `stopped` is drawn but not in the legend. On a road into a checkpoint
+        // anything not green is the queue (CFG.queue), so the road is green behind the queue and the queue's colour
+        // is its speed; one colour all along means back to back. A checkpoint and the road after the last are one
+        // colour each, their speed.
         colours: { fast: '#22c98a', slow: '#f3c445', crawl: '#f0643a', jam: '#d01c36', stopped: '#7a0a1c' },
         speedKmh: { fast: 30, slow: 20, crawl: 10, stopped: 3 },
-        // Queue rules, for a road that ends at a checkpoint: `approach` is the road before the first checkpoint,
-        // `between` the road from the first checkpoint to the second (the Causeway, the Second Link). The queue is
-        // the run of TomTom stretches slower than `kmh` that ends at the checkpoint; a faster gap up to `gapM` long
-        // inside it stays part of it; a queue shorter than `minM` is not drawn. A queue that fills `backToBack` of
-        // its road or more is "back to back": on `between`, it reaches back to the first checkpoint, so a wait
-        // there is likely tail-back from the second. A display rule, not a measured queue (docs/findings.md).
-        queue: {
-            approach: { kmh: 25, gapM: 200, minM: 100 },
-            between: { kmh: 25, gapM: 200, minM: 100 },
-            backToBack: 0.9,
-        },
+        // The queue on a road into a checkpoint (`roles`: the road before the first checkpoint, and the road between
+        // the two, the Causeway or the Second Link). Slower than speedKmh.fast is queueing, so a queue is never green.
+        // Walking back from the checkpoint, the queue reaches as far back as there is more slow road than fast in it:
+        // a short fast gap inside a long queue stays in, a slow patch behind a longer fast stretch does not (it is
+        // drawn green, with the rest of the road behind the queue, and named on the leg's card). A queue shorter than
+        // `minM` is not one. A queue that fills `backToBack` of its road or more is "back to back": on the road
+        // between, it reaches back to the first checkpoint, so a wait there is likely tail-back from the second.
+        // A display rule, not a measured queue (docs/findings.md).
+        queue: { roles: ['approach', 'between'], minM: 100, backToBack: 0.9 },
         bannerAt: [0.15, 0.25, 0.08, 0.35, 0.45, 0.55], // shares of the route tried for its banner, first that fits
-        minLabelM: 150,             // parts shorter than this get no label
-        detailLabelsAbove: 1.5,     // zoom levels above the fitted view before checkpoint labels show
+        chipBackM: [0, 250, 500, 800, 1200], // a leg's label sits beside its checkpoint's entrance, or this far back
+        barColours: { moving: '#46525e', cp: '#8794a1', after: '#313b45' }, // the leg card's bars, after the queue
         dimColour: '#56606a',       // the other direction while one is in focus
         readingMaxAgeMin: 30,       // a frame shows a route's newest reading up to this old
     };
@@ -128,10 +136,11 @@
     }
     // A marker beside the line on its left, the side its own carriageway is drawn on (traffic keeps left).
     // With a size, the offset is for a centre-anchored marker of that size.
-    function besideLine(route, f, px, size) {
+    function besideLine(route, f, px, size, other) {
         const t = (bearingAt(route, f) * Math.PI) / 180;
-        const lx = -Math.cos(t);
-        const ly = -Math.sin(t); // screen y grows downwards
+        const k = other ? -1 : 1; // `other`: on the right of travel instead
+        const lx = -Math.cos(t) * k;
+        const ly = -Math.sin(t) * k; // screen y grows downwards
         if (size) return { anchor: 'center', offset: [lx * (px + size[0] / 2), ly * (px + size[1] / 2)] };
         const anchor = Math.abs(lx) >= Math.abs(ly) ? (lx < 0 ? 'right' : 'left') : (ly < 0 ? 'bottom' : 'top');
         return { anchor, offset: [lx * px, ly * px] };
@@ -149,7 +158,7 @@
 
     // A route's sections, cut at its checkpoints in route order. `role` is `approach` (road before the first
     // checkpoint), `cp`, `between` (road from one checkpoint to the next) or `after`; the two roads that end at a
-    // checkpoint may hold a queue (CFG.queue), the others are one colour.
+    // checkpoint may hold a queue (CFG.queue.roles), the others are one colour.
     function sectionsOf(route) {
         const zones = [...route.zones].sort((a, b) => a.from - b.from);
         const out = [];
@@ -176,28 +185,33 @@
         return len ? { from, to, kind, len, sec, kmh: (len / sec) * 3.6 } : null;
     }
 
-    // A section in one reading: its parts (at most a moving part and the queue that ends at the checkpoint, or one
-    // part), the queue if any, whether it is back to back, and the section's time. Null without a reading.
+    const isQueueRoad = (section) => CFG.queue.roles.includes(section.role);
+
+    // A section in one reading: its parts (on a road into a checkpoint, the moving road and the queue that ends at
+    // the checkpoint; otherwise one part), the queue if any, whether it is back to back, how much slow road lies
+    // behind the queue, and the section's time. Null without a reading.
     function sectionNow(section, reading, metresLong) {
         if (!reading) return null;
-        const rule = CFG.queue[section.role];
         let parts;
-        if (!rule) {
-            const p = partOf(reading, metresLong, section.from, section.to, section.role === 'cp' ? 'cp' : 'moving');
+        let slowBehind = 0;
+        if (!isQueueRoad(section)) {
+            const p = partOf(reading, metresLong, section.from, section.to, section.role === 'cp' ? 'cp' : 'road');
             parts = p ? [p] : [];
         } else {
             const pieces = reading.segs
                 .map(([f0, f1, kmh]) => [Math.max(f0, section.from), Math.min(f1, section.to), kmh])
                 .filter(([a, b]) => b > a);
+            // The best stretch ending at the checkpoint: slow metres count for it, fast metres against.
             let q = section.to;
-            let gap = 0;
+            let score = 0;
+            let best = 0;
             for (let k = pieces.length - 1; k >= 0; k--) {
                 const [a, b, kmh] = pieces[k];
-                if (kmh < rule.kmh) { q = a; gap = 0; continue; }
-                gap += (b - a) * metresLong;
-                if (gap > rule.gapM) break;
+                score += (kmh < CFG.speedKmh.fast ? 1 : -1) * (b - a);
+                if (score > best) { best = score; q = a; }
             }
-            if ((section.to - q) * metresLong < rule.minM) q = section.to;
+            if ((section.to - q) * metresLong < CFG.queue.minM) q = section.to;
+            for (const [a, b, kmh] of pieces) if (kmh < CFG.speedKmh.fast && b <= q) slowBehind += (b - a) * metresLong;
             parts = [
                 q > section.from ? partOf(reading, metresLong, section.from, q, 'moving') : null,
                 q < section.to ? partOf(reading, metresLong, q, section.to, 'queue') : null,
@@ -208,17 +222,24 @@
         return {
             parts,
             queue,
+            slowBehind,
             backToBack: !!queue && queue.to - queue.from >= CFG.queue.backToBack * (section.to - section.from),
             sec: parts.reduce((n, p) => n + p.sec, 0),
             kmh: (parts.reduce((n, p) => n + p.len, 0) / parts.reduce((n, p) => n + p.sec, 0)) * 3.6,
         };
     }
-    function partColour(p) {
+    function speedColour(kmh) {
         const C = CFG.colours, T = CFG.speedKmh;
-        return p.kmh >= T.fast ? C.fast : p.kmh >= T.slow ? C.slow : p.kmh >= T.crawl ? C.crawl : p.kmh >= T.stopped ? C.jam : C.stopped;
+        return kmh >= T.fast ? C.fast : kmh >= T.slow ? C.slow : kmh >= T.crawl ? C.crawl : kmh >= T.stopped ? C.jam : C.stopped;
+    }
+    // A part's colour. The road behind a queue is green (it is not queueing); a queue is never green, even where
+    // a fast gap inside it lifts its average to the green line.
+    function partColour(p) {
+        if (p.kind === 'moving') return CFG.colours.fast;
+        if (p.kind === 'queue') return speedColour(Math.min(p.kmh, CFG.speedKmh.fast - 0.1));
+        return speedColour(p.kmh);
     }
     const kmText = (m) => `${(m / 1000).toFixed(1)} km`;
-    const minText = (sec) => (sec < 60 ? '<1 min' : `${Math.round(sec / 60)} min`);
 
     // ── Base map style (dark, OpenMapTiles schema) ─────────────────────────
     function baseStyle() {
@@ -263,7 +284,7 @@
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             const data = await res.json();
             for (const r of Object.values(data.routes || {})) {
-                if (r.shape && r.shape.length >= 2) { prepLine(r); r.sections = sectionsOf(r); }
+                if (r.shape && r.shape.length >= 2) { prepLine(r); r.sections = sectionsOf(r); r.legs = legsOf(r); }
             }
             snapshot = data;
             loadError = null;
@@ -325,21 +346,24 @@
         const range = el('input', 'rm-range');
         range.type = 'range';
         range.min = '0';
-        range.step = '1';
+        range.step = 'any';
         range.setAttribute('aria-label', 'Reading time');
         const when = el('output', 'rm-when');
         controls.append(play, range, when);
-        const note = el('p', 'rm-note', `Colour is speed, the same everywhere: green ${CFG.speedKmh.fast} km/h or more, yellow ${CFG.speedKmh.slow}-${CFG.speedKmh.fast}, orange ${CFG.speedKmh.crawl}-${CFG.speedKmh.slow}, red under ${CFG.speedKmh.crawl}, deep maroon under ${CFG.speedKmh.stopped}. Labels show the queue into each checkpoint: traffic slower than ${CFG.queue.between.kmh} km/h up to it ("back to back" when it fills the road). Tap a direction's banner to focus on it, or a stretch for its queue over the last ${CFG.playbackHours} hours. Positions and speeds from TomTom; base map from OpenStreetMap.`);
+        const note = el('p', 'rm-note', `Colour is speed: green ${CFG.speedKmh.fast} km/h or more, yellow ${CFG.speedKmh.slow}-${CFG.speedKmh.fast}, orange ${CFG.speedKmh.crawl}-${CFG.speedKmh.slow}, red under ${CFG.speedKmh.crawl}, deep maroon under ${CFG.speedKmh.stopped}. On a road into a checkpoint anything not green is the queue: traffic under ${CFG.speedKmh.fast} km/h up to the checkpoint, coloured by its speed, with the road behind it green; one colour all along is "back to back". Each direction has two labels, one per checkpoint: the queue's length, speed and minutes, or in green, "No queue" and the road's length and minutes. Tap a label or a line for that leg's minutes over the last ${CFG.playbackHours} hours; tap a direction's banner to focus on it. Positions and speeds from TomTom; base map from OpenStreetMap.`);
         foot.append(legend, hint, controls, note);
         const msg = el('div', 'rm-msg');
         msg.hidden = true;
+        const card = el('div', 'rm-leg');
+        card.setAttribute('role', 'region');
+        card.hidden = true;
 
-        tile.append(mapEl, head, foot, msg);
+        tile.append(mapEl, head, foot, card, msg);
         host.append(tile);
 
         const st = { key, tile, mapEl, asof: title.querySelector('.rm-asof'), play, range, when, msg, map: null,
-            routes: [], frames: [], idx: 0, open: false, timer: null, banners: [], labels: [], parts: [], focus: null,
-            popup: null, box: null };
+            routes: [], frames: [], idx: 0, open: false, timer: null, banners: [], chips: [], cache: [], focus: null,
+            sel: null, card, box: null };
         tiles[key] = st;
 
         tile.addEventListener('click', (e) => {
@@ -350,7 +374,7 @@
         });
         close.addEventListener('click', (e) => { e.stopPropagation(); closeMap(st); });
         play.addEventListener('click', () => togglePlay(st));
-        range.addEventListener('input', () => { stopPlay(st); showFrame(st, +range.value); });
+        range.addEventListener('input', () => { stopPlay(st, false); showAt(st, +range.value, true); });
         return st;
     }
 
@@ -378,8 +402,15 @@
         const shown = st.frames[st.idx]?.t;
         st.routes = routes;
         st.frames = framesFor(routes);
+        st.cache = [];
+        if (st.sel && !routes[st.sel.ri]?.legs?.[st.sel.li]) st.sel = null;
+        if (st.sel && st.map) {
+            const leg = routes[st.sel.ri].legs[st.sel.li];
+            st.map.getSource('sel')?.setData({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: slice(routes[st.sel.ri], leg.from, leg.to) } });
+        }
         st.idx = atNewest || !shown ? st.frames.length - 1 : Math.max(0, st.frames.findIndex((f) => f.t >= shown));
-        st.range.max = String(Math.max(0, st.frames.length - 1));
+        st.mins = st.frames.map((f) => (parseT(f.t) - parseT(st.frames[0].t)) / 60000);
+        st.range.max = String(st.mins[st.mins.length - 1] || 0);
         st.range.disabled = st.frames.length < 2;
         st.play.disabled = st.frames.length < 2;
         st.box = routeBox(routes);
@@ -436,16 +467,28 @@
             const offset = ['interpolate', ['exponential', 1.5], ['zoom'], 10, -2, 13, -3.25, 15, -5.25, 18, -9];
             map.addSource('route', { type: 'geojson', data: empty() });
             map.addSource('sel', { type: 'geojson', data: empty() });
+            // The selected leg: a soft white halo under the line, wider than its casing, so the speed colours on top
+            // stay visible. Hidden while playing.
+            const halo = ['interpolate', ['exponential', 1.5], ['zoom'], 10, 18, 13, 22, 15, 28, 18, 40];
+            map.addLayer({ id: 'rm-sel', type: 'line', source: 'sel', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#ffffff', 'line-opacity': 0.75, 'line-blur': 4, 'line-width': halo, 'line-offset': offset } }, firstLabel);
             map.addLayer({ id: 'rm-case', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#05080b', 'line-width': casing, 'line-offset': offset, 'line-opacity': ['get', 'o'] } }, firstLabel);
             map.addLayer({ id: 'rm-line', type: 'line', source: 'route', layout: { 'line-join': 'round' }, paint: { 'line-color': ['get', 'c'], 'line-width': width, 'line-offset': offset, 'line-opacity': ['get', 'o'] } }, firstLabel);
-            map.addLayer({ id: 'rm-sel', type: 'line', source: 'sel', paint: { 'line-color': '#ffffff', 'line-width': 3, 'line-offset': offset } }, firstLabel);
             st.ready = true;
             drawBanners(st);
             lock(st);
             showFrame(st, st.idx);
         });
-        map.on('moveend', () => labelVisibility(st));
-        map.on('click', 'rm-line', (e) => { if (st.open) stretchPopup(st, e); });
+        map.on('zoomend', () => placeChips(st));
+        // A tap on a line opens its leg's card; a tap off the lines closes it. A few pixels' slack for fingers.
+        map.on('click', (e) => {
+            if (!st.open) return;
+            const { x, y } = e.point;
+            const f = map.queryRenderedFeatures([[x - 8, y - 8], [x + 8, y + 8]], { layers: ['rm-line'] })[0];
+            if (!f) return closeCard(st);
+            const r = st.routes[f.properties.r];
+            const li = r ? r.legs.findIndex((l) => l.idx.includes(f.properties.s)) : -1;
+            if (li >= 0) openCard(st, f.properties.r, li);
+        });
         map.on('mouseenter', 'rm-line', () => { if (st.open) map.getCanvas().style.cursor = 'pointer'; });
         map.on('mouseleave', 'rm-line', () => { map.getCanvas().style.cursor = ''; });
         new ResizeObserver(() => { map.resize(); lock(st); }).observe(st.mapEl);
@@ -510,7 +553,7 @@
         map.setMaxBounds([[a.lng, a.lat], [b.lng, b.lat]]);
         if (!st.open) map.jumpTo({ center: new MC(cx, cy).toLngLat(), zoom });
         placeBanners(st);
-        labelVisibility(st);
+        placeChips(st);
     }
 
     // A banner on each direction's line, near its start: an arrow the way it goes, its name and trip time. On the
@@ -529,12 +572,16 @@
             btn.addEventListener('click', (e) => {
                 if (!st.open) return; // on the tile, a click opens the map
                 e.stopPropagation();
-                st.focus = st.focus === r.direction ? null : r.direction;
+                const was = focusOf(st);
+                st.sel = null;
+                st.map.getSource('sel')?.setData(empty());
+                st.focus = was === r.direction ? null : r.direction;
                 showFrame(st, st.idx);
             });
             const marker = new maplibregl.Marker({ element: btn, anchor: 'center' }).setLngLat(pointAt(r, CFG.bannerAt[0])).addTo(st.map);
             return { marker, btn, mins, route: r, dir: r.direction, label: d.label };
         });
+        drawChips(st);
         placeBanners(st);
     }
 
@@ -565,167 +612,447 @@
             const mins = reading?.sec != null ? reading.sec / 60 : null;
             b.mins.textContent = mins == null ? '—' : String(Math.round(mins));
             b.mins.className = `rm-banner-num lv-${level(mins)}`;
-            b.btn.classList.toggle('rm-dim', !!st.focus && st.focus !== b.dir);
-            b.btn.classList.toggle('rm-focus', st.focus === b.dir);
-            b.btn.setAttribute('aria-pressed', String(st.focus === b.dir));
+            const focus = shownFocus(st);
+            b.btn.classList.toggle('rm-dim', !!focus && focus !== b.dir);
+            b.btn.classList.toggle('rm-focus', focus === b.dir);
+            b.btn.setAttribute('aria-pressed', String(focus === b.dir));
             b.btn.setAttribute('aria-label', `${b.label}: ${mins == null ? 'no reading' : `${Math.round(mins)} minutes`}.${st.open ? ' Show only this direction.' : ''}`);
         });
     }
 
+    // ── Legs ────────────────────────────────────────────────────────────────
+    // Each direction reads as two legs: up to and through its first checkpoint, then on through the second to the
+    // end. A leg has one label, fixed beside its checkpoint's entrance (its queue), and a card with its minutes.
+    function legsOf(route) {
+        const secs = route.sections;
+        const cps = secs.map((s, i) => (s.role === 'cp' ? i : -1)).filter((i) => i >= 0);
+        const cut = cps.length ? cps[0] : secs.length - 1;
+        const first = cps.length ? secs[cps[0]].name : null;
+        return [secs.map((_, i) => i).filter((i) => i <= cut), secs.map((_, i) => i).filter((i) => i > cut)]
+            .filter((idx) => idx.length)
+            .map((idx, li) => {
+                const cp = idx.map((i) => secs[i]).find((x) => x.role === 'cp');
+                const qi = idx.find((i) => isQueueRoad(secs[i]));
+                const from = secs[idx[0]].from;
+                const to = secs[idx[idx.length - 1]].to;
+                return {
+                    idx, qi: qi ?? null, from, to,
+                    anchor: cp ? cp.from : (from + to) / 2,
+                    title: cp ? `Through ${cp.name}` : 'The rest of the way',
+                    sub: li ? `From the ${first} exit to the end of the line` : 'From the start of the line to the checkpoint exit',
+                };
+            });
+    }
+
+    // Whole minutes that add up: `secs` shared out over `total` minutes by largest remainder, so a leg's parts add
+    // up to the leg and the legs to the trip time on the banner.
+    function splitMinutes(secs, total) {
+        const sum = secs.reduce((a, b) => a + b, 0);
+        if (!sum || total <= 0) return secs.map(() => 0);
+        const exact = secs.map((x) => (x / sum) * total);
+        const out = exact.map(Math.floor);
+        let left = total - out.reduce((a, b) => a + b, 0);
+        exact.map((v, i) => [v - out[i], i]).sort((a, b) => b[0] - a[0]).forEach(([, i]) => { if (left > 0) { out[i]++; left--; } });
+        return out;
+    }
+
+    // One frame worked out once: per route, each section now (for the line) and each leg's queue and minutes.
+    function frameData(st, idx) {
+        if (st.cache[idx]) return st.cache[idx];
+        const frame = st.frames[idx];
+        const out = st.routes.map((r, ri) => {
+            const reading = frame?.readings[ri];
+            if (!reading) return { nows: [], legs: r.legs.map(() => null) };
+            const metresLong = reading.distance_m || r.len;
+            const nows = r.sections.map((sec) => sectionNow(sec, reading, metresLong));
+            const legSec = r.legs.map((leg) => leg.idx.reduce((n, i) => n + (nows[i]?.sec || 0), 0));
+            const legMin = splitMinutes(legSec, Math.round((reading.sec ?? legSec.reduce((a, b) => a + b, 0)) / 60));
+            // A leg's minutes: the queue into its checkpoint, the moving traffic on that road behind the queue (all of
+            // the road when there is no queue), the checkpoint, and on the second leg the road after it.
+            const legs = r.legs.map((leg, li) => {
+                const q = leg.qi != null ? nows[leg.qi] : null;
+                const queue = q?.queue || null;
+                const moving = q?.parts.find((p) => p.kind === 'moving') || null;
+                const qSec = queue ? queue.sec : 0;
+                const movSec = moving ? moving.sec : 0;
+                const cpSec = leg.idx.filter((i) => r.sections[i].role === 'cp').reduce((n, i) => n + (nows[i]?.sec || 0), 0);
+                const afterSec = leg.idx.filter((i) => i !== leg.qi && r.sections[i].role !== 'cp').reduce((n, i) => n + (nows[i]?.sec || 0), 0);
+                const [qMin, movMin, cpMin, afterMin] = splitMinutes([qSec, movSec, cpSec, afterSec], legMin[li]);
+                return { min: legMin[li], queue, moving, slowBehind: q?.slowBehind || 0, backToBack: !!q?.backToBack, qSec, movSec, cpSec, afterSec, qMin, movMin, cpMin, afterMin };
+            });
+            return { nows, legs };
+        });
+        st.cache[idx] = out;
+        return out;
+    }
+
+    const minsText = (min, sec) => (min > 0 ? `${min} min` : sec > 0 ? '<1 min' : '0 min');
+    // A leg's label: its queue's length, speed and minutes in it; with no queue, the length of the road into the
+    // checkpoint and its minutes (no speed: a slow patch far back can put its average under the green line).
+    function queueText(L) {
+        if (!L) return 'No reading';
+        if (!L.queue) return L.moving ? `No queue · ${kmText(L.moving.len)} · ${minsText(L.movMin, L.movSec)}` : 'No queue';
+        return `${L.backToBack ? 'Back to back' : 'Queue'} ${kmText(L.queue.len)} · ${Math.round(L.queue.kmh)} km/h · ${minsText(L.qMin, L.qSec)}`;
+    }
+    const focusOf = (st) => (st.sel ? st.sel.dir : st.focus);
+    // While playing, an open card neither outlines its leg nor greys the other direction, so the whole map plays;
+    // a direction focused with its banner stays focused.
+    const shownFocus = (st) => (st.timer ? st.focus : focusOf(st));
+    // A label's border: the queue's speed colour, green with no queue (good news), plain with no reading.
+    const chipColour = (L) => (!L ? '' : L.queue ? partColour(L.queue) : CFG.colours.fast);
+
     // ── One frame ───────────────────────────────────────────────────────────
     function showFrame(st, idx) {
-        const frame = st.frames[idx];
+        if (st.frames[idx]) showAt(st, st.mins[idx], true);
+    }
+
+    // The map at a point of the window, `T` minutes after its first reading. The lines blend the readings either
+    // side of it; the labels, banners and card show the nearest reading, and are only rebuilt when that changes
+    // (or `force`). The clock shows a reading's own time on a reading, else T in CFG.clockStepMin steps.
+    function showAt(st, T, force) {
+        const n = st.frames.length;
+        if (!n) return;
+        T = Math.max(0, Math.min(st.mins[n - 1], T));
+        let a = 0;
+        while (a < n - 1 && st.mins[a + 1] <= T) a++;
+        const b = Math.min(n - 1, a + 1);
+        const f = b > a ? (T - st.mins[a]) / (st.mins[b] - st.mins[a]) : 0;
+        const idx = f < 0.5 ? a : b;
+        const changed = force || idx !== st.idx;
+        st.T = T;
         st.idx = idx;
-        st.range.value = String(idx);
-        if (!frame) return;
-        const ago = Math.round((Date.now() - parseT(frame.t)) / 60000);
-        const label = `${clockOf(frame.t)} SGT`;
-        st.asof.textContent = idx === st.frames.length - 1 ? `As of ${label}${ago > 2 ? ` · ${agoText(ago)}` : ''}` : `Playback ${label}`;
+        st.range.value = String(T);
+        const onReading = f === 0 || f === 1;
+        const at = parseT(st.frames[0].t) + (onReading ? T : Math.floor(T / CFG.clockStepMin) * CFG.clockStepMin) * 60000;
+        const clock = new Date(at).toLocaleTimeString('en-SG', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Singapore' });
+        const ago = Math.round((Date.now() - at) / 60000);
+        const label = `${clock} SGT`;
+        st.asof.textContent = T >= st.mins[n - 1] ? `As of ${label}${ago > 2 ? ` · ${agoText(ago)}` : ''}` : `Playback ${label}`;
         st.when.textContent = `${label}${ago > 0 ? ` (${agoText(ago)})` : ''}`;
         if (!st.ready) return;
-        renderBanners(st, frame);
+        const focus = shownFocus(st);
+        drawLines(st, blend(lineModel(st, frameData(st, a), focus), lineModel(st, frameData(st, b), focus), f));
+        if (!changed) return;
+        renderBanners(st, st.frames[idx]);
+        st.map.setLayoutProperty('rm-sel', 'visibility', st.timer ? 'none' : 'visible');
+        renderChips(st, frameData(st, idx), focus);
+        renderCard(st);
+    }
 
-        const features = [];
-        for (const m of st.labels) m.remove();
-        st.labels = [];
-        st.parts = st.routes.map((r, ri) => {
-            const reading = frame.readings[ri];
-            const dim = !!st.focus && st.focus !== r.direction;
-            const metresLong = reading?.distance_m || r.len;
+    // ── Lines, and the blend between readings ───────────────────────────────
+    // A section drawn as where its queue starts (`q`, a share; its end when there is no queue), the colour behind
+    // the queue and the queue's colour. Sections without a queue are one colour, `move`.
+    function lineModel(st, data, focus) {
+        return st.routes.map((r, ri) => {
+            const dim = !!focus && focus !== r.direction;
             return r.sections.map((sec, si) => {
-                const now = sectionNow(sec, reading, metresLong);
+                const now = data[ri].nows[si];
                 if (!now) return null;
-                for (const p of now.parts) {
-                    features.push({ type: 'Feature', properties: { c: dim ? CFG.dimColour : partColour(p), o: dim ? 0.5 : 1, r: ri, s: si },
-                        geometry: { type: 'LineString', coordinates: slice(r, p.from, p.to) } });
-                }
-                // Labels: a queue's length, speed and minutes; a checkpoint's minutes; "No queue" on a road that
-                // could hold one. Nothing for moving traffic or the road after the last checkpoint.
-                const q = now.queue;
-                const mid = (sec.from + sec.to) / 2;
-                if (q) addLabel(st, r, (q.from + q.to) / 2, `${now.backToBack ? 'Back to back' : 'Queue'} ${kmText(q.len)} · ${Math.round(q.kmh)} km/h · ${minText(q.sec)}`, 'queue', r.direction);
-                else if (sec.role === 'cp') addLabel(st, r, mid, `${sec.name} · ${minText(now.sec)}`, 'cp', r.direction);
-                else if (CFG.queue[sec.role]) addLabel(st, r, mid, `No queue · ${minText(now.sec)}`, 'none', r.direction);
-                return now;
+                const queue = now.queue;
+                const moving = now.parts.find((p) => p.kind !== 'queue');
+                const colour = (p) => (dim ? CFG.dimColour : partColour(p));
+                return { q: queue ? queue.from : sec.to, move: moving ? colour(moving) : null, queue: queue ? colour(queue) : null, o: dim ? 0.5 : 1 };
             });
         });
+    }
+    function drawLines(st, model) {
+        st.shown = model;
+        const features = [];
+        st.routes.forEach((r, ri) => r.sections.forEach((sec, si) => {
+            const m = model[ri]?.[si];
+            if (!m) return;
+            const add = (from, to, c) => {
+                if (to - from > 1e-6 && c) features.push({ type: 'Feature', properties: { c, o: m.o, r: ri, s: si }, geometry: { type: 'LineString', coordinates: slice(r, from, to) } });
+            };
+            add(sec.from, m.q, m.move);
+            add(m.q, sec.to, m.queue);
+        }));
         st.map.getSource('route').setData({ type: 'FeatureCollection', features });
-        labelVisibility(st);
+    }
+    // Between two readings, a share `f` of the way: each queue's start slides from where it is in one to where it
+    // is in the other (a new queue grows back from its checkpoint, a clearing one shrinks into it) and colours
+    // blend round the hue circle, so green turns red by way of yellow and orange.
+    function blend(from, to, f) {
+        if (f <= 0) return from;
+        if (f >= 1) return to;
+        return to.map((sections, ri) => sections.map((b, si) => {
+            const a = from[ri]?.[si];
+            if (!a || !b) return b || a;
+            return {
+                q: a.q + (b.q - a.q) * f,
+                move: mixColour(a.move || b.move, b.move || a.move, f),
+                queue: mixColour(a.queue || b.queue, b.queue || a.queue, f),
+                o: a.o + (b.o - a.o) * f,
+            };
+        }));
+    }
+    const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    // Blend two hex colours in HSL, the short way round the hue circle: green to red passes yellow and orange.
+    function mixColour(a, b, t) {
+        if (!a || !b || a === b || t <= 0) return a || b;
+        if (t >= 1) return b;
+        const A = hsl(a), B = hsl(b);
+        let dh = B[0] - A[0];
+        if (dh > 180) dh -= 360;
+        if (dh < -180) dh += 360;
+        return hex((A[0] + dh * t + 360) % 360, A[1] + (B[1] - A[1]) * t, A[2] + (B[2] - A[2]) * t);
+    }
+    function hsl(c) {
+        const [r, g, b] = [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16) / 255);
+        const max = Math.max(r, g, b), min = Math.min(r, g, b), l = (max + min) / 2, d = max - min;
+        if (!d) return [0, 0, l];
+        const s = d / (1 - Math.abs(2 * l - 1));
+        const h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+        return [(h * 60 + 360) % 360, s, l];
+    }
+    function hex(h, s, l) {
+        const c = (1 - Math.abs(2 * l - 1)) * s, x = c * (1 - Math.abs(((h / 60) % 2) - 1)), m = l - c / 2;
+        const [r, g, b] = h < 60 ? [c, x, 0] : h < 120 ? [x, c, 0] : h < 180 ? [0, c, x] : h < 240 ? [0, x, c] : h < 300 ? [x, 0, c] : [c, 0, x];
+        return `#${[r, g, b].map((v) => Math.round((v + m) * 255).toString(16).padStart(2, '0')).join('')}`;
     }
 
-    function addLabel(st, route, f, text, kind, dir) {
-        const e = el('div', `rm-lab rm-lab--${kind}`, text);
-        const at = besideLine(route, f, 14);
-        const m = new maplibregl.Marker({ element: e, anchor: at.anchor, offset: at.offset }).setLngLat(pointAt(route, f)).addTo(st.map);
-        m.kind = kind;
-        m.dir = dir;
-        st.labels.push(m);
+    // ── Leg labels ──────────────────────────────────────────────────────────
+    function drawChips(st) {
+        for (const c of st.chips) c.marker.remove();
+        st.chips = [];
+        st.routes.forEach((r, ri) => r.legs.forEach((leg, li) => {
+            if (leg.qi == null) return; // a leg with no road into a checkpoint has no queue to show
+            const btn = el('button', 'rm-chip');
+            btn.type = 'button';
+            btn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                if (!st.open) return;
+                if (st.sel && st.sel.ri === ri && st.sel.li === li) closeCard(st); else openCard(st, ri, li);
+            });
+            const marker = new maplibregl.Marker({ element: btn, anchor: 'center' }).setLngLat(pointAt(r, leg.anchor)).addTo(st.map);
+            st.chips.push({ btn, marker, ri, li, route: r, leg, dir: r.direction });
+        }));
     }
 
-    // Open map only. With a direction in focus, its labels and none of the other's; otherwise queues always,
-    // checkpoints once zoomed in, and "No queue" never. Then, queues first, any label that would overlap one already
-    // shown or a banner, or leave the clear part of the map, is hidden.
-    const LABEL_RANK = { queue: 0, cp: 1, none: 2 };
-    function labelVisibility(st) {
-        if (!st.map) return;
-        const zoomedIn = st.map.getZoom() - st.map.getMinZoom() >= CFG.detailLabelsAbove;
-        const wanted = [];
-        for (const m of st.labels) {
-            const show = st.open && (st.focus ? m.dir === st.focus : m.kind === 'queue' || (m.kind === 'cp' && zoomedIn));
-            m.getElement().style.display = show ? '' : 'none';
-            if (show) wanted.push(m);
-        }
-        if (!wanted.length) return;
+    // Open map only, on a fitted or zoomed view, never per frame. Each label is pinned by its edge nearest the line,
+    // beside its checkpoint's entrance or, if its longest text in the window would sit under a banner, another
+    // label, the header or footer or off the map, up to CFG.chipBackM further back along its line, then the same
+    // on the line's other side. Playback then changes its
+    // words, never its place: a longer text grows away from the line.
+    function placeChips(st) {
+        if (!st.open || !st.chips.length) return;
         const area = clearArea(st);
         const taken = st.banners.map((b) => b.btn.getBoundingClientRect());
-        wanted.sort((a, b) => LABEL_RANK[a.kind] - LABEL_RANK[b.kind]);
-        for (const m of wanted) {
-            const r = m.getElement().getBoundingClientRect();
-            if (inside(r, area) && !overlaps(r, taken)) taken.push(r);
-            else m.getElement().style.display = 'none';
-        }
-    }
-
-    // Tap a stretch: its whole section is highlighted. A road that can hold a queue shows the queue (length, speed,
-    // minutes in it) and its length over the window; a checkpoint or the last road, its minutes now and over time.
-    function stretchPopup(st, e) {
-        const p = e.features[0].properties;
-        const r = st.routes[p.r];
-        const sec = r.sections[p.s];
-        const now = st.parts[p.r]?.[p.s];
-        if (!now) return;
-        const d = DIRS[r.direction] || DIRS.SG_TO_MY;
-        st.map.getSource('sel').setData({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: slice(r, sec.from, sec.to) } });
-
-        const box = el('div', 'rm-pop');
-        box.append(el('strong', null, `${d.label} · ${sec.name}`));
-        const at = (fr) => {
-            const reading = fr.readings[p.r];
-            return sectionNow(sec, reading, reading?.distance_m || r.len);
-        };
-        let series, unit, title;
-        if (CFG.queue[sec.role]) {
-            const q = now.queue;
-            if (q) {
-                box.append(el('p', 'rm-pop-on', `${now.backToBack ? 'Back to back' : 'Queue'}: ${kmText(q.len)}, moving at ${Math.round(q.kmh)} km/h`));
-                box.append(el('p', null, `About ${minText(q.sec)} in the queue to ${sec.next}`));
-                if (now.backToBack) {
-                    box.append(el('p', null, sec.prev
-                        ? `It fills the road back to ${sec.prev}, so a wait there is likely tail-back from ${sec.next}.`
-                        : 'It reaches the start of this route, so it may be longer than shown.'));
-                }
-            } else {
-                box.append(el('p', 'rm-pop-on', `No queue into ${sec.next}`));
+        for (const c of st.chips) {
+            const b = c.btn;
+            const shown = b.textContent;
+            let widest = shown;
+            for (let i = 0; i < st.frames.length; i++) {
+                const t = queueText(frameData(st, i)[c.ri].legs[c.li]);
+                if (t.length > widest.length) widest = t;
             }
-            box.append(el('p', null, `${minText(now.sec)} for the whole stretch`));
-            series = st.frames.map((fr) => { const n = at(fr); return n ? (n.queue ? n.queue.len / 1000 : 0) : null; });
-            unit = 'km';
-            title = `Queue length, last ${CFG.playbackHours} h:`;
-        } else {
-            box.append(el('p', 'rm-pop-on', sec.role === 'cp' ? `About ${minText(now.sec)} through the checkpoint` : `${minText(now.sec)} at ${Math.round(now.kmh)} km/h`));
-            series = st.frames.map((fr) => { const n = at(fr); return n ? n.sec / 60 : null; });
-            unit = 'min';
-            title = `Minutes through it, last ${CFG.playbackHours} h:`;
+            b.textContent = widest;
+            const put = ([f, other]) => {
+                const at = besideLine(c.route, f, 10, null, other);
+                if (c.marker.getElement() !== b || c.anchor !== at.anchor) {
+                    c.marker.remove();
+                    c.marker = new maplibregl.Marker({ element: b, anchor: at.anchor });
+                    c.anchor = at.anchor;
+                }
+                c.marker.setOffset(at.offset).setLngLat(pointAt(c.route, f)).addTo(st.map);
+            };
+            const shares = CFG.chipBackM.map((m) => Math.max(c.leg.from, c.leg.anchor - m / c.route.len));
+            const tries = [...shares.map((f) => [f, false]), ...shares.map((f) => [f, true])]; // its own side first
+            let done = false;
+            for (const f of tries) {
+                put(f);
+                const rect = b.getBoundingClientRect();
+                if (inside(rect, area) && !overlaps(rect, taken)) { taken.push(rect); done = true; break; }
+            }
+            if (!done) put(tries[0]);
+            b.textContent = shown;
         }
-        if (series.filter((v) => v != null).length > 1) {
-            box.append(el('p', null, title));
-            box.insertAdjacentHTML('beforeend', spark(series, st.idx, partColour(now.queue || now.parts[0]), unit));
-        }
-        if (st.popup) st.popup.remove();
-        st.popup = new maplibregl.Popup({ maxWidth: '280px', className: 'rm-popup' }).setLngLat(e.lngLat).setDOMContent(box).addTo(st.map);
-        st.popup.on('close', () => st.map.getSource('sel')?.setData(empty()));
     }
 
-    function spark(series, at, dot, unit) { // numbers, a CFG colour and a fixed unit only, so the markup is safe
-        const W = 230, H = 56;
-        const most = Math.max(...series.filter((v) => v != null), unit === 'km' ? 0.5 : 1);
-        const top = most * 1.1;
-        const x = (i) => 4 + (W - 8) * (series.length > 1 ? i / (series.length - 1) : 0);
-        const y = (v) => H - 6 - (H - 12) * (v / top);
-        const pts = series.map((v, i) => (v == null ? null : `${x(i).toFixed(1)},${y(v).toFixed(1)}`)).filter(Boolean).join(' ');
-        const cur = series[at];
-        return `<svg class="rm-spark" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" aria-hidden="true">` +
-            `<line x1="4" x2="${W - 4}" y1="${y(0).toFixed(1)}" y2="${y(0).toFixed(1)}" stroke="#93a0ac" stroke-opacity="0.5"/>` +
-            `<polyline fill="none" stroke="#fff" stroke-width="1.6" points="${pts}"/>` +
-            (cur == null ? '' : `<circle cx="${x(at).toFixed(1)}" cy="${y(cur).toFixed(1)}" r="3.5" fill="${dot}"/>`) +
-            `<text x="${W - 4}" y="10" text-anchor="end" fill="#93a0ac" font-size="10">${unit === 'km' ? most.toFixed(1) : Math.round(most)} ${unit}</text>` +
-            '</svg>';
+    function renderChips(st, data, focus) {
+        for (const c of st.chips) {
+            const L = data[c.ri].legs[c.li];
+            c.btn.textContent = queueText(L);
+            c.btn.style.setProperty('--q', chipColour(L));
+            c.btn.classList.toggle('rm-chip--none', !L);
+            c.btn.classList.toggle('rm-chip--off', !!focus && focus !== c.dir);
+            const on = !!st.sel && st.sel.ri === c.ri && st.sel.li === c.li;
+            c.btn.classList.toggle('rm-chip--on', on);
+            c.btn.setAttribute('aria-expanded', String(on));
+            c.btn.setAttribute('aria-label', `${DIRS[c.dir]?.label || ''}, ${c.leg.title}: ${queueText(L)}. Show minutes over time.`);
+        }
+    }
+
+    // ── Leg card ────────────────────────────────────────────────────────────
+    // Tap a label or the line: the leg is outlined, the other direction greyed, and a card docked above the
+    // footer gives the leg's minutes now (queue, checkpoint, road) and one bar per reading over the window.
+    function openCard(st, ri, li) {
+        const r = st.routes[ri];
+        if (!r || !r.legs[li]) return;
+        st.sel = { ri, li, dir: r.direction };
+        st.focus = null;
+        st.map.getSource('sel').setData({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: slice(r, r.legs[li].from, r.legs[li].to) } });
+        showFrame(st, st.idx);
+    }
+    function closeCard(st) {
+        if (!st.sel) return;
+        st.sel = null;
+        st.map?.getSource('sel')?.setData(empty());
+        showFrame(st, st.idx);
+    }
+
+    function renderCard(st) {
+        const card = st.card;
+        st.tile.classList.toggle('rm-legopen', !!st.sel && st.open);
+        if (!st.sel || !st.open) { card.hidden = true; return; }
+        card.style.bottom = `${st.tile.querySelector('.rm-foot').offsetHeight + 8}px`; // above the footer, which is shorter with a card open on phones
+        const { ri, li } = st.sel;
+        const r = st.routes[ri];
+        const leg = r.legs[li];
+        const d = DIRS[r.direction] || DIRS.SG_TO_MY;
+        const L = frameData(st, st.idx)[ri].legs[li];
+        card.hidden = false;
+        card.style.setProperty('--c', d.color);
+        card.setAttribute('aria-label', `${d.label}, ${leg.title}`);
+
+        const head = el('div', 'rm-leg-head');
+        const title = el('div', 'rm-leg-title');
+        title.append(el('strong', null, `${d.label} · ${leg.title}`), el('span', null, leg.sub));
+        const x = el('button', 'rm-leg-close');
+        x.type = 'button';
+        x.setAttribute('aria-label', 'Close');
+        x.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+        x.addEventListener('click', () => closeCard(st));
+        head.append(title, x);
+        const q = el('p', `rm-leg-q${L ? '' : ' rm-chip--none'}`, queueText(L));
+        q.style.setProperty('--q', chipColour(L));
+        card.replaceChildren(head, q);
+        if (!L) return;
+
+        const keys = el('p', 'rm-leg-keys');
+        keys.append(el('b', 'rm-leg-total', `${minsText(L.min, L.qSec + L.movSec + L.cpSec + L.afterSec)} for this leg`));
+        const key = (colour, name, min, sec) => {
+            const k = el('span');
+            const i = el('i');
+            i.style.background = colour;
+            k.append(i, `${name} `, el('b', null, minsText(min, sec)));
+            keys.append(k);
+        };
+        if (L.queue) key(partColour(L.queue), 'Queue', L.qMin, L.qSec);
+        if (L.movSec) key(CFG.barColours.moving, 'Moving', L.movMin, L.movSec);
+        if (L.cpSec) key(CFG.barColours.cp, 'Checkpoint', L.cpMin, L.cpSec);
+        if (L.afterSec) key(CFG.barColours.after, 'Road after', L.afterMin, L.afterSec);
+        card.append(keys);
+        if (L.slowBehind >= CFG.queue.minM) {
+            card.append(el('p', 'rm-leg-note', `Further back, ${kmText(L.slowBehind)} is also under ${CFG.speedKmh.fast} km/h, but more of the road between it and the checkpoint is faster, so it is not counted as queue; its minutes are in Moving.`));
+        }
+        if (L.backToBack) {
+            card.append(el('p', 'rm-leg-note', li
+                ? 'The queue fills the road back to the first checkpoint, so a wait there is likely tail-back from this one.'
+                : 'The queue reaches the start of the line, so it may be longer than shown.'));
+        }
+        if (st.frames.length > 1) {
+            card.append(legChart(st, ri, li));
+            card.append(el('p', 'rm-leg-foot', `Minutes for this leg at each reading, last ${CFG.playbackHours} h. Tap a bar to see the map then.`));
+        }
+    }
+
+    // One stacked bar per reading (no in-between values made up): queue at the base in its speed colour, then the
+    // moving road behind it, the checkpoint and the road after, in the order of the card's keys. The bar on the map now is bright, the rest faded. Built with DOM calls, so no data
+    // is parsed as markup.
+    function legChart(st, ri, li) {
+        const NS = 'http://www.w3.org/2000/svg';
+        const make = (tag, attrs, text) => {
+            const n = document.createElementNS(NS, tag);
+            for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, String(v));
+            if (text != null) n.textContent = text;
+            return n;
+        };
+        const W = 320, H = 136, L0 = 24, B = 18, T = 18;
+        const data = st.frames.map((_, i) => frameData(st, i)[ri].legs[li]);
+        const most = Math.max(5, ...data.map((x) => (x ? (x.qSec + x.movSec + x.cpSec + x.afterSec) / 60 : 0)));
+        const step = [5, 10, 15, 20, 30, 60].find((s) => most / s <= 3) || 120;
+        const top = Math.ceil(most / step) * step;
+        const y = (m) => T + (H - T - B) * (1 - m / top);
+        const svg = make('svg', { class: 'rm-chart', viewBox: `0 0 ${W} ${H}`, role: 'img' });
+        svg.setAttribute('aria-label', `Minutes for this leg at each reading over the last ${CFG.playbackHours} hours`);
+        svg.append(make('text', { x: L0 - 5, y: 7, 'text-anchor': 'end' }, 'min'));
+        for (let v = 0; v <= top; v += step) {
+            svg.append(make('line', { x1: L0, x2: W, y1: y(v), y2: y(v), class: v ? 'rm-grid' : 'rm-base' }));
+            svg.append(make('text', { x: L0 - 5, y: y(v) + 3, 'text-anchor': 'end' }, String(v)));
+        }
+        const slot = (W - L0) / data.length;
+        const bw = Math.max(6, Math.min(24, slot * 0.68));
+        let lastHour = null;
+        data.forEach((x, i) => {
+            const g = make('g', { class: `rm-bar${i === st.idx ? ' rm-cur' : ''}`, 'data-i': i });
+            const bx = L0 + slot * i + (slot - bw) / 2;
+            g.append(make('rect', { x: L0 + slot * i, y: 0, width: slot, height: H, fill: 'transparent' }));
+            const t = st.frames[i].t;
+            g.append(make('title', {}, x ? `${clockOf(t)}: ${minsText(x.min, 1)}, ${queueText(x)}` : `${clockOf(t)}: no reading`));
+            if (x) {
+                let base = 0;
+                const B = CFG.barColours;
+                for (const [sec, colour] of [[x.qSec, x.queue ? partColour(x.queue) : null], [x.movSec, B.moving], [x.cpSec, B.cp], [x.afterSec, B.after]]) {
+                    if (!sec || !colour) continue;
+                    const m = sec / 60;
+                    g.append(make('rect', { x: bx, y: y(base + m), width: bw, height: Math.max(0.5, y(base) - y(base + m)), fill: colour }));
+                    base += m;
+                }
+                if (i === st.idx) g.append(make('text', { x: bx + bw / 2, y: y(base) - 3, 'text-anchor': 'middle', class: 'rm-val' }, String(x.min)));
+            } else {
+                g.append(make('line', { x1: bx, x2: bx + bw, y1: y(0) - 1, y2: y(0) - 1, class: 'rm-gap' }));
+            }
+            const [hh, mm] = t.slice(11, 16).split(':').map(Number);
+            if (mm < 20 && hh !== lastHour) {
+                lastHour = hh;
+                g.append(make('text', { x: bx + bw / 2, y: H - 4, 'text-anchor': 'middle' }, `${hh % 12 || 12} ${hh < 12 ? 'am' : 'pm'}`));
+            }
+            svg.append(g);
+        });
+        svg.addEventListener('click', (e) => {
+            const g = e.target.closest('[data-i]');
+            if (!g) return;
+            stopPlay(st);
+            showFrame(st, +g.getAttribute('data-i'));
+        });
+        return svg;
     }
 
     // ── Playback ────────────────────────────────────────────────────────────
+    // Play from here (from the start if at the end) at CFG.playMinPerSec, one animation frame at a time.
     function togglePlay(st) {
         if (st.timer) return stopPlay(st);
-        if (st.idx >= st.frames.length - 1) showFrame(st, 0);
+        const end = st.mins[st.mins.length - 1];
+        if (st.T >= end) st.T = 0;
         st.play.textContent = 'Pause';
-        st.timer = setInterval(() => {
-            if (st.idx >= st.frames.length - 1) return stopPlay(st);
-            showFrame(st, st.idx + 1);
-        }, CFG.playStepMs);
+        const stepped = reducedMotion();
+        let last = performance.now();
+        let since = 0;
+        const tick = (now) => {
+            if (!st.timer) return;
+            const dt = now - last;
+            last = now;
+            if (stepped) { // one reading per CFG.playStepMs, no blending
+                since += dt;
+                if (since >= CFG.playStepMs) { since = 0; showFrame(st, st.idx + 1); }
+            } else {
+                showAt(st, st.T + (dt / 1000) * CFG.playMinPerSec);
+            }
+            if (st.T >= end) return stopPlay(st);
+            st.timer = requestAnimationFrame(tick);
+        };
+        st.timer = requestAnimationFrame(tick);
+        showAt(st, st.T, true);
     }
-    function stopPlay(st) {
-        clearInterval(st.timer);
+    // Stopping brings back the card's outline and greying, and (unless the slider is being dragged) settles on the
+    // nearest reading, so a paused map shows a real reading.
+    function stopPlay(st, settle = true) {
+        if (!st.timer) return;
+        cancelAnimationFrame(st.timer);
         st.timer = null;
         st.play.textContent = 'Play';
+        if (settle) showFrame(st, st.idx); else showAt(st, st.T, true);
     }
 
     // ── Expand and close ────────────────────────────────────────────────────
@@ -762,7 +1089,8 @@
         st.home.parent.insertBefore(st.tile, st.spacer);
         st.spacer.remove();
         document.body.classList.remove('rm-lock');
-        if (st.popup) st.popup.remove();
+        st.sel = null;
+        st.map?.getSource('sel')?.setData(empty());
         st.focus = null;
         if (st.map) { setInteractive(st, false); st.map.resize(); showFrame(st, st.frames.length - 1); lock(st); }
         st.tile.focus({ preventScroll: true });
@@ -807,7 +1135,7 @@
         document.addEventListener('keydown', (e) => {
             const open = Object.values(tiles).find((s) => s.open);
             if (!open) return;
-            if (e.key === 'Escape') closeMap(open);
+            if (e.key === 'Escape') { if (open.sel) closeCard(open); else closeMap(open); }
         });
         document.addEventListener('keydown', (e) => {
             const t = (e.key === 'Enter' || e.key === ' ') && e.target.closest?.('.rm-tile');

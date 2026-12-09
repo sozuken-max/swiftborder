@@ -14,7 +14,8 @@
 // of 9.1-9.4 km. The Causeway carriageways are only about 23 m apart, so its pins are on TomTom's own points.
 //
 // `tomtom_destination`, where set, is TomTom's end instead of `destination`; Google keeps `destination`, so the
-// forecast label does not move. Used where `destination` sits on a slip road TomTom can only reach by looping round.
+// forecast label does not move. Used where `destination` sits on a slip road TomTom can only reach by looping round,
+// or where it would decide which way TomTom leaves a checkpoint.
 //
 // `tomtom_expected_m` is the route's normal length. A TomTom reading more than OFF_ROUTE_TOLERANCE away from it
 // is stored as OFF_ROUTE, not OK (see tomtom.js flagOffRoute), so a detour or U-turn never passes as a crossing
@@ -54,9 +55,9 @@ export const ROUTES = [
       { lat: 1.469025, lng: 103.768185 },
     ],
     // Before the BKE pin TomTom read 7,001-8,610 m on 2026-12-07. The route measures congestion on these roads,
-    // not the fastest path, so the 15% band stays. 6,830 m is an estimate: TomTom's 6,980 m less the 149 m OSRM
-    // saves with `tomtom_destination` (7,343 to 7,194 m). Replace it with the first readings at the new end.
-    tomtom_expected_m: 6830,
+    // not the fastest path, so the 15% band stays. At `tomtom_destination` TomTom read 7,169 m (17:00 SGT,
+    // 2026-12-09) and 7,168 m (a check call that evening); 1.7.1 had estimated 6,830 m.
+    tomtom_expected_m: 7170,
     // Where a car enters and leaves each checkpoint going this way (OpenStreetMap, 2026-12-09; see the README).
     // Only the website's route map reads them, to compare speeds inside a checkpoint with a checkpoint's crawl.
     checkpoints: [
@@ -81,15 +82,21 @@ export const ROUTES = [
     // Then inside the Woodlands Checkpoint, a car lane (zone 3/4): without it TomTom's line ran 16 m away, through
     // lanes cars cannot use (bus lanes). OSRM passes 3.7 m from it and gives 6,653 m with it, 6,647 m without.
     // That pin is where the zones split, before the booths: at 17:00 SGT TomTom passed it (5 m) and then ran down
-    // the west side of the arrival car booths, about 40 m from them. So a fourth pin (1.7.2) on the through lane in
-    // the middle of the car booths. OSRM passes 0.6 m from it: 6,655 m with it, 6,653 m without.
+    // the west side of the arrival car booths, about 40 m from them. No pin inside the booths can change that:
+    // TomTom's map has no road there and moves a pin to its nearest road (checked with TomTom on 2026-12-09, to
+    // the BKE end). 1.7.2's 1.4462, 103.7697 went to that same west-side road, 42 m away: 7,170 m, the line
+    // without it. 1.4460876, 103.7698890 went to the motorcycle lane, 19 m away: TomTom left for the BKE, came
+    // back up the motorcycle lane and down again, 8,069 m. So no fourth pin.
     tomtom_via: [
       { lat: 1.4689664609453916, lng: 103.77081345248479 },
       { lat: 1.4529502731738182, lng: 103.769182734433 },
       { lat: 1.4486288948993824, lng: 103.77034581737969 },
-      { lat: 1.4462, lng: 103.7697 },
     ],
-    tomtom_expected_m: 6610,
+    // TomTom ends on the BKE (1.7.3), where the roads out of zones 1-2 and 3-4 have merged, so the end does not
+    // decide which way TomTom leaves the checkpoint. Google keeps `destination`. TomTom gave 7,170 m to this end
+    // on 2026-12-09 (OSRM 7,203 m, 3.8 m from it; 6,655 m to `destination`).
+    tomtom_destination: { lat: 1.4351544089735682, lng: 103.7686768064861 },
+    tomtom_expected_m: 7170,
     checkpoints: [
       { name: 'JB CIQ (BSI)', start: { lat: 1.465611, lng: 103.768435 }, end: { lat: 1.462886, lng: 103.765653 } },
       { name: 'Woodlands Checkpoint', start: { lat: 1.448718, lng: 103.7703 }, end: { lat: 1.443159, lng: 103.768393 } },
