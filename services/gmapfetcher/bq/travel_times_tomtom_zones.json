@@ -3,119 +3,202 @@
     "name": "zone_status",
     "type": "STRING",
     "mode": "NULLABLE",
-    "description": "OK when the route was split at the checkpoints and the border (zones.js); otherwise why not"
+    "description": "OK when the checkpoint and border markers were placed on the route (zones.js); otherwise why not"
+  },
+  {
+    "name": "sg_checkpoint_at_m",
+    "type": "INTEGER",
+    "mode": "NULLABLE",
+    "description": "SG checkpoint, metres from the route start (TomTom distance)"
+  },
+  {
+    "name": "border_at_m",
+    "type": "INTEGER",
+    "mode": "NULLABLE",
+    "description": "SG-MY border, metres from the route start"
+  },
+  {
+    "name": "my_checkpoint_at_m",
+    "type": "INTEGER",
+    "mode": "NULLABLE",
+    "description": "MY checkpoint, metres from the route start"
   },
   {
     "name": "sg_road_m",
     "type": "INTEGER",
     "mode": "NULLABLE",
-    "description": "TomTom distance, SG public road (to the SG checkpoint going north, from it going south)"
+    "description": "Length, Singapore roads (before the SG checkpoint going SG_TO_MY, after it going MY_TO_SG)"
   },
   {
     "name": "sg_road_sec",
     "type": "FLOAT",
     "mode": "NULLABLE",
-    "description": "TomTom live travel time, SG public road (to the SG checkpoint going north, from it going south)"
+    "description": "TomTom live travel time, Singapore roads (before the SG checkpoint going SG_TO_MY, after it going MY_TO_SG)"
   },
   {
     "name": "sg_road_kmh",
     "type": "FLOAT",
     "mode": "NULLABLE",
-    "description": "Average speed, SG public road (to the SG checkpoint going north, from it going south)"
+    "description": "Average speed, Singapore roads (before the SG checkpoint going SG_TO_MY, after it going MY_TO_SG)"
   },
   {
-    "name": "sg_checkpoint_m",
+    "name": "sg_road_jam_m",
     "type": "INTEGER",
     "mode": "NULLABLE",
-    "description": "TomTom distance, SG checkpoint to the border"
+    "description": "Length inside TomTom traffic sections, Singapore roads (before the SG checkpoint going SG_TO_MY, after it going MY_TO_SG)"
   },
   {
-    "name": "sg_checkpoint_sec",
+    "name": "sg_road_jam_kmh",
     "type": "FLOAT",
     "mode": "NULLABLE",
-    "description": "TomTom live travel time, SG checkpoint to the border"
+    "description": "Average speed inside those traffic sections, Singapore roads (before the SG checkpoint going SG_TO_MY, after it going MY_TO_SG)"
   },
   {
-    "name": "sg_checkpoint_kmh",
-    "type": "FLOAT",
-    "mode": "NULLABLE",
-    "description": "Average speed, SG checkpoint to the border"
-  },
-  {
-    "name": "my_checkpoint_m",
+    "name": "link_m",
     "type": "INTEGER",
     "mode": "NULLABLE",
-    "description": "TomTom distance, border to the MY checkpoint"
+    "description": "Length, between the two checkpoints (both booth areas and the Causeway / Second Link)"
   },
   {
-    "name": "my_checkpoint_sec",
+    "name": "link_sec",
     "type": "FLOAT",
     "mode": "NULLABLE",
-    "description": "TomTom live travel time, border to the MY checkpoint"
+    "description": "TomTom live travel time, between the two checkpoints (both booth areas and the Causeway / Second Link)"
   },
   {
-    "name": "my_checkpoint_kmh",
+    "name": "link_kmh",
     "type": "FLOAT",
     "mode": "NULLABLE",
-    "description": "Average speed, border to the MY checkpoint"
+    "description": "Average speed, between the two checkpoints (both booth areas and the Causeway / Second Link)"
+  },
+  {
+    "name": "link_jam_m",
+    "type": "INTEGER",
+    "mode": "NULLABLE",
+    "description": "Length inside TomTom traffic sections, between the two checkpoints (both booth areas and the Causeway / Second Link)"
+  },
+  {
+    "name": "link_jam_kmh",
+    "type": "FLOAT",
+    "mode": "NULLABLE",
+    "description": "Average speed inside those traffic sections, between the two checkpoints (both booth areas and the Causeway / Second Link)"
   },
   {
     "name": "my_road_m",
     "type": "INTEGER",
     "mode": "NULLABLE",
-    "description": "TomTom distance, MY public road"
+    "description": "Length, Malaysian roads (after the MY checkpoint going SG_TO_MY, before it going MY_TO_SG)"
   },
   {
     "name": "my_road_sec",
     "type": "FLOAT",
     "mode": "NULLABLE",
-    "description": "TomTom live travel time, MY public road"
+    "description": "TomTom live travel time, Malaysian roads (after the MY checkpoint going SG_TO_MY, before it going MY_TO_SG)"
   },
   {
     "name": "my_road_kmh",
     "type": "FLOAT",
     "mode": "NULLABLE",
-    "description": "Average speed, MY public road"
+    "description": "Average speed, Malaysian roads (after the MY checkpoint going SG_TO_MY, before it going MY_TO_SG)"
+  },
+  {
+    "name": "my_road_jam_m",
+    "type": "INTEGER",
+    "mode": "NULLABLE",
+    "description": "Length inside TomTom traffic sections, Malaysian roads (after the MY checkpoint going SG_TO_MY, before it going MY_TO_SG)"
+  },
+  {
+    "name": "my_road_jam_kmh",
+    "type": "FLOAT",
+    "mode": "NULLABLE",
+    "description": "Average speed inside those traffic sections, Malaysian roads (after the MY checkpoint going SG_TO_MY, before it going MY_TO_SG)"
   },
   {
     "name": "queue_delay_sg_sec",
     "type": "FLOAT",
     "mode": "NULLABLE",
-    "description": "Sum of TomTom traffic-section delays whose queue head is on the SG side"
+    "description": "Sum of TomTom traffic-section delays for queues held by the SG side (by queue head)"
   },
   {
     "name": "queue_delay_my_sec",
     "type": "FLOAT",
     "mode": "NULLABLE",
-    "description": "Sum of TomTom traffic-section delays whose queue head is on the MY side"
+    "description": "Sum of TomTom traffic-section delays for queues held by the MY side (by queue head)"
   },
   {
-    "name": "traffic_sections",
+    "name": "speed_profile",
     "type": "RECORD",
     "mode": "REPEATED",
-    "description": "TomTom TRAFFIC sections on the route, in travel order",
+    "description": "Speed along the route in travel order, cut at the markers",
     "fields": [
       {
         "name": "start_m",
         "type": "INTEGER",
-        "mode": "NULLABLE",
-        "description": "Distance from the route start to the queue tail"
+        "mode": "NULLABLE"
       },
       {
         "name": "end_m",
         "type": "INTEGER",
-        "mode": "NULLABLE",
-        "description": "Distance from the route start to the queue head"
-      },
-      {
-        "name": "delay_sec",
-        "type": "FLOAT",
         "mode": "NULLABLE"
       },
       {
         "name": "speed_kmh",
         "type": "FLOAT",
         "mode": "NULLABLE"
+      },
+      {
+        "name": "zone",
+        "type": "STRING",
+        "mode": "NULLABLE"
+      }
+    ]
+  },
+  {
+    "name": "traffic_sections",
+    "type": "RECORD",
+    "mode": "REPEATED",
+    "description": "TomTom TRAFFIC sections (queues) in travel order",
+    "fields": [
+      {
+        "name": "start_m",
+        "type": "INTEGER",
+        "mode": "NULLABLE",
+        "description": "Queue tail, metres from the route start"
+      },
+      {
+        "name": "end_m",
+        "type": "INTEGER",
+        "mode": "NULLABLE",
+        "description": "Queue head, metres from the route start"
+      },
+      {
+        "name": "length_m",
+        "type": "INTEGER",
+        "mode": "NULLABLE"
+      },
+      {
+        "name": "sec",
+        "type": "FLOAT",
+        "mode": "NULLABLE",
+        "description": "Time to drive through the queue (TomTom progress)"
+      },
+      {
+        "name": "speed_kmh",
+        "type": "FLOAT",
+        "mode": "NULLABLE",
+        "description": "length_m / sec"
+      },
+      {
+        "name": "tomtom_speed_kmh",
+        "type": "FLOAT",
+        "mode": "NULLABLE",
+        "description": "TomTom effectiveSpeedInKmh"
+      },
+      {
+        "name": "delay_sec",
+        "type": "FLOAT",
+        "mode": "NULLABLE",
+        "description": "TomTom delayInSeconds"
       },
       {
         "name": "category",
@@ -138,6 +221,12 @@
         "name": "head_zone",
         "type": "STRING",
         "mode": "NULLABLE"
+      },
+      {
+        "name": "side",
+        "type": "STRING",
+        "mode": "NULLABLE",
+        "description": "SG or MY: the side whose checkpoint or roads hold the queue"
       },
       {
         "name": "event_id",

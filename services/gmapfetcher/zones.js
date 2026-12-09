@@ -1,20 +1,21 @@
-// Split a TomTom route at the immigration checkpoints and the border, so a row says on which side the time
-// goes and where each queue ends. Pure helpers; no network or client imports, so tests run without npm install.
+// Lay a TomTom route out as a line in metres from its start: where the checkpoints and the border are, how
+// fast traffic moves along each stretch, and where each queue starts and ends. Pure helpers; no network or
+// client imports, so tests run without npm install.
 //
 // Zones, the same names in both directions (a route runs through them in travel order):
-//   sg_road        SG public road: origin to the SG checkpoint (SG_TO_MY), or SG checkpoint to the end (MY_TO_SG)
-//   sg_checkpoint  between the SG checkpoint and the border: booths plus the SG part of the Causeway / Second Link
-//   my_checkpoint  between the border and the MY checkpoint: the MY part of the crossing plus the MY booths
-//   my_road        MY public road
-// SG side = sg_road + sg_checkpoint; MY side = my_road + my_checkpoint.
+//   sg_road  Singapore roads: before the SG checkpoint going SG_TO_MY, after it going MY_TO_SG
+//   link     between the two checkpoints: both booth areas and the Causeway / Second Link
+//   my_road  Malaysian roads: after the MY checkpoint going SG_TO_MY, before it going MY_TO_SG
+// The border is a marker on the line (border_at_m), not a zone boundary.
 //
-// A slow zone is not always its own fault: a queue backs up from the booths that hold it, so a jam on the SG
-// half of the Causeway going north is usually the JB CIQ's. TomTom's TRAFFIC sections say where each queue
-// ends (its head, the downstream end), and the head is what the queue_delay_* columns attribute.
+// A queue belongs to the next checkpoint ahead of its head (its downstream end): head on the road before
+// the exit checkpoint = the exit country; head in the link = the entry country's booths; head past both
+// checkpoints = the entry country's roads. So a queue on the SG half of the Causeway going north that ends
+// at the JB CIQ is MY's, even though most of it sits in Singapore.
 
 // Anchor points, from OpenStreetMap on 2026-12-09.
 // Checkpoints: the checkpoint building (Nominatim); each route passes within about 110 m of it, and the
-// anchor is the point on the route nearest to it.
+// marker is the point on the route nearest to it.
 // Border: where Nominatim reverse geocoding flips between SG and MY along each carriageway (OSRM geometry),
 // to about 20 m; both carriageways cross within 10 m of the point below. On the Second Link it lies near
 // the Tuas end (about 0.6 km past the Tuas Checkpoint going west), not mid-bridge.
@@ -34,14 +35,21 @@ export const CROSSING_ANCHORS = {
 // An anchor further than this from the route means the route did not go through that checkpoint.
 export const ANCHOR_MAX_M = 250;
 
-export const ZONES = ['sg_road', 'sg_checkpoint', 'my_checkpoint', 'my_road'];
+export const ZONES = ['sg_road', 'link', 'my_road'];
 
-// Columns splitRoute can add to a travel_times_tomtom row; bq/travel_times_tomtom_zones.json defines them.
+// Speed-profile stretches shorter than this are merged into the one before them.
+export const MIN_STRETCH_M = 30;
+
+// Columns splitRoute adds to a travel_times_tomtom row; bq/travel_times_tomtom_zones.json defines them.
 export const ZONE_COLUMNS = [
   'zone_status',
-  ...ZONES.flatMap((z) => [`${z}_m`, `${z}_sec`, `${z}_kmh`]),
+  'sg_checkpoint_at_m',
+  'border_at_m',
+  'my_checkpoint_at_m',
+  ...ZONES.flatMap((z) => [`${z}_m`, `${z}_sec`, `${z}_kmh`, `${z}_jam_m`, `${z}_jam_kmh`]),
   'queue_delay_sg_sec',
   'queue_delay_my_sec',
+  'speed_profile',
   'traffic_sections',
 ];
 
@@ -96,28 +104,27 @@ export function project(points, cum, p) {
   return best;
 }
 
-// TomTom's progress value (cumulative distance or travel time) at a straight-line position along the route.
-// Progress holds some points only; the docs say to interpolate linearly on straight-line distance between them.
-function progressAt(prog, cum, at, key) {
-  const xs = prog.map((e) => cum[e.pointIndex]);
-  if (at <= xs[0]) return prog[0][key];
-  for (let k = 1; k < prog.length; k++) {
-    if (at <= xs[k]) {
+// Linear interpolation of ys at x over increasing xs, clamped at both ends.
+function interp(xs, ys, x) {
+  if (x <= xs[0]) return ys[0];
+  for (let k = 1; k < xs.length; k++) {
+    if (x <= xs[k]) {
       const span = xs[k] - xs[k - 1];
-      const f = span ? (at - xs[k - 1]) / span : 1;
-      return prog[k - 1][key] + f * (prog[k][key] - prog[k - 1][key]);
+      return span ? ys[k - 1] + ((x - xs[k - 1]) / span) * (ys[k] - ys[k - 1]) : ys[k];
     }
   }
-  return prog[prog.length - 1][key];
+  return ys[ys.length - 1];
 }
 
 const round1 = (x) => Math.round(x * 10) / 10;
-const kmh = (m, sec) => (sec > 0 ? Math.round((m / 1000 / (sec / 3600)) * 100) / 100 : null);
+const kmh = (m, sec) => (m > 0 && sec > 0 ? Math.round((m / 1000 / (sec / 3600)) * 10) / 10 : null);
 
-// Zone and queue columns for one TomTom route. `crossing` and `direction` come from routes.js.
-// Always returns zone_status and traffic_sections; the other columns are set only when zone_status is OK.
+// Line columns for one TomTom route. `crossing` and `direction` come from routes.js.
+// Always returns zone_status, speed_profile and traffic_sections when the reply has per-point progress; the
+// markers, zone columns and queue delays only when zone_status is OK. All positions are TomTom metres from
+// the route start (progress distanceInMeters).
 export function splitRoute(tomtomRoute, crossing, direction) {
-  const out = { zone_status: null, traffic_sections: [] };
+  const out = { zone_status: null, speed_profile: [], traffic_sections: [] };
   const prog = (tomtomRoute?.progress || []).filter(
     (e) => Number.isInteger(e.pointIndex) && e.distanceInMeters != null && e.travelTimeInSeconds != null
   );
@@ -126,69 +133,131 @@ export function splitRoute(tomtomRoute, crossing, direction) {
   const points = routePoints(tomtomRoute.legs, prog[prog.length - 1].pointIndex);
   if (!points) return { ...out, zone_status: 'POINT_INDEX_MISMATCH' };
   const cum = cumulative(points);
-  const distAt = (at) => progressAt(prog, cum, at, 'distanceInMeters');
-  const timeAt = (at) => progressAt(prog, cum, at, 'travelTimeInSeconds');
 
-  // Zone boundaries as straight-line positions, in travel order.
+  // Progress holds some points only; the docs say to interpolate linearly on straight-line distance between
+  // them, so between two entries the speed is constant. Map polyline positions to TomTom metres, and
+  // TomTom metres to seconds from the start.
+  const progAt = prog.map((e) => cum[e.pointIndex]);
+  const progM = prog.map((e) => e.distanceInMeters);
+  const progSec = prog.map((e) => e.travelTimeInSeconds);
+  const metresAt = (at) => interp(progAt, progM, at);
+  const secAt = (m) => interp(progM, progSec, m);
+  const totalM = progM[progM.length - 1];
+
+  // Markers and zone boundaries, in TomTom metres.
   const anchors = CROSSING_ANCHORS[crossing];
-  let cuts = null;
+  let markers = null;
   let status = 'OK';
   if (!anchors || !['SG_TO_MY', 'MY_TO_SG'].includes(direction)) {
     status = 'NO_ANCHORS';
   } else {
-    const order = direction === 'SG_TO_MY'
-      ? ['sg_checkpoint', 'border', 'my_checkpoint']
-      : ['my_checkpoint', 'border', 'sg_checkpoint'];
-    const hits = order.map((name) => project(points, cum, anchors[name]));
-    if (hits.some((h) => h.distM > ANCHOR_MAX_M)) status = 'ANCHOR_OFF_ROUTE';
-    else if (!(hits[0].at < hits[1].at && hits[1].at < hits[2].at)) status = 'ANCHOR_ORDER';
-    else cuts = [0, ...hits.map((h) => h.at), cum[cum.length - 1]];
+    const hit = (name) => project(points, cum, anchors[name]);
+    const h = { sg: hit('sg_checkpoint'), border: hit('border'), my: hit('my_checkpoint') };
+    const travel = direction === 'SG_TO_MY' ? [h.sg, h.border, h.my] : [h.my, h.border, h.sg];
+    if (travel.some((x) => x.distM > ANCHOR_MAX_M)) status = 'ANCHOR_OFF_ROUTE';
+    else if (!(travel[0].at < travel[1].at && travel[1].at < travel[2].at)) status = 'ANCHOR_ORDER';
+    else markers = { sg: metresAt(h.sg.at), border: metresAt(h.border.at), my: metresAt(h.my.at) };
   }
   out.zone_status = status;
 
-  // Zones in travel order, and the zone of the stretch just before a position (a section's head) or just
-  // after it (its tail), so a queue that ends exactly at the booths belongs to the zone before them.
   const travelZones = direction === 'SG_TO_MY' ? ZONES : [...ZONES].reverse();
-  const zoneAt = (at, after = false) => {
+  const cuts = markers
+    ? (direction === 'SG_TO_MY' ? [0, markers.sg, markers.my, totalM] : [0, markers.my, markers.sg, totalM])
+    : null;
+  // Zone of the stretch just before m (a queue head), or just after it (a queue tail), so a queue that
+  // ends exactly at the booths belongs to the zone before them.
+  const zoneAt = (m, after = false) => {
     if (!cuts) return null;
-    for (let z = 0; z < 3; z++) if (after ? at < cuts[z + 1] : at <= cuts[z + 1]) return travelZones[z];
-    return travelZones[3];
+    for (let z = 0; z < 2; z++) if (after ? m < cuts[z + 1] : m <= cuts[z + 1]) return travelZones[z];
+    return travelZones[2];
   };
+  // Which country holds a queue whose head is in this zone (see the top of the file).
+  const entry = direction === 'SG_TO_MY' ? 'MY' : 'SG';
+  const sideOf = (zone) => (zone === 'link' ? entry : zone === 'sg_road' ? 'SG' : zone === 'my_road' ? 'MY' : null);
 
-  if (cuts) {
+  // Speed profile: one stretch per pair of progress entries, cut at the markers so each stretch is in one
+  // zone. Neighbours in the same zone within 1 km/h are merged, and so is a stretch shorter than
+  // MIN_STRETCH_M (TomTom gives whole seconds, so a few metres can read 0 s) into the one before it.
+  const breaks = markers ? [markers.sg, markers.border, markers.my] : [];
+  const edges = [...new Set([...progM, ...breaks])].filter((m) => m >= 0 && m <= totalM).sort((a, b) => a - b);
+  for (let k = 1; k < edges.length; k++) {
+    const a = edges[k - 1];
+    const b = edges[k];
+    if (b - a < 1) continue;
+    const s = { start_m: a, end_m: b, sec: secAt(b) - secAt(a), zone: zoneAt(a, true) };
+    const last = out.speed_profile[out.speed_profile.length - 1];
+    const similar = () => Math.abs(kmh(last.end_m - last.start_m, last.sec) - kmh(b - a, s.sec)) < 1;
+    if (last && last.zone === s.zone && !breaks.includes(a) && (b - a < MIN_STRETCH_M || similar())) {
+      last.end_m = b;
+      last.sec += s.sec;
+    } else {
+      out.speed_profile.push(s);
+    }
+  }
+  out.speed_profile = out.speed_profile.map((s) => ({
+    start_m: Math.round(s.start_m),
+    end_m: Math.round(s.end_m),
+    speed_kmh: kmh(s.end_m - s.start_m, s.sec),
+    zone: s.zone,
+  }));
+
+  // TomTom's traffic sections (the jams), in TomTom metres.
+  const okIdx = (i) => Number.isInteger(i) && i >= 0 && i < points.length;
+  const jams = (tomtomRoute.sections || [])
+    .filter((s) => s.sectionType === 'TRAFFIC' && okIdx(s.startPointIndex) && okIdx(s.endPointIndex))
+    .map((s) => ({ s, a: metresAt(cum[s.startPointIndex]), b: metresAt(cum[s.endPointIndex]) }))
+    .filter((j) => j.b > j.a);
+
+  if (markers) {
+    out.sg_checkpoint_at_m = Math.round(markers.sg);
+    out.border_at_m = Math.round(markers.border);
+    out.my_checkpoint_at_m = Math.round(markers.my);
     travelZones.forEach((zone, z) => {
-      const m = distAt(cuts[z + 1]) - distAt(cuts[z]);
-      const sec = timeAt(cuts[z + 1]) - timeAt(cuts[z]);
-      out[`${zone}_m`] = Math.round(m);
+      const [a, b] = [cuts[z], cuts[z + 1]];
+      const sec = secAt(b) - secAt(a);
+      out[`${zone}_m`] = Math.round(b - a);
       out[`${zone}_sec`] = round1(sec);
-      out[`${zone}_kmh`] = kmh(m, sec);
+      out[`${zone}_kmh`] = kmh(b - a, sec);
+      // The part of the zone inside a jam, and how fast traffic moves there.
+      let jamM = 0;
+      let jamSec = 0;
+      for (const j of jams) {
+        const lo = Math.max(a, j.a);
+        const hi = Math.min(b, j.b);
+        if (hi > lo) {
+          jamM += hi - lo;
+          jamSec += secAt(hi) - secAt(lo);
+        }
+      }
+      out[`${zone}_jam_m`] = Math.round(jamM);
+      out[`${zone}_jam_kmh`] = kmh(jamM, jamSec);
     });
     out.queue_delay_sg_sec = 0;
     out.queue_delay_my_sec = 0;
   }
 
-  for (const s of tomtomRoute.sections || []) {
-    if (s.sectionType !== 'TRAFFIC') continue;
-    const okIdx = (i) => Number.isInteger(i) && i >= 0 && i < points.length;
-    if (!okIdx(s.startPointIndex) || !okIdx(s.endPointIndex)) continue;
-    const startAt = cum[s.startPointIndex];
-    const endAt = cum[s.endPointIndex];
-    const head = zoneAt(endAt);
-    const sec = {
-      start_m: Math.round(distAt(startAt)),
-      end_m: Math.round(distAt(endAt)),
+  for (const { s, a, b } of jams) {
+    const head = zoneAt(b);
+    const side = sideOf(head);
+    const sec = secAt(b) - secAt(a);
+    out.traffic_sections.push({
+      start_m: Math.round(a),
+      end_m: Math.round(b),
+      length_m: Math.round(b - a),
+      sec: round1(sec),
+      speed_kmh: kmh(b - a, sec),
+      tomtom_speed_kmh: s.effectiveSpeedInKmh ?? null,
       delay_sec: s.delayInSeconds ?? null,
-      speed_kmh: s.effectiveSpeedInKmh ?? null,
       category: s.simpleCategory ?? null,
       magnitude: s.magnitudeOfDelay ?? null,
-      tail_zone: zoneAt(startAt, true),
+      tail_zone: zoneAt(a, true),
       head_zone: head,
+      side,
       event_id: s.eventId != null ? String(s.eventId) : null,
-    };
-    out.traffic_sections.push(sec);
-    if (head && sec.delay_sec) {
-      if (head.startsWith('sg_')) out.queue_delay_sg_sec += sec.delay_sec;
-      else out.queue_delay_my_sec += sec.delay_sec;
+    });
+    if (side && s.delayInSeconds) {
+      if (side === 'SG') out.queue_delay_sg_sec += s.delayInSeconds;
+      else out.queue_delay_my_sec += s.delayInSeconds;
     }
   }
   return out;

@@ -88,60 +88,56 @@ fails does not stop the other; the run then returns 500.
   TomTom rows for that route written before 1.4.1 took the longer road (`distance_m` about 8,450): drop
   them from comparisons. `mandai_to_shell_jb` already matched (6,980 m vs 7,046 m) and has no heading.
 - **Comparison view:** `causeway.v_provider_compare` pairs the two Woodlands routes only (Google has no Tuas rows).
-- **Checkpoint and border split (1.6.0):** see the next section.
+- **Route as a line (1.6.0):** checkpoints, border, speed along the route and queues; see the next section.
 - **Not measured:** whether TomTom's times track Google's, or the crossing, on these routes. Run both
   until a comparison exists before pointing anything downstream at TomTom.
 
-### Checkpoint and border split (1.6.0)
+### Route as a line: checkpoints, border and queues (1.6.0)
 
 The same TomTom call also asks for `sectionType=traffic` (the jams on the route, as point ranges with delay,
 speed and category) and `extendedRouteRepresentation=distance` and `travelTime` (distance and live travel time
 from the start at points along the route). It is still one call per route, so the TomTom budget above does not
-change. [`zones.js`](zones.js) cuts each route at three anchors and writes four zones, with the same names in
-both directions:
+change. [`zones.js`](zones.js) lays each reading out as a line in metres from the route start, so a queue's
+length and speed are kept, not averaged into a zone.
 
-| Zone | `SG_TO_MY` | `MY_TO_SG` |
-| --- | --- | --- |
-| `sg_road` | origin to the SG checkpoint (BKE, AYE) | SG checkpoint to the end |
-| `sg_checkpoint` | SG checkpoint to the border | border to the SG checkpoint |
-| `my_checkpoint` | border to the MY checkpoint | MY checkpoint to the border |
-| `my_road` | MY checkpoint to the end | origin to the MY checkpoint |
+- **Markers:** `sg_checkpoint_at_m`, `border_at_m`, `my_checkpoint_at_m`, metres from the route start.
+- **Zones**, the same names in both directions: `sg_road` (Singapore roads), `link` (checkpoint to checkpoint:
+  both booth areas and the Causeway / Second Link), `my_road` (Malaysian roads). Each has `_m`, `_sec`, `_kmh`,
+  and `_jam_m` / `_jam_kmh`: the part of the zone inside a TomTom queue and how fast it moves, so a 200 m crawl
+  at the end of 3 km of open road reads as 200 m at 5 km/h, not as a slow 3 km zone. The border is a marker
+  inside the link, not a zone boundary.
+- **`speed_profile`:** the speed along the whole route, as stretches of `start_m`, `end_m`, `speed_kmh`, `zone`,
+  in travel order and cut at every marker (also the border). Between two TomTom progress points the speed is
+  constant; neighbours within 1 km/h are merged, and stretches under 30 m join the one before (TomTom gives
+  whole seconds).
+- **`traffic_sections`:** TomTom's queues: `start_m` (tail), `end_m` (front), `length_m`, `sec`, `speed_kmh`
+  (length over time), `tomtom_speed_kmh`, `delay_sec`, `category`, `magnitude`, `tail_zone`, `head_zone`,
+  `side`, `event_id`.
+- **Who holds a queue (`side`):** the next checkpoint ahead of its front end. Front on the road before the exit
+  checkpoint: the exit country. Front inside the link: the entry country's booths (so a queue on the SG half
+  of the Causeway going north that ends at the JB CIQ is MY's). Front past both checkpoints: the entry
+  country's roads. `queue_delay_sg_sec` / `queue_delay_my_sec` sum `delay_sec` by side.
+- **`zone_status`:** `OK`, or why the markers were not placed: `NO_PROGRESS`, `POINT_INDEX_MISMATCH`,
+  `ANCHOR_OFF_ROUTE` (an anchor more than 250 m from the route, as on a detour), `ANCHOR_ORDER`, `NO_ANCHORS`.
+  Without markers the row still keeps `speed_profile` and `traffic_sections`, with zones and sides null.
 
 Anchors (`CROSSING_ANCHORS`, OpenStreetMap on 2026-12-09): each checkpoint is the point on the route nearest its
 building (Woodlands Checkpoint, Bangunan Sultan Iskandar, Tuas Checkpoint, Kompleks Sultan Abu Bakar; each
 route passes within about 110 m). The border is where Nominatim's country flips along the OSRM route, to about
-20 m. On the Second Link it lies about 0.6 km past the Tuas Checkpoint, so most of the bridge is in
-`my_checkpoint`. On the OSRM route shapes the zones come out at:
+20 m. On the Second Link it lies about 0.5 km past the Tuas Checkpoint, so most of the bridge is on the MY side.
+Markers on the OSRM route shapes (TomTom's own lengths will differ a little):
 
-| Route | `sg_road` | `sg_checkpoint` | `my_checkpoint` | `my_road` |
+| Route | First checkpoint | Border | Second checkpoint | End |
 | --- | --- | --- | --- | --- |
-| `mandai_to_shell_jb` | 3,915 m | 793 m | 1,638 m | 1,030 m |
-| `jb_to_woodlands` | 682 m | 803 m | 1,510 m | 3,676 m |
-| `tuas_sg_to_my` | 3,327 m | 468 m | 4,953 m | 375 m |
-| `tuas_my_to_sg` | 314 m | 372 m | 4,970 m | 3,736 m |
+| `mandai_to_shell_jb` | Woodlands 3.9 km | 4.7 km | JB CIQ 6.3 km | 7.4 km |
+| `jb_to_woodlands` | JB CIQ 3.7 km | 5.2 km | Woodlands 6.0 km | 6.7 km |
+| `tuas_sg_to_my` | Tuas 3.3 km | 3.8 km | Sultan Abu Bakar 8.7 km | 9.1 km |
+| `tuas_my_to_sg` | Sultan Abu Bakar 3.7 km | 8.7 km | Tuas 9.1 km | 9.4 km |
 
-New columns (schema in [`bq/travel_times_tomtom_zones.json`](bq/travel_times_tomtom_zones.json)):
-
-- `zone_status`: `OK`, or why the split was not made: `NO_PROGRESS` (no per-point data), `POINT_INDEX_MISMATCH`,
-  `ANCHOR_OFF_ROUTE` (an anchor more than 250 m from the route, as on a detour), `ANCHOR_ORDER`, `NO_ANCHORS`.
-  Set on every 200 reply, `OFF_ROUTE` rows included.
-- `<zone>_m`, `<zone>_sec`, `<zone>_kmh` for the four zones, only when `zone_status = 'OK'`. They should add up to
-  `distance_m` and `duration_in_traffic_sec` (not yet checked on a real reply). TomTom gives distance and time at some points only; the
-  values in between are interpolated on straight-line distance, as its docs say.
-- `traffic_sections`: TomTom's TRAFFIC sections in travel order, each with `start_m` (queue tail) and `end_m`
-  (queue head) from the route start, `delay_sec`, `speed_kmh`, `category` (`JAM`, `ROAD_WORK`, ...),
-  `magnitude`, `tail_zone`, `head_zone`, `event_id`.
-- `queue_delay_sg_sec`, `queue_delay_my_sec`: sum of section delays by the side of the queue **head**.
-
-**Which side is the jam?** A slow zone is not always its own fault. A queue grows backwards from the booths
-that hold it, so going north a jam on the SG half of the Causeway (`sg_checkpoint` slow) whose head is at the
-JB CIQ (`head_zone = 'my_checkpoint'`) is the MY side's queue. The zone speeds say where it is slow; the queue
-heads say which side causes it. View [`causeway.v_tomtom_zones`](../../data/sql/bigquery/causeway/v_tomtom_zones.sql)
-puts both on one row with a `bottleneck_side`.
-
-Not measured: whether TomTom's traffic sections and point times follow the queues at the booths. The points'
-index across a via pin is not documented either: the parser takes the layout that matches the last index and
-sets `POINT_INDEX_MISMATCH` otherwise. Check `zone_status` on the first rows after the deploy.
+Not measured: whether TomTom's traffic sections and point times follow the queues at the booths, and whether
+the zone times add up to `duration_in_traffic_sec` on a real reply. The points' index across a via pin is not
+documented either: the parser takes the layout that matches the last index and sets `POINT_INDEX_MISMATCH`
+otherwise. Check `zone_status` on the first rows after the deploy.
 
 Schema step, **before** this version runs (the code also falls back: on "no such field" it inserts the rows
 again without the new columns and logs a warning, so a late step loses the split, not the rows):

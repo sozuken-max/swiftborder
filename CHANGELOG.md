@@ -2,10 +2,10 @@
 
 Repo and deploy changes that are not worth repeating in long-lived READMEs. For what is live in GCP, query project `swiftborder` and refresh [docs/inventory.md](docs/inventory.md).
 
-## 2026-12-09 (TomTom checkpoint and border split)
+## 2026-12-09 (TomTom route as a line)
 
-- `gmapfetcher/` 1.6.0: the TomTom call also asks for `sectionType=traffic` and `extendedRouteRepresentation=distance,travelTime` (still one call per route, so the TomTom budget is unchanged). New `zones.js` cuts each route at its SG checkpoint, the border and its MY checkpoint (anchors from OpenStreetMap) into `sg_road`, `sg_checkpoint`, `my_checkpoint` and `my_road`, and writes distance, live time and speed per zone, the TRAFFIC sections with their tail and head zone, and `queue_delay_sg_sec` / `queue_delay_my_sec` (delay by the side of the queue head). Google rows are unchanged. The new columns must be added to `causeway.travel_times_tomtom` first (`services/gmapfetcher/bq/travel_times_tomtom_zones.json`, commands in the README); until then the fetcher inserts the rows without them and logs a warning. Not checked against a real TomTom reply yet: check `zone_status` on the first rows.
-- `data/sql/bigquery/causeway/v_tomtom_zones.sql`: view `causeway.v_tomtom_zones`, one row per real TomTom reading with the zone times and `bottleneck_side`. Not read by training or `forecast-api`. Run it in the console after the schema step.
+- `gmapfetcher/` 1.6.0: the TomTom call also asks for `sectionType=traffic` and `extendedRouteRepresentation=distance,travelTime` (still one call per route, so the TomTom budget is unchanged). New `zones.js` lays each reading out as a line in metres from the route start: markers for the SG checkpoint, the border and the MY checkpoint (from OpenStreetMap); three zones in both directions (`sg_road`, `link` between the checkpoints, `my_road`) with length, time, speed and the length and speed inside queues; `speed_profile` (speed along the whole route); and `traffic_sections` (each queue's start, end, length, speed, delay and the side holding it, by the checkpoint ahead of its front end). Google rows are unchanged. The new columns must be added to `causeway.travel_times_tomtom` first (`services/gmapfetcher/bq/travel_times_tomtom_zones.json`, commands in the README); until then the fetcher inserts the rows without them and logs a warning. Not checked against a real TomTom reply yet: check `zone_status` on the first rows.
+- `data/sql/bigquery/causeway/v_tomtom_zones.sql`: view `causeway.v_tomtom_zones`, one row per real TomTom reading with the markers, zone figures, longest queue and `bottleneck_side`. Not read by training or `forecast-api`. Run it in the console after the schema step.
 
 ## 2026-12-08 (backend data page)
 

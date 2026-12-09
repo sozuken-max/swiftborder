@@ -117,9 +117,10 @@ test('with a route, an OK reply also gets the zone columns; without one, none', 
   assert.equal(out.status, 'OK');
   assert.equal(out.duration_in_traffic_sec, 1500);
   assert.equal(out.zone_status, 'OK');
-  assert.equal(out.my_road_m + out.my_checkpoint_m + out.sg_checkpoint_m + out.sg_road_m, 6600);
+  assert.equal(out.my_road_m + out.link_m + out.sg_road_m, 6600);
   assert.equal(out.queue_delay_my_sec, 700);
   assert.equal(out.traffic_sections[0].head_zone, 'my_road');
+  assert.equal(out.traffic_sections[0].side, 'MY');
 
   const plain = applyTomTomResponse(base, 200, body);
   assert.equal(plain.zone_status, undefined);
