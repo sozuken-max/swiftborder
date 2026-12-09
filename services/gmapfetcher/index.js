@@ -180,6 +180,7 @@ async function writeSnapshot(observedAt, routes, table, snapshotObject, calibrat
       FORMAT_DATETIME('%Y-%m-%dT%H:%M', observed_at_sgt) AS t,
       route_id,
       duration_in_traffic_sec AS sec,
+      duration_sec AS free_sec,
       speed_kmh
     FROM \`${BQ_DATASET}.${table}\`
     WHERE observed_at >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 24 HOUR)
@@ -192,16 +193,25 @@ async function writeSnapshot(observedAt, routes, table, snapshotObject, calibrat
   const [rows] = await bigquery.query({ query, location: BQ_LOCATION });
 
   const series = {};
+  const free = {}; // route_id -> SGT minute -> free-flow seconds (TomTom's; Google's duration_sec is unused)
   for (const r of routes) {
     series[r.route_id] = { name: r.route_name, crossing: r.crossing, direction: r.direction, points: [] };
   }
   for (const row of rows) {
     if (!series[row.route_id]) continue;
     series[row.route_id].points.push([row.t, row.sec, row.speed_kmh]);
+    (free[row.route_id] ??= new Map()).set(row.t, row.free_sec ?? null);
   }
   for (const [id, s] of Object.entries(series)) {
     s.points = fillMidpoints(s.points, { gapMin: FETCH_INTERVAL_MIN });
-    if (calibrate) s.points = s.points.map((pt) => calibratePoint(id, pt));
+    if (calibrate) {
+      // A filled point takes the free-flow time of the reading before it.
+      let lastFree = null;
+      s.points = s.points.map((pt) => {
+        if (!pt[3]) lastFree = free[id]?.get(pt[0]) ?? null;
+        return calibratePoint(id, pt, lastFree);
+      });
+    }
   }
 
   const pointFormat = ['datetime_sgt', 'duration_in_traffic_sec', 'speed_kmh', 'interpolated'];

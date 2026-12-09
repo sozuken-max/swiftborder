@@ -116,14 +116,19 @@ fails does not stop the other; the run then returns 500.
   Failed calls are kept as `HTTP_<code>`, `NO_ROUTE` or `ERROR` rows, detours as `OFF_ROUTE` (see Routes). Carried-forward rows work as for Google.
 - **Snapshot:** `gs://swiftborder-public/traffic-24h-tomtom.json` (`TOMTOM_SNAPSHOT_OBJECT`), Google's format,
   with all four routes. Each series also carries `crossing` (`woodlands` or `tuas`). Since 1.8.0 its times and
-  speeds are calibrated (next item) and each point has a fifth column, `duration_in_traffic_sec_raw`, TomTom's own
+  speeds go through the calibration (next item; off in 1.8.1) and each point has a fifth column, `duration_in_traffic_sec_raw`, TomTom's own
   time; the payload names the model in `calibration`. The website still reads only `traffic-24h.json`.
-- **Calibration (1.8.0):** [`calibration.js`](calibration.js) is the one place that turns a TomTom time into the
-  minutes the website shows, so every TomTom map, card or chart agrees. Per route and SGT time band, weekday or
-  weekend: minutes = a + b × TomTom minutes, never below TomTom's own. It was fitted to checkpoint.sg's 7-day
-  chart for 8 days (Woodlands) and 3 days (Tuas), which is checkpoint.sg's estimate, not a measured crossing
-  ([`eval/studies/tomtom_calibration.py`](../../eval/studies/tomtom_calibration.py); results in
-  [`docs/findings.md`](../../docs/findings.md)). Distance is fixed, so the extra time has to be slower road.
+- **Calibration (1.8.1: off):** [`calibration.js`](calibration.js) is the one place that turns a TomTom time into the
+  minutes the website shows, so every TomTom map, card or chart agrees. Model: TomTom + k × max(0, TomTom − free
+  flow), with k per route, SGT time band and weekday or weekend, so only TomTom's delay over its own free-flow time
+  is scaled and clear traffic keeps TomTom's time. **No route has a fitted k yet, so every time shown is TomTom's
+  own.** The 1.8.0 model (minutes = a + b × TomTom minutes) was fitted only on readings where checkpoint.sg showed
+  more than 21.5 min, never on clear traffic; SG → JB was a flat × 1.88, which put an empty road at about 30 min and
+  turned TomTom's 29.5 min into 55 at 00:20 SGT on 2026-12-10. Refit with
+  [`eval/studies/tomtom_calibration.py`](../../eval/studies/tomtom_calibration.py) (it keeps the clear readings,
+  scored only when the fit goes above checkpoint.sg's floor) and fill `MODELS`; results go in
+  [`docs/findings.md`](../../docs/findings.md). The target is checkpoint.sg's estimate, not a measured crossing.
+  When a route has a model, the extra time has to be slower road, since distance is fixed.
   `placeExtra` puts it in the queues: each road into a checkpoint with a queue (a minute or more under
   30 km/h) takes a share in proportion to its queue time. 70% of that share grows its queue back from the
   checkpoint at TomTom's own queue speed (4-15 km/h) and 30% slows the whole queue, so the queue gets both
