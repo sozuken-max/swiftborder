@@ -32,13 +32,13 @@
         edgePadPx: 14,              // room between the routes and the header or footer
         sidePx: 16,
         maxZoom: 18,
-        // A stretch's colour is its speed as a share of a reference: a road's free flow, or a checkpoint's normal
-        // crawl. First cut until per-stretch normals can be learned from the stored readings.
-        refKmh: 60,
-        checkpointRefKmh: 15,
-        // [lowest share, colour], first match wins. The last is critical (near standstill, gridlock): drawn on
-        // the map, not in the legend.
-        bands: [[0.75, '#22c98a'], [0.5, '#f3c445'], [0.25, '#f0643a'], [0.1, '#d01c36'], [-Infinity, '#7a0a1c']],
+        // Colours: four states. On a road into a checkpoint the moving traffic is only ever green or yellow and
+        // only the queue (CFG.queue) is red or maroon, so red always has a "Queue" label. The road after the last
+        // checkpoint has no queue rule and uses the whole road scale; a checkpoint uses its own, slower scale.
+        // Speeds are a part's average (its length over its time). Maroon is drawn but not in the legend.
+        colours: { moving: '#22c98a', slow: '#f3c445', queue: '#d01c36', standstill: '#7a0a1c' },
+        roadKmh: { moving: 40, standstill: 5 },              // green from 40; under 5 maroon; slow/queue by CFG.queue
+        checkpointKmh: { moving: 10, slow: 5, standstill: 2 }, // green from 10, yellow 5-10, red 2-5, maroon under 2
         // Queue rules, for a road that ends at a checkpoint: `approach` is the road before the first checkpoint,
         // `between` the road from the first checkpoint to the second (the Causeway, the Second Link). The queue is
         // the run of TomTom stretches slower than `kmh` that ends at the checkpoint; a faster gap up to `gapM` long
@@ -85,7 +85,6 @@
         return d.toLocaleTimeString('en-SG', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Singapore' });
     };
     const agoText = (min) => (min < 60 ? `${min} min ago` : `${Math.floor(min / 60)} h ${min % 60} min ago`);
-    const bandColour = (ratio) => CFG.bands.find(([min]) => ratio >= min)[1];
     const level = (mins) => (typeof congestionLevel === 'function' ? congestionLevel(mins).cls : 'nodata');
 
     function metres(a, b) { // [lat, lng] pairs
@@ -186,7 +185,7 @@
         const rule = CFG.queue[section.role];
         let parts;
         if (!rule) {
-            const p = partOf(reading, metresLong, section.from, section.to, section.role === 'cp' ? 'cp' : 'moving');
+            const p = partOf(reading, metresLong, section.from, section.to, section.role === 'cp' ? 'cp' : 'road');
             parts = p ? [p] : [];
         } else {
             const pieces = reading.segs
@@ -216,7 +215,15 @@
             kmh: (parts.reduce((n, p) => n + p.len, 0) / parts.reduce((n, p) => n + p.sec, 0)) * 3.6,
         };
     }
-    const partColour = (p) => bandColour(p.kmh / (p.kind === 'cp' ? CFG.checkpointRefKmh : CFG.refKmh));
+    // A part's colour: `queue` and `moving` are the two parts of a road into a checkpoint, `cp` a checkpoint, `road`
+    // the road after the last checkpoint (no queue rule; its slow/queue line is the between-road queue speed).
+    function partColour(p) {
+        const C = CFG.colours;
+        if (p.kind === 'queue') return p.kmh < CFG.roadKmh.standstill ? C.standstill : C.queue;
+        if (p.kind === 'moving') return p.kmh >= CFG.roadKmh.moving ? C.moving : C.slow;
+        const t = p.kind === 'cp' ? CFG.checkpointKmh : { ...CFG.roadKmh, slow: CFG.queue.between.kmh };
+        return p.kmh >= t.moving ? C.moving : p.kmh >= t.slow ? C.slow : p.kmh >= t.standstill ? C.queue : C.standstill;
+    }
     const kmText = (m) => `${(m / 1000).toFixed(1)} km`;
     const minText = (sec) => (sec < 60 ? '<1 min' : `${Math.round(sec / 60)} min`);
 
@@ -311,10 +318,11 @@
 
         const foot = el('div', 'rm-foot');
         const legend = el('div', 'rm-legend');
-        legend.setAttribute('aria-label', 'Speed against normal, fast to slow');
-        legend.append(el('span', null, 'Fast'));
-        for (const [, c] of CFG.bands.slice(0, 4)) { const i = el('i'); i.style.background = c; legend.append(i); }
-        legend.append(el('span', null, 'Slow'));
+        for (const [k, text] of [['moving', 'Moving'], ['slow', 'Slow'], ['queue', 'Queue']]) {
+            const i = el('i');
+            i.style.background = CFG.colours[k];
+            legend.append(i, el('span', null, text));
+        }
         const hint = el('span', 'rm-hint', 'Tap to explore');
         const controls = el('div', 'rm-controls');
         const play = el('button', 'rm-play', 'Play');
@@ -326,7 +334,7 @@
         range.setAttribute('aria-label', 'Reading time');
         const when = el('output', 'rm-when');
         controls.append(play, range, when);
-        const note = el('p', 'rm-note', `On a road into a checkpoint, the queue up to it (slower than ${CFG.queue.between.kmh} km/h) and the moving traffic behind it; "back to back" when the queue fills the road. Inside a checkpoint, one colour. Speed against ${CFG.refKmh} km/h on the roads and ${CFG.checkpointRefKmh} km/h inside checkpoints; deep maroon is a near standstill. Tap a direction's banner to focus on it, or a stretch for its queue over the last ${CFG.playbackHours} hours. Positions and speeds from TomTom; base map from OpenStreetMap.`);
+        const note = el('p', 'rm-note', `On a road into a checkpoint, the queue up to it (slower than ${CFG.queue.between.kmh} km/h) and the moving traffic behind it; "back to back" when the queue fills the road. Green: moving at ${CFG.roadKmh.moving} km/h or more. Yellow: slower, but no queue. Red: the queue. Deep maroon: a near standstill (under ${CFG.roadKmh.standstill} km/h). Inside a checkpoint, one colour: green from ${CFG.checkpointKmh.moving} km/h, yellow from ${CFG.checkpointKmh.slow}, red from ${CFG.checkpointKmh.standstill}. Tap a direction's banner to focus on it, or a stretch for its queue over the last ${CFG.playbackHours} hours. Positions and speeds from TomTom; base map from OpenStreetMap.`);
         foot.append(legend, hint, controls, note);
         const msg = el('div', 'rm-msg');
         msg.hidden = true;
@@ -597,11 +605,15 @@
                         geometry: { type: 'LineString', coordinates: slice(r, p.from, p.to) } });
                 }
                 // Labels: a queue's length, speed and minutes; a checkpoint's minutes; "No queue" on a road that
-                // could hold one. Nothing for moving traffic.
+                // could hold one; the road after the last checkpoint only when red. Nothing for moving traffic.
+                // A red or maroon checkpoint or last road is `urgent`: labelled at every zoom, like a queue.
                 const q = now.queue;
+                const red = [CFG.colours.queue, CFG.colours.standstill].includes(partColour(now.parts[0]));
+                const mid = (sec.from + sec.to) / 2;
                 if (q) addLabel(st, r, (q.from + q.to) / 2, `${now.backToBack ? 'Back to back' : 'Queue'} ${kmText(q.len)} · ${Math.round(q.kmh)} km/h · ${minText(q.sec)}`, 'queue', r.direction);
-                else if (sec.role === 'cp') addLabel(st, r, (sec.from + sec.to) / 2, `${sec.name} · ${minText(now.sec)}`, 'cp', r.direction);
-                else if (CFG.queue[sec.role]) addLabel(st, r, (sec.from + sec.to) / 2, `No queue · ${minText(now.sec)}`, 'none', r.direction);
+                else if (sec.role === 'cp') addLabel(st, r, mid, `${sec.name} · ${minText(now.sec)}`, 'cp', r.direction, red);
+                else if (CFG.queue[sec.role]) addLabel(st, r, mid, `No queue · ${minText(now.sec)}`, 'none', r.direction);
+                else if (red) addLabel(st, r, mid, `Slow ${kmText(now.parts[0].len)} · ${Math.round(now.kmh)} km/h · ${minText(now.sec)}`, 'cp', r.direction, true);
                 return now;
             });
         });
@@ -609,17 +621,18 @@
         labelVisibility(st);
     }
 
-    function addLabel(st, route, f, text, kind, dir) {
-        const e = el('div', `rm-lab rm-lab--${kind}`, text);
+    function addLabel(st, route, f, text, kind, dir, urgent = false) {
+        const e = el('div', `rm-lab rm-lab--${kind}${urgent ? ' rm-lab--urgent' : ''}`, text);
         const at = besideLine(route, f, 14);
         const m = new maplibregl.Marker({ element: e, anchor: at.anchor, offset: at.offset }).setLngLat(pointAt(route, f)).addTo(st.map);
         m.kind = kind;
         m.dir = dir;
+        m.urgent = urgent;
         st.labels.push(m);
     }
 
-    // Open map only. With a direction in focus, its labels and none of the other's; otherwise queues always,
-    // checkpoints once zoomed in, and "No queue" never. Then, queues first, any label that would overlap one already
+    // Open map only. With a direction in focus, its labels and none of the other's; otherwise queues and anything
+    // red always, other checkpoints once zoomed in, and "No queue" never. Then, queues first, any label that would overlap one already
     // shown or a banner, or leave the clear part of the map, is hidden.
     const LABEL_RANK = { queue: 0, cp: 1, none: 2 };
     function labelVisibility(st) {
@@ -627,14 +640,14 @@
         const zoomedIn = st.map.getZoom() - st.map.getMinZoom() >= CFG.detailLabelsAbove;
         const wanted = [];
         for (const m of st.labels) {
-            const show = st.open && (st.focus ? m.dir === st.focus : m.kind === 'queue' || (m.kind === 'cp' && zoomedIn));
+            const show = st.open && (st.focus ? m.dir === st.focus : m.kind === 'queue' || m.urgent || (m.kind === 'cp' && zoomedIn));
             m.getElement().style.display = show ? '' : 'none';
             if (show) wanted.push(m);
         }
         if (!wanted.length) return;
         const area = clearArea(st);
         const taken = st.banners.map((b) => b.btn.getBoundingClientRect());
-        wanted.sort((a, b) => LABEL_RANK[a.kind] - LABEL_RANK[b.kind]);
+        wanted.sort((a, b) => (a.urgent ? 0 : LABEL_RANK[a.kind]) - (b.urgent ? 0 : LABEL_RANK[b.kind]));
         for (const m of wanted) {
             const r = m.getElement().getBoundingClientRect();
             if (inside(r, area) && !overlaps(r, taken)) taken.push(r);
