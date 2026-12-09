@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildRouteMap, compactReading, cumulative, nearestShare, parseHours } from '../routemap.js';
 import { routesFor } from '../routes.js';
+import { CALIBRATION_ID, calibratedSec, calibrateReading } from '../calibration.js';
 
 // Five points going north, about 1.1 km apart (4.45 km in all).
 const P = [0, 1, 2, 3, 4].map((k, i) => ({ i, lat: 1.43 + k * 0.01, lng: 103.77 }));
@@ -80,4 +81,10 @@ test('buildRouteMap: newest line per route, checkpoints as zones, every TomTom r
   assert.equal(map.routes.tuas_sg_to_my.shape, null);
   assert.deepEqual(map.routes.tuas_sg_to_my.readings, []);
   assert.equal(map.window_hours, 3);
+  // Display values are calibrated (calibration.js); TomTom's own time rides along.
+  const last = w.readings[1];
+  assert.equal(last.sec_raw, 900);
+  assert.equal(last.sec, calibratedSec('mandai_to_shell_jb', 900, '2026-12-09T18:40'));
+  assert.deepEqual(last.segs, calibrateReading('mandai_to_shell_jb', compactReading(row()), w.zones).segs);
+  assert.equal(map.calibration.id, CALIBRATION_ID);
 });

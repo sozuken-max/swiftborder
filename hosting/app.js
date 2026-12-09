@@ -245,6 +245,39 @@ async function updateSummary() {
 // The last 24 hours of samples for both directions (a rolling window, so it is not empty just
 // after midnight), plus the forecast drawn as a dashed extension in extra 5-min slots after
 // the newest observation.
+//
+// Display only: lines are drawn as a monotone curve through every fetched reading (no averaging), close to
+// checkpoint.sg's look. The data is not changed: every reading is where it was, tooltips show the feed's values.
+
+// SVG path data through [x, y] points as a monotone cubic (Fritsch-Carlson, like d3.curveMonotoneX):
+// smooth, through every point, and never overshooting between two of them. `move` false continues
+// an existing path ("L" to the first point instead of "M").
+function monotonePath(points, move = true) {
+    const f = v => v.toFixed(1);
+    const n = points.length;
+    if (!n) return '';
+    let d = `${move ? 'M' : 'L'} ${f(points[0][0])},${f(points[0][1])}`;
+    if (n === 1) return d;
+    const h = [], s = [];
+    for (let i = 0; i < n - 1; i++) {
+        h.push(points[i + 1][0] - points[i][0] || 1e-6);
+        s.push((points[i + 1][1] - points[i][1]) / h[i]);
+    }
+    const m = new Array(n);
+    for (let i = 1; i < n - 1; i++) {
+        const p = (s[i - 1] * h[i] + s[i] * h[i - 1]) / (h[i - 1] + h[i]);
+        m[i] = (Math.sign(s[i - 1]) + Math.sign(s[i])) * Math.min(Math.abs(s[i - 1]), Math.abs(s[i]), 0.5 * Math.abs(p)) || 0;
+    }
+    const endSlope = (sk, mk) => { const e = (3 * sk - mk) / 2; return Math.sign(e) !== Math.sign(sk) ? 0 : e; };
+    m[0] = n > 2 ? endSlope(s[0], m[1]) : s[0];
+    m[n - 1] = n > 2 ? endSlope(s[n - 2], m[n - 2]) : s[0];
+    for (let i = 0; i < n - 1; i++) {
+        const [x0, y0] = points[i], [x1, y1] = points[i + 1], dx = h[i] / 3;
+        d += ` C ${f(x0 + dx)},${f(y0 + m[i] * dx)} ${f(x1 - dx)},${f(y1 - m[i + 1] * dx)} ${f(x1)},${f(y1)}`;
+    }
+    return d;
+}
+
 async function renderTrendChart() {
     const area = $('lc-chart-area');
     const showMessage = msg => {
@@ -266,8 +299,11 @@ async function renderTrendChart() {
     const series = DIRECTIONS.map(d => {
         const pts = (data.series?.[d.series]?.points || [])
             .filter(p => p[1] != null && parseSgt(p[0]) >= cutoff)
-            .map(p => ({ key: p[0], label: p[0].slice(11, 16), mins: p[1] / 60 }));
-        return { d, pts, map: Object.fromEntries(pts.map(p => [p.key, p.mins])), fc: {} };
+            .map(p => ({ key: p[0], label: p[0].slice(11, 16), mins: p[1] / 60, filled: p[3] === true }));
+        // `real`: the fetched readings only. The 5-min points in between are straight-line fills
+        // (gmapfetcher fillMidpoints); a curve forced through them would stay straight.
+        const real = new Set(pts.filter((p, i) => !p.filled || i === pts.length - 1).map(p => p.key));
+        return { d, pts, real, map: Object.fromEntries(pts.map(p => [p.key, p.mins])), fc: {} };
     });
     if (series.every(s => !s.pts.length)) { showMessage('No data in the last 24 hours yet.'); return; }
 
@@ -302,27 +338,28 @@ async function renderTrendChart() {
     const maxVal = Math.max(...values) + pad;
     const xOf = i => padL + (i / Math.max(N - 1, 1)) * plotW;
     const yOf = v => padT + plotH - ((v - minVal) / (maxVal - minVal || 1)) * plotH;
-    const xy = (x, y) => `${x.toFixed(1)},${y.toFixed(1)}`;
 
     // Dots shrink as the window fills up and disappear past ~120 points.
     const dotR = n > 120 ? 0 : n > 60 ? 1.8 : n > 30 ? 2.6 : 3.5;
     const dotStroke = dotR >= 2.6 ? 1.5 : 1;
     const lineW = n > 120 ? 1.8 : 2.5;
 
-    function seriesSvg({ d, map, fc }) {
-        const pts = keys.map((k, i) => map[k] != null ? [xOf(i), yOf(map[k])] : null).filter(Boolean);
+    // Line and area are a monotone curve through every fetched reading; the forecast continues from the newest.
+    function seriesSvg({ d, map, real, fc }) {
+        const pts = keys.map((k, i) => map[k] != null && real.has(k) ? [xOf(i), yOf(map[k])] : null).filter(Boolean);
         if (!pts.length) return '';
         const [lx, ly] = pts[pts.length - 1];
         const base = (padT + plotH).toFixed(1);
-        const area = `M ${pts[0][0].toFixed(1)},${base} L ${pts.map(p => xy(...p)).join(' L ')} L ${lx.toFixed(1)},${base} Z`;
+        const curve = monotonePath(pts);
+        const area = `M ${pts[0][0].toFixed(1)},${base} ${monotonePath(pts, false)} L ${lx.toFixed(1)},${base} Z`;
         const dots = dotR ? pts.map(([x, y]) => `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${dotR}" fill="${d.color}" stroke="#070b13" stroke-width="${dotStroke}"/>`).join('') : '';
         const slots = Object.keys(fc).map(Number).sort((a, b) => a - b);
         const fcLine = slots.length
-            ? `<polyline class="lc-fc-line ${d.key}" points="${[xy(lx, ly)].concat(slots.map(s => xy(xOf(n - 1 + s), yOf(fc[s].mins)))).join(' ')}"/>`
+            ? `<path class="lc-fc-line ${d.key}" d="${monotonePath([[lx, ly]].concat(slots.map(s => [xOf(n - 1 + s), yOf(fc[s].mins)])))}"/>`
             : '';
         return `
             <path d="${area}" fill="url(#grad-${d.key})"/>
-            <polyline points="${pts.map(p => xy(...p)).join(' ')}" fill="none" stroke="${d.color}" stroke-width="${lineW}" stroke-linejoin="round" stroke-linecap="round"/>
+            <path d="${curve}" fill="none" stroke="${d.color}" stroke-width="${lineW}" stroke-linejoin="round" stroke-linecap="round"/>
             ${dots}${fcLine}
             <circle cx="${lx.toFixed(1)}" cy="${ly.toFixed(1)}" r="6" fill="${d.color}" opacity="0.35">
                 <animate attributeName="r" values="6;13;6" dur="2s" repeatCount="indefinite"/>
@@ -377,14 +414,19 @@ async function renderTrendChart() {
     tip.hidden = true;
     area.appendChild(tip);
 
+    const realIdxs = keys.map((k, i) => series.some(sr => sr.real.has(k)) ? i : -1).filter(i => i >= 0);
+
     function showAt(evt) {
         const pt = svg.createSVGPoint();
         pt.x = evt.clientX;
         pt.y = evt.clientY;
         const x = pt.matrixTransform(svg.getScreenCTM().inverse()).x;
         let i = Math.max(0, Math.min(N - 1, Math.round(((x - padL) / plotW) * (N - 1))));
-        // Past the newest observation, snap to the nearest forecast point.
-        if (hasFc && i > n - 1) i = fcIdxs.reduce((best, k) => Math.abs(k - i) < Math.abs(best - i) ? k : best, fcIdxs[0]);
+        // Past the newest observation, snap to the nearest forecast point; before it, to the nearest fetched
+        // reading, so the ring sits on the curve.
+        const nearest = (idxs) => idxs.reduce((best, k) => Math.abs(k - i) < Math.abs(best - i) ? k : best, idxs[0]);
+        if (hasFc && i > n - 1) i = nearest(fcIdxs);
+        else if (realIdxs.length) i = nearest(realIdxs);
         const isFc = hasFc && i > n - 1;
         const cx = xOf(i).toFixed(1);
         cross.setAttribute('x1', cx);
@@ -392,8 +434,8 @@ async function renderTrendChart() {
         cross.style.display = '';
 
         const rows = [];
-        series.forEach(({ d, map, fc }) => {
-            const v = isFc ? fc[i - (n - 1)]?.mins : map[keys[i]];
+        series.forEach(({ d, map, real, fc }) => {
+            const v = isFc ? fc[i - (n - 1)]?.mins : real.has(keys[i]) ? map[keys[i]] : null;
             const ring = rings[d.key];
             if (v == null) { ring.style.display = 'none'; return; }
             ring.setAttribute('cx', cx);
