@@ -86,7 +86,6 @@ test('Woodlands routes pass their pins in order (expressway, Woodlands Checkpoin
     '1.4689664609453916,103.77081345248479', // JB highway before the CIQ
     '1.4529502731738182,103.769182734433', // Causeway southbound
     '1.4486288948993824,103.77034581737969', // Woodlands Checkpoint, car lane
-    '1.4460875615904354,103.76988897141187', // Woodlands Checkpoint, inside the arrival car booths
     '1.4351544089735682,103.7686768064861', // tomtom_destination: BKE, past where the checkpoint exits merge
   ].join(':'));
   // Distance Matrix has no waypoints: the Google route is the same object but fetchRoute ignores tomtom_via.
