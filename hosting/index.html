@@ -6,12 +6,14 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>SwiftBorder | SG-MY Checkpoint Traffic Dashboard</title>
     <meta name="description"
-        content="Woodlands Causeway travel times in both directions, a forecast against the typical day, and live LTA camera feeds.">
+        content="Woodlands Causeway travel times in both directions, live route maps of Woodlands and Tuas, a forecast against the typical day, and live LTA camera feeds.">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link
         href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
         rel="stylesheet">
+    <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css"
+        integrity="sha384-MinO0mNliZ3vwppuPOUnGa+iq619pfMhLVUXfC4LHwSCvF9H+6P/KO4Q7qBOYV5V" crossorigin="anonymous">
     <link rel="stylesheet" href="style.css">
     <link rel="icon"
         href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>⚡</text></svg>">
@@ -61,6 +63,16 @@
                 <div class="summary-foot">
                     <span class="legend-levels"><i class="lv normal"></i>&lt;30 <i class="lv warning"></i>30&ndash;50 <i class="lv danger"></i>&gt;50 min</span>
                     <button class="refresh-btn" id="refresh-dashboard"><svg class="refresh-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>Refresh</button>
+                </div>
+
+                <!-- Live route maps (routemap.js): TomTom speeds on an OpenStreetMap base, one tile per crossing.
+                     A tile opens to the full window at #map/woodlands or #map/tuas. -->
+                <div class="card rm-card">
+                    <div class="card-header">
+                        <h3>🗺️ Live Route Maps</h3>
+                        <div class="live-badge"><span class="live-dot">●</span> TomTom &middot; every 20 min</div>
+                    </div>
+                    <div class="rm-grid" id="route-map-grid"></div>
                 </div>
 
                 <!-- AI vehicle detection (swiftbackend), CAM 2701 and 2702 -->
@@ -207,11 +219,14 @@
         </div>
         <div class="footer-bottom">
             <p>&copy; 2026 SwiftBorder. Practice Module for PPUP program (Group 3). Developed for educational purposes.
-                Data sources: LTA traffic cameras and Google Maps travel times.</p>
+                Data sources: LTA traffic cameras, Google Maps and TomTom travel times, map data &copy; OpenStreetMap contributors.</p>
         </div>
     </footer>
 
     <script src="app.js"></script>
+    <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"
+        integrity="sha384-SYKAG6cglRMN0RVvhNeBY0r3FYKNOJtznwA0v7B5Vp9tr31xAHsZC0DqkQ/pZDmj" crossorigin="anonymous" defer></script>
+    <script src="routemap.js" defer></script>
 </body>
 
 </html>
