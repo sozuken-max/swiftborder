@@ -31,8 +31,11 @@
         // raising this needs that raised too.
         playbackHours: 3,
         refreshMs: 300000,          // the snapshot is rewritten every 20 min; check every 5
-        playStepMs: 1100,
-        animMs: 750,                // while playing, the lines move to the next reading over this long
+        // Playback runs on a clock, not reading by reading: this many minutes of the window per second (3 h in about
+        // 10 s). Between readings the lines blend the two either side; the numbers are the nearest reading's.
+        playMinPerSec: 18,
+        playStepMs: 1100,           // with the system's reduce-motion setting: one reading per step, no blending
+        clockStepMin: 5,            // the playback clock counts in steps of this many minutes
         marginM: 300,               // the furthest view shows this much around the routes, and no more
         edgePadPx: 14,              // room between the routes and the header or footer
         sidePx: 16,
@@ -343,7 +346,7 @@
         const range = el('input', 'rm-range');
         range.type = 'range';
         range.min = '0';
-        range.step = '1';
+        range.step = 'any';
         range.setAttribute('aria-label', 'Reading time');
         const when = el('output', 'rm-when');
         controls.append(play, range, when);
@@ -371,7 +374,7 @@
         });
         close.addEventListener('click', (e) => { e.stopPropagation(); closeMap(st); });
         play.addEventListener('click', () => togglePlay(st));
-        range.addEventListener('input', () => { stopPlay(st); showFrame(st, +range.value); });
+        range.addEventListener('input', () => { stopPlay(st, false); showAt(st, +range.value, true); });
         return st;
     }
 
@@ -406,7 +409,8 @@
             st.map.getSource('sel')?.setData({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: slice(routes[st.sel.ri], leg.from, leg.to) } });
         }
         st.idx = atNewest || !shown ? st.frames.length - 1 : Math.max(0, st.frames.findIndex((f) => f.t >= shown));
-        st.range.max = String(Math.max(0, st.frames.length - 1));
+        st.mins = st.frames.map((f) => (parseT(f.t) - parseT(st.frames[0].t)) / 60000);
+        st.range.max = String(st.mins[st.mins.length - 1] || 0);
         st.range.disabled = st.frames.length < 2;
         st.play.disabled = st.frames.length < 2;
         st.box = routeBox(routes);
@@ -699,28 +703,43 @@
 
     // ── One frame ───────────────────────────────────────────────────────────
     function showFrame(st, idx) {
-        const frame = st.frames[idx];
+        if (st.frames[idx]) showAt(st, st.mins[idx], true);
+    }
+
+    // The map at a point of the window, `T` minutes after its first reading. The lines blend the readings either
+    // side of it; the labels, banners and card show the nearest reading, and are only rebuilt when that changes
+    // (or `force`). The clock shows a reading's own time on a reading, else T in CFG.clockStepMin steps.
+    function showAt(st, T, force) {
+        const n = st.frames.length;
+        if (!n) return;
+        T = Math.max(0, Math.min(st.mins[n - 1], T));
+        let a = 0;
+        while (a < n - 1 && st.mins[a + 1] <= T) a++;
+        const b = Math.min(n - 1, a + 1);
+        const f = b > a ? (T - st.mins[a]) / (st.mins[b] - st.mins[a]) : 0;
+        const idx = f < 0.5 ? a : b;
+        const changed = force || idx !== st.idx;
+        st.T = T;
         st.idx = idx;
-        st.range.value = String(idx);
-        if (!frame) return;
-        const ago = Math.round((Date.now() - parseT(frame.t)) / 60000);
-        const label = `${clockOf(frame.t)} SGT`;
-        st.asof.textContent = idx === st.frames.length - 1 ? `As of ${label}${ago > 2 ? ` · ${agoText(ago)}` : ''}` : `Playback ${label}`;
+        st.range.value = String(T);
+        const onReading = f === 0 || f === 1;
+        const at = parseT(st.frames[0].t) + (onReading ? T : Math.floor(T / CFG.clockStepMin) * CFG.clockStepMin) * 60000;
+        const clock = new Date(at).toLocaleTimeString('en-SG', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Singapore' });
+        const ago = Math.round((Date.now() - at) / 60000);
+        const label = `${clock} SGT`;
+        st.asof.textContent = T >= st.mins[n - 1] ? `As of ${label}${ago > 2 ? ` · ${agoText(ago)}` : ''}` : `Playback ${label}`;
         st.when.textContent = `${label}${ago > 0 ? ` (${agoText(ago)})` : ''}`;
         if (!st.ready) return;
-        renderBanners(st, frame);
-
-        const data = frameData(st, idx);
         const focus = shownFocus(st);
+        drawLines(st, blend(lineModel(st, frameData(st, a), focus), lineModel(st, frameData(st, b), focus), f));
+        if (!changed) return;
+        renderBanners(st, st.frames[idx]);
         st.map.setLayoutProperty('rm-sel', 'visibility', st.timer ? 'none' : 'visible');
-        const target = lineModel(st, data, focus);
-        if (st.timer && st.shown && !reducedMotion()) animateLines(st, st.shown, target);
-        else { cancelAnimationFrame(st.anim); drawLines(st, target); }
-        renderChips(st, data, focus);
+        renderChips(st, frameData(st, idx), focus);
         renderCard(st);
     }
 
-    // ── Lines, and the move from one reading to the next ────────────────────
+    // ── Lines, and the blend between readings ───────────────────────────────
     // A section drawn as where its queue starts (`q`, a share; its end when there is no queue), the colour behind
     // the queue and the queue's colour. Sections without a queue are one colour, `move`.
     function lineModel(st, data, focus) {
@@ -750,31 +769,24 @@
         }));
         st.map.getSource('route').setData({ type: 'FeatureCollection', features });
     }
-    // Playing: over CFG.animMs each queue's start slides to where it is in the next reading (a new queue grows
-    // back from its checkpoint, a clearing one shrinks into it) and colours blend through the speed scale's hues,
-    // so green turns red by way of yellow and orange. The numbers on the labels and the card change at once.
-    const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    function animateLines(st, from, to) {
-        cancelAnimationFrame(st.anim);
-        const start = performance.now();
-        const ease = (t) => (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2);
-        const step = (now) => {
-            const t = Math.min(1, (now - start) / CFG.animMs);
-            const e = ease(t);
-            drawLines(st, to.map((sections, ri) => sections.map((b, si) => {
-                const a = from[ri]?.[si];
-                if (!a || !b) return b;
-                return {
-                    q: a.q + (b.q - a.q) * e,
-                    move: mixColour(a.move || b.move, b.move || a.move, e),
-                    queue: mixColour(a.queue || b.queue, b.queue || a.queue, e),
-                    o: a.o + (b.o - a.o) * e,
-                };
-            })));
-            if (t < 1) st.anim = requestAnimationFrame(step);
-        };
-        st.anim = requestAnimationFrame(step);
+    // Between two readings, a share `f` of the way: each queue's start slides from where it is in one to where it
+    // is in the other (a new queue grows back from its checkpoint, a clearing one shrinks into it) and colours
+    // blend round the hue circle, so green turns red by way of yellow and orange.
+    function blend(from, to, f) {
+        if (f <= 0) return from;
+        if (f >= 1) return to;
+        return to.map((sections, ri) => sections.map((b, si) => {
+            const a = from[ri]?.[si];
+            if (!a || !b) return b || a;
+            return {
+                q: a.q + (b.q - a.q) * f,
+                move: mixColour(a.move || b.move, b.move || a.move, f),
+                queue: mixColour(a.queue || b.queue, b.queue || a.queue, f),
+                o: a.o + (b.o - a.o) * f,
+            };
+        }));
     }
+    const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     // Blend two hex colours in HSL, the short way round the hue circle: green to red passes yellow and orange.
     function mixColour(a, b, t) {
         if (!a || !b || a === b || t <= 0) return a || b;
@@ -1008,22 +1020,39 @@
     }
 
     // ── Playback ────────────────────────────────────────────────────────────
+    // Play from here (from the start if at the end) at CFG.playMinPerSec, one animation frame at a time.
     function togglePlay(st) {
         if (st.timer) return stopPlay(st);
+        const end = st.mins[st.mins.length - 1];
+        if (st.T >= end) st.T = 0;
         st.play.textContent = 'Pause';
-        st.timer = setInterval(() => {
-            if (st.idx >= st.frames.length - 1) return stopPlay(st);
-            showFrame(st, st.idx + 1);
-        }, CFG.playStepMs);
-        showFrame(st, st.idx >= st.frames.length - 1 ? 0 : st.idx);
+        const stepped = reducedMotion();
+        let last = performance.now();
+        let since = 0;
+        const tick = (now) => {
+            if (!st.timer) return;
+            const dt = now - last;
+            last = now;
+            if (stepped) { // one reading per CFG.playStepMs, no blending
+                since += dt;
+                if (since >= CFG.playStepMs) { since = 0; showFrame(st, st.idx + 1); }
+            } else {
+                showAt(st, st.T + (dt / 1000) * CFG.playMinPerSec);
+            }
+            if (st.T >= end) return stopPlay(st);
+            st.timer = requestAnimationFrame(tick);
+        };
+        st.timer = requestAnimationFrame(tick);
+        showAt(st, st.T, true);
     }
-    // Stopping brings back the card's outline and greying.
-    function stopPlay(st) {
+    // Stopping brings back the card's outline and greying, and (unless the slider is being dragged) settles on the
+    // nearest reading, so a paused map shows a real reading.
+    function stopPlay(st, settle = true) {
         if (!st.timer) return;
-        clearInterval(st.timer);
+        cancelAnimationFrame(st.timer);
         st.timer = null;
         st.play.textContent = 'Play';
-        showFrame(st, st.idx);
+        if (settle) showFrame(st, st.idx); else showAt(st, st.T, true);
     }
 
     // ── Expand and close ────────────────────────────────────────────────────
