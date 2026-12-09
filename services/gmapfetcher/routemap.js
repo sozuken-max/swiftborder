@@ -1,6 +1,9 @@
 // Route-map snapshot for the website's live maps: the last few hours of TomTom readings, made small enough for a
 // browser. Pure helpers; no Google client imports, so tests run without npm install.
 //
+// Every reading's live time and speeds go through calibration.js (calibrateReading): `sec` and the speeds in
+// `segs` and `jams` are calibrated, `sec_raw` is TomTom's own time. compactReading itself stays raw.
+//
 // BigQuery keeps each reply as sent (points.js). This file derives, for the website only:
 //   shape     the newest reading's route line, [lat, lng] at 5 decimals (about 1 m)
 //   zones     each checkpoint as a share of the route, from routes.js `checkpoints` placed on that line
@@ -8,6 +11,8 @@
 // Positions are shares of the route (0 at the start, 1 at the end), not metres or point indexes: TomTom's line
 // changes a little between replies (125-200 points, a few metres), and a share puts every reading on the
 // newest line without matching points.
+
+import { CALIBRATION_INFO, calibrateReading } from './calibration.js';
 
 const R_EARTH_M = 6371000;
 const MAX_HOURS = 24;
@@ -125,8 +130,9 @@ export function buildRouteMap({ rows, routes, hours, updatedAtSgt }) {
   for (const row of rows) {
     const route = out[row.route_id];
     if (!route) continue;
-    const reading = compactReading(row);
-    if (!reading) continue;
+    const raw = compactReading(row);
+    if (!raw) continue;
+    const reading = calibrateReading(row.route_id, raw);
     route.readings.push(reading);
     if ((row.points || []).length >= 2) newestLine[row.route_id] = row.points;
   }
@@ -150,6 +156,7 @@ export function buildRouteMap({ rows, routes, hours, updatedAtSgt }) {
     updated_at_sgt: updatedAtSgt,
     window_hours: hours,
     provider: 'tomtom',
+    calibration: CALIBRATION_INFO,
     reading_format: {
       segs: ['from_share', 'to_share', 'speed_kmh'],
       jams: ['from_share', 'to_share', 'delay_sec', 'speed_kmh', 'magnitude'],

@@ -114,9 +114,20 @@ fails does not stop the other; the run then returns 500.
   `noTrafficTravelTimeInSeconds` (free flow). Google's `duration` is a typical-traffic time, so
   `congestion_ratio` is **not** comparable across providers; compare `duration_in_traffic_sec`.
   Failed calls are kept as `HTTP_<code>`, `NO_ROUTE` or `ERROR` rows, detours as `OFF_ROUTE` (see Routes). Carried-forward rows work as for Google.
-- **Snapshot:** `gs://swiftborder-public/traffic-24h-tomtom.json` (`TOMTOM_SNAPSHOT_OBJECT`), same format,
-  with all four routes. Each series also carries `crossing` (`woodlands` or `tuas`). The website still reads
-  only `traffic-24h.json`.
+- **Snapshot:** `gs://swiftborder-public/traffic-24h-tomtom.json` (`TOMTOM_SNAPSHOT_OBJECT`), Google's format,
+  with all four routes. Each series also carries `crossing` (`woodlands` or `tuas`). Since 1.8.0 its times and
+  speeds are calibrated (next item) and each point has a fifth column, `duration_in_traffic_sec_raw`, TomTom's own
+  time; the payload names the model in `calibration`. The website still reads only `traffic-24h.json`.
+- **Calibration (1.8.0):** [`calibration.js`](calibration.js) is the one place that turns a TomTom time into the
+  minutes the website shows, so every TomTom map, card or chart agrees. Per route and SGT time band, weekday or
+  weekend: minutes = a + b × TomTom minutes, never below TomTom's own. It was fitted to checkpoint.sg's 7-day
+  chart for 8 days (Woodlands) and 3 days (Tuas), which is checkpoint.sg's estimate, not a measured crossing
+  ([`eval/studies/tomtom_calibration.py`](../../eval/studies/tomtom_calibration.py); results in
+  [`docs/findings.md`](../../docs/findings.md)). Distance is fixed, so a time k times longer comes with every speed
+  k times slower, stretch by stretch, and the stretches still add up. Only the public JSON is calibrated:
+  **BigQuery keeps TomTom's reply as sent**, and nothing calibrated is ever written to a table. `free_sec`,
+  `typical_sec` and jam `delay_sec` stay raw. A new chart or card over TomTom data calls `calibratedSec`,
+  `calibrateReading` or `calibratePoint` rather than reading `duration_in_traffic_sec` directly.
 - **Same road as Google:** `jb_to_woodlands` sends `vehicleHeading=198`. Without it TomTom started on the
   northbound carriageway and U-turned (8,453 m vs Google's 6,639 m); with it, 6,610 m on 2026-10-30.
   TomTom rows for that route written before 1.4.1 took the longer road (`distance_m` about 8,450): drop
@@ -139,13 +150,14 @@ the run's JSON reports `route_map_readings` and `route_map_error`. Same bucket a
 | --- | --- |
 | `routes.<route_id>.shape` | The newest reading's route line, `[lat, lng]` at 5 decimals |
 | `routes.<route_id>.zones` | Each checkpoint (`checkpoints` in [`routes.js`](routes.js), the coordinates below) placed on that line: `{ name, from, to }` as shares of the route |
-| `routes.<route_id>.readings[]` | One per run, oldest first: `t` (SGT minute), `sec`, `free_sec`, `typical_sec` (TomTom's typical time), `distance_m`, `segs` and `jams` |
-| `segs` | `[from, to, speed_kmh]` between consecutive `progress` entries, positions as shares of TomTom's distance |
-| `jams` | `[from, to, delay_sec, speed_kmh, magnitude]` for `JAM` and `ROAD_CLOSURE` sections, shares of that reading's line |
+| `routes.<route_id>.readings[]` | One per run, oldest first: `t` (SGT minute), `sec` (calibrated), `sec_raw` (TomTom's), `free_sec`, `typical_sec` (TomTom's typical time, raw), `distance_m`, `segs` and `jams` |
+| `segs` | `[from, to, speed_kmh]` between consecutive `progress` entries, positions as shares of TomTom's distance; speed calibrated (TomTom's × `sec_raw / sec`) |
+| `jams` | `[from, to, delay_sec, speed_kmh, magnitude]` for `JAM` and `ROAD_CLOSURE` sections, shares of that reading's line; speed calibrated, delay raw |
+| `calibration` | The model's id and what it applies to ([`calibration.js`](calibration.js)) |
 
 Positions are shares of the route, not point indexes or metres, because TomTom's line changes slightly between
 replies; a share puts every reading on the newest line. The file is derived for display only: BigQuery still keeps
-each reply as sent. Four routes over 3 hours is about 30-40 KB. A longer playback on the page needs
+each reply as sent, and the calibration happens only here. Four routes over 3 hours is about 30-40 KB. A longer playback on the page needs
 `ROUTE_MAP_HOURS` raised here and `CFG.playbackHours` raised in `hosting/routemap.js`.
 
 ### Route shape, progress and traffic (1.6.0)

@@ -7,6 +7,7 @@ import { CARRY_TAG, carryForward, parseFlag, parseInterval, toSgtParts } from '.
 import { RAW_COLUMNS, applyTomTomResponse, flagOffRoute, tomtomDestination, tomtomRawColumns, tomtomUrl } from './tomtom.js';
 import { routesFor } from './routes.js';
 import { buildRouteMap, parseHours } from './routemap.js';
+import { CALIBRATION_INFO, calibratePoint } from './calibration.js';
 
 const MAPS_KEY = process.env.GOOGLE_MAPS_API_KEY;
 const TOMTOM_KEY = process.env.TOMTOM_API_KEY;
@@ -162,6 +163,8 @@ const PROVIDERS = [
     routes: routesFor('tomtom'),
     table: TOMTOM_BQ_TABLE,
     snapshotObject: TOMTOM_SNAPSHOT_OBJECT,
+    // Snapshot times and speeds go through calibration.js; the table keeps TomTom's reply as sent.
+    calibrate: true,
     routeMapObject: ROUTE_MAP_OBJECT,
     // Added in 1.6.0: left out of carried-forward copies, and dropped (with a warning) if the table lacks them.
     rawColumns: RAW_COLUMNS,
@@ -169,8 +172,9 @@ const PROVIDERS = [
 ];
 
 // Query the last 24h of `table` and overwrite its public JSON snapshot (the website reads Google's).
-// One series per route in `routes`.
-async function writeSnapshot(observedAt, routes, table, snapshotObject) {
+// One series per route in `routes`. With `calibrate` (TomTom), each point's time and speed go through
+// calibration.js and TomTom's own time is kept as a fifth column; BigQuery is only read, never rewritten.
+async function writeSnapshot(observedAt, routes, table, snapshotObject, calibrate = false) {
   const query = `
     SELECT
       FORMAT_DATETIME('%Y-%m-%dT%H:%M', observed_at_sgt) AS t,
@@ -195,12 +199,17 @@ async function writeSnapshot(observedAt, routes, table, snapshotObject) {
     if (!series[row.route_id]) continue;
     series[row.route_id].points.push([row.t, row.sec, row.speed_kmh]);
   }
-  for (const s of Object.values(series)) s.points = fillMidpoints(s.points, { gapMin: FETCH_INTERVAL_MIN });
+  for (const [id, s] of Object.entries(series)) {
+    s.points = fillMidpoints(s.points, { gapMin: FETCH_INTERVAL_MIN });
+    if (calibrate) s.points = s.points.map((pt) => calibratePoint(id, pt));
+  }
 
+  const pointFormat = ['datetime_sgt', 'duration_in_traffic_sec', 'speed_kmh', 'interpolated'];
   const payload = {
     updated_at_sgt: toSgtParts(observedAt).datetime,
     window_hours: 24,
-    point_format: ['datetime_sgt', 'duration_in_traffic_sec', 'speed_kmh', 'interpolated'],
+    point_format: calibrate ? [...pointFormat, 'duration_in_traffic_sec_raw'] : pointFormat,
+    ...(calibrate ? { calibration: CALIBRATION_INFO } : {}),
     series,
   };
 
@@ -291,7 +300,7 @@ async function runProvider(p, observedAt) {
   let snapshotPoints = null;
   let snapshotError = null;
   try {
-    snapshotPoints = await writeSnapshot(observedAt, p.routes, p.table, p.snapshotObject);
+    snapshotPoints = await writeSnapshot(observedAt, p.routes, p.table, p.snapshotObject, p.calibrate);
   } catch (err) {
     snapshotError = String(err?.message || err).slice(0, 500);
     console.error(`[${p.name}] Snapshot write failed:`, snapshotError);
