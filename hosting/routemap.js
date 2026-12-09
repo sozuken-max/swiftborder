@@ -33,10 +33,10 @@
         sidePx: 16,
         maxZoom: 18,
         // Colour is a part's average speed (its length over its time), on one scale everywhere: roads, inside
-        // checkpoints, before and after. Green from `fast`, yellow from `slow`, red below; maroon below `stopped`
-        // is drawn but not in the legend. Where the queue is, is the labels' job (CFG.queue), not the colour's.
-        colours: { fast: '#22c98a', slow: '#f3c445', crawl: '#d01c36', stopped: '#7a0a1c' },
-        speedKmh: { fast: 30, slow: 10, stopped: 3 },
+        // checkpoints, before and after. Green from `fast`, yellow from `slow`, orange from `crawl`, red below;
+        // maroon below `stopped` is drawn but not in the legend. Where the queue is, is the labels' job (CFG.queue), not the colour's.
+        colours: { fast: '#22c98a', slow: '#f3c445', crawl: '#f0643a', jam: '#d01c36', stopped: '#7a0a1c' },
+        speedKmh: { fast: 30, slow: 20, crawl: 10, stopped: 3 },
         // Queue rules, for a road that ends at a checkpoint: `approach` is the road before the first checkpoint,
         // `between` the road from the first checkpoint to the second (the Causeway, the Second Link). The queue is
         // the run of TomTom stretches slower than `kmh` that ends at the checkpoint; a faster gap up to `gapM` long
@@ -215,7 +215,7 @@
     }
     function partColour(p) {
         const C = CFG.colours, T = CFG.speedKmh;
-        return p.kmh >= T.fast ? C.fast : p.kmh >= T.slow ? C.slow : p.kmh >= T.stopped ? C.crawl : C.stopped;
+        return p.kmh >= T.fast ? C.fast : p.kmh >= T.slow ? C.slow : p.kmh >= T.crawl ? C.crawl : p.kmh >= T.stopped ? C.jam : C.stopped;
     }
     const kmText = (m) => `${(m / 1000).toFixed(1)} km`;
     const minText = (sec) => (sec < 60 ? '<1 min' : `${Math.round(sec / 60)} min`);
@@ -313,7 +313,7 @@
         const legend = el('div', 'rm-legend');
         const T = CFG.speedKmh;
         legend.setAttribute('aria-label', 'Colour is speed');
-        for (const [k, text] of [['fast', `${T.fast}+`], ['slow', `${T.slow}–${T.fast}`], ['crawl', `<${T.slow} km/h`]]) {
+        for (const [k, text] of [['fast', `${T.fast}+`], ['slow', `${T.slow}–${T.fast}`], ['crawl', `${T.crawl}–${T.slow}`], ['jam', `<${T.crawl} km/h`]]) {
             const i = el('i');
             i.style.background = CFG.colours[k];
             legend.append(i, el('span', null, text));
@@ -329,7 +329,7 @@
         range.setAttribute('aria-label', 'Reading time');
         const when = el('output', 'rm-when');
         controls.append(play, range, when);
-        const note = el('p', 'rm-note', `Colour is speed, the same everywhere: green ${CFG.speedKmh.fast} km/h or more, yellow ${CFG.speedKmh.slow}-${CFG.speedKmh.fast}, red under ${CFG.speedKmh.slow}, deep maroon under ${CFG.speedKmh.stopped}. Labels show the queue into each checkpoint: traffic slower than ${CFG.queue.between.kmh} km/h up to it ("back to back" when it fills the road). Tap a direction's banner to focus on it, or a stretch for its queue over the last ${CFG.playbackHours} hours. Positions and speeds from TomTom; base map from OpenStreetMap.`);
+        const note = el('p', 'rm-note', `Colour is speed, the same everywhere: green ${CFG.speedKmh.fast} km/h or more, yellow ${CFG.speedKmh.slow}-${CFG.speedKmh.fast}, orange ${CFG.speedKmh.crawl}-${CFG.speedKmh.slow}, red under ${CFG.speedKmh.crawl}, deep maroon under ${CFG.speedKmh.stopped}. Labels show the queue into each checkpoint: traffic slower than ${CFG.queue.between.kmh} km/h up to it ("back to back" when it fills the road). Tap a direction's banner to focus on it, or a stretch for its queue over the last ${CFG.playbackHours} hours. Positions and speeds from TomTom; base map from OpenStreetMap.`);
         foot.append(legend, hint, controls, note);
         const msg = el('div', 'rm-msg');
         msg.hidden = true;
