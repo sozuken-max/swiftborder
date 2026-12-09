@@ -71,11 +71,12 @@ test('2026-12-07 TomTom readings: on-road lengths pass; the Tuas Circus loop and
   assert.equal(check('jb_to_woodlands', 8453), 'OFF_ROUTE'); // pre-1.4.1 wrong carriageway
 });
 
-test('Woodlands routes pass their pins in order (expressway, their own Causeway carriageway, then any JB pin); Google requests are unpinned', () => {
+test('Woodlands routes pass their pins in order (expressway, Woodlands Checkpoint car lane and their own Causeway carriageway, then any JB pin); Google requests are unpinned', () => {
   const path = (id) => new URL(tomtomUrl(routesFor('tomtom').find((x) => x.route_id === id), 'k')).pathname.split('/')[4];
   assert.equal(path('mandai_to_shell_jb'), [
     '1.4122921412065066,103.77127314705015', // origin
     '1.4349125529072522,103.76844827048414', // BKE before the checkpoint
+    '1.4441925235850592,103.76743767251203', // Woodlands Checkpoint, car lane
     '1.451364118554016,103.76948013758636', // Causeway northbound
     '1.469025,103.768185', // JB CIQ exit ramp up to 188, past the Bukit Chagar turn
     '1.4712265381197875,103.76628277676849', // tomtom_destination: 188, past the Jalan Storey slip road
@@ -84,6 +85,7 @@ test('Woodlands routes pass their pins in order (expressway, their own Causeway 
     '1.4884465059461982,103.78625911225137',
     '1.4689664609453916,103.77081345248479', // JB highway before the CIQ
     '1.4529502731738182,103.769182734433', // Causeway southbound
+    '1.4486288948993824,103.77034581737969', // Woodlands Checkpoint, car lane
     '1.4401375461664851,103.76842889302142',
   ].join(':'));
   // Distance Matrix has no waypoints: the Google route is the same object but fetchRoute ignores tomtom_via.

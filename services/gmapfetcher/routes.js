@@ -44,8 +44,12 @@ export const ROUTES = [
     // Then the ramp from the JB CIQ exit up to 188, about 100 m past where the Bukit Chagar way turns off, so
     // TomTom cannot take it. Every road within 25 m runs north-west like the ramp (OpenStreetMap); OSRM snaps it
     // onto the ramp (0 m) and gives the same 7,194 m to `tomtom_destination` with or without it.
+    // Inside the Woodlands Checkpoint, a car lane (zone 3/4): without it TomTom's line ran 35 m away, through
+    // lanes cars cannot use (bus lanes), which is one reason TomTom read faster than Google. OSRM, which keeps to
+    // car lanes, already passes it (0 m) and gives the same 7,194 m with it.
     tomtom_via: [
       { lat: 1.4349125529072522, lng: 103.76844827048414 },
+      { lat: 1.4441925235850592, lng: 103.76743767251203 },
       { lat: 1.451364118554016, lng: 103.76948013758636 },
       { lat: 1.469025, lng: 103.768185 },
     ],
@@ -74,9 +78,12 @@ export const ROUTES = [
     // The JB highway before the CIQ, so TomTom cannot leave it, then the Causeway, southbound carriageway
     // (2.5 m from TomTom's route, 23 m from the northbound one). With both TomTom gave 6,610 m on 2026-12-09,
     // on the same line as without them.
+    // Then inside the Woodlands Checkpoint, a car lane (zone 3/4): without it TomTom's line ran 16 m away, through
+    // lanes cars cannot use (bus lanes). OSRM passes 3.7 m from it and gives 6,653 m with it, 6,647 m without.
     tomtom_via: [
       { lat: 1.4689664609453916, lng: 103.77081345248479 },
       { lat: 1.4529502731738182, lng: 103.769182734433 },
+      { lat: 1.4486288948993824, lng: 103.77034581737969 },
     ],
     tomtom_expected_m: 6610,
     checkpoints: [
