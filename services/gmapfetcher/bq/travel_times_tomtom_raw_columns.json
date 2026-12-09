@@ -27,19 +27,19 @@
     "name": "points_status",
     "type": "STRING",
     "mode": "NULLABLE",
-    "description": "OK: every point has distance_m and travel_sec. NO_PROGRESS or POINT_INDEX_MISMATCH: points and indexes as sent, distance_m and travel_sec null"
+    "description": "OK: progress fits the points (the point repeated where two legs meet is dropped). NO_PROGRESS: fewer than two progress entries. POINT_INDEX_MISMATCH: points, progress and indexes stored exactly as sent"
   },
   {
     "name": "points",
     "type": "RECORD",
     "mode": "REPEATED",
-    "description": "The route, every TomTom point in travel order (the point repeated where two legs meet is dropped)",
+    "description": "The route shape: every TomTom point in travel order",
     "fields": [
       {
         "name": "i",
         "type": "INTEGER",
         "mode": "NULLABLE",
-        "description": "Position in the route, 0 at the start; traffic.start_i and end_i point here"
+        "description": "Position in the route, 0 at the start; progress.i and traffic.start_i / end_i point here"
       },
       {
         "name": "lat",
@@ -52,24 +52,32 @@
         "type": "FLOAT",
         "mode": "NULLABLE",
         "description": "Longitude as sent"
+      }
+    ]
+  },
+  {
+    "name": "progress",
+    "type": "RECORD",
+    "mode": "REPEATED",
+    "description": "TomTom progress as sent: distance and live travel time from the start at the points where the speed changes; constant speed in between",
+    "fields": [
+      {
+        "name": "i",
+        "type": "INTEGER",
+        "mode": "NULLABLE",
+        "description": "points.i"
       },
       {
         "name": "distance_m",
-        "type": "FLOAT",
+        "type": "INTEGER",
         "mode": "NULLABLE",
-        "description": "Metres from the start"
+        "description": "distanceInMeters from the start"
       },
       {
         "name": "travel_sec",
-        "type": "FLOAT",
+        "type": "INTEGER",
         "mode": "NULLABLE",
-        "description": "Live travel time from the start, seconds"
-      },
-      {
-        "name": "interpolated",
-        "type": "BOOLEAN",
-        "mode": "NULLABLE",
-        "description": "true: distance_m and travel_sec filled in between two values TomTom sent (linear, as TomTom documents); false: sent by TomTom"
+        "description": "travelTimeInSeconds from the start (live traffic)"
       }
     ]
   },

@@ -1,30 +1,37 @@
 -- TomTom readings split at the two checkpoints, one row per real OK reading.
 -- Written 2026-12-09 for services/gmapfetcher 1.6.0. Run in location US. Not used by training or forecast-api.
 --
--- The table keeps TomTom's route raw: `points` (every route point with distance_m and travel_sec from the
--- start) and `traffic` (TomTom's sections as point index ranges). This view places the markers below on each
--- stored reading, so moving a marker re-splits every reading already collected: edit the coordinate, re-run.
+-- The table keeps TomTom's reply as sent: `points` (the route shape), `progress` (distance and live travel time
+-- from the start where the speed changes; constant speed in between) and `traffic` (TomTom's sections as point
+-- ranges). Everything here is worked out at query time, so moving a marker re-splits every reading already
+-- collected: edit the coordinate, re-run this file.
+--
+-- Fill-in: each point's distance and time come from the progress entries either side of it, in proportion to
+-- straight-line distance along the shape, as TomTom documents.
 --
 -- Four markers per route and direction, in travel order:
 --   SG_TO_MY: sg_checkpoint_start, sg_checkpoint_end, my_checkpoint_start, my_checkpoint_end
 --   MY_TO_SG: my_checkpoint_start, my_checkpoint_end, sg_checkpoint_start, sg_checkpoint_end
 -- "start" is where a car enters the checkpoint going this way, "end" where it leaves. A marker lands on the spot
 -- of the route nearest its coordinate, between two points if need be (TomTom's points are up to ~800 m apart
--- on bridges; distance and time between two points are linear, as TomTom documents), then shift_m metres along
--- the route (negative = back towards the start). <marker>_i is the route point at or just before that spot.
--- zone_status is OK when all four land within max_snap_m of their coordinate and in travel order.
+-- on bridges), then shift_m metres along the route (negative = back towards the start). <marker>_i is the route
+-- point at or just before that spot. zone_status is OK when all four land within max_snap_m of their coordinate
+-- and in travel order.
 --
 -- Five zones, the same names both ways: sg_road, sg_checkpoint, link (first checkpoint's end to the second
 -- one's start: the Causeway or Second Link and its approach roads), my_checkpoint, my_road.
--- <zone>_jam_m / _jam_kmh: the part of the zone inside a queue and its speed.
--- Queues: TomTom sections with category JAM (ROAD_WORK, OTHER etc. stay in the table, not here). TomTom's jam
--- sections can overlap (seen 2026-12-09 on mandai_to_shell_jb), so overlapping ones are merged into one queue
--- before measuring; each queue lists the TomTom sections it holds, and tail_zone / head_zone say where it starts
--- and ends, so a queue from the second checkpoint backing up through the link shows as tail_zone link or the
--- first checkpoint. link_backed_up: queues cover the link to within link_backed_up_gap_m.
+--
+-- Two kinds of queue, each with tail_zone, head_zone and side:
+--   queues  TomTom's JAM sections (ROAD_WORK, OTHER etc. stay in the table), overlapping ones merged (they
+--           overlapped on the Causeway on 2026-12-09). Zones: <zone>_jam_m / _jam_kmh.
+--   slow    stretches between progress entries below slow_kmh, neighbours merged: TomTom's own speeds, flagged
+--           as a jam or not (the crawl through a checkpoint usually is not). Zones: <zone>_slow_m / _slow_kmh.
+--           Progress gives whole seconds, so a stretch of a few metres has a rough speed.
+-- speed_profile: every stretch between progress entries with its speed, for drawing the route as a line.
 -- A queue belongs to whoever holds its front end: the country whose road or checkpoint it ends in; in the link,
--- the entry country, whose checkpoint it is waiting for. bottleneck_side: the side holding more jam delay; NONE
--- below bottleneck_min_delay_sec in all (a chosen threshold).
+-- the entry country, whose checkpoint it is waiting for. link_backed_up: jams or slow stretches cover the link
+-- to within link_backed_up_gap_m. bottleneck_side: the side holding more TomTom jam delay; NONE below
+-- bottleneck_min_delay_sec in all. Thresholds are chosen, not measured.
 --
 -- Starting coordinates (2026-12-09): checkpoint start and end where the expressway gives way to the checkpoint's
 -- own named lanes along the OSRM route (OpenStreetMap), and back. On TomTom's routes of 2026-12-09 all 16 lie
@@ -34,7 +41,11 @@ CREATE OR REPLACE VIEW `swiftborder.causeway.v_tomtom_zones`
 AS
 WITH
 settings AS (
-  SELECT 250.0 AS max_snap_m, 60 AS bottleneck_min_delay_sec, 100.0 AS link_backed_up_gap_m
+  SELECT
+    250.0 AS max_snap_m,
+    15.0 AS slow_kmh,
+    60 AS bottleneck_min_delay_sec,
+    100.0 AS link_backed_up_gap_m
 ),
 markers AS (
   SELECT * FROM UNNEST([
@@ -56,27 +67,86 @@ markers AS (
     ('tuas_my_to_sg', 'sg_checkpoint_end', 1.348193, 103.637254, 0.0)   -- AYE slip road
   ])
 ),
-readings AS (
+src AS (
   SELECT
     route_id, direction, observed_at, observed_at_sgt, duration_in_traffic_sec, duration_sec,
-    historic_traffic_sec, traffic_delay_sec, points, traffic,
-    points[OFFSET(ARRAY_LENGTH(points) - 1)].distance_m AS end_m,
-    points[OFFSET(ARRAY_LENGTH(points) - 1)].travel_sec AS end_sec,
-    -- consecutive point pairs; the duplicate point where two legs meet gives no segment
+    historic_traffic_sec, traffic_delay_sec, points, progress, traffic
+  FROM `swiftborder.causeway.travel_times_tomtom`
+  WHERE status = 'OK'
+    AND points_status = 'OK'
+    AND ARRAY_LENGTH(progress) >= 2
+    AND NOT STARTS_WITH(IFNULL(error_message, ''), 'carried_forward')
+),
+-- Fill-in, step 1: each point with its straight-line step from the one before, and TomTom's values if sent.
+flat0 AS (
+  SELECT
+    s.route_id, s.observed_at, p.i, p.lat, p.lng, e.distance_m AS sent_m, e.travel_sec AS sent_s,
+    IFNULL(ST_DISTANCE(ST_GEOGPOINT(p.lng, p.lat),
+                       ST_GEOGPOINT(LAG(p.lng) OVER w, LAG(p.lat) OVER w)), 0) AS step_m
+  FROM src AS s
+  CROSS JOIN UNNEST(s.points) AS p
+  LEFT JOIN UNNEST(s.progress) AS e ON e.i = p.i
+  WINDOW w AS (PARTITION BY s.route_id, s.observed_at ORDER BY p.i)
+),
+-- Step 2: straight-line distance from the start.
+flat1 AS (
+  SELECT *, SUM(step_m) OVER (PARTITION BY route_id, observed_at ORDER BY i) AS cum_m
+  FROM flat0
+),
+-- Step 3: the progress entries at or before (a_) and at or after (b_) each point.
+flat2 AS (
+  SELECT
+    *,
+    LAST_VALUE(IF(sent_m IS NULL, NULL, cum_m) IGNORE NULLS) OVER before AS a_cum,
+    LAST_VALUE(sent_m IGNORE NULLS) OVER before AS a_m,
+    LAST_VALUE(sent_s IGNORE NULLS) OVER before AS a_s,
+    FIRST_VALUE(IF(sent_m IS NULL, NULL, cum_m) IGNORE NULLS) OVER after AS b_cum,
+    FIRST_VALUE(sent_m IGNORE NULLS) OVER after AS b_m,
+    FIRST_VALUE(sent_s IGNORE NULLS) OVER after AS b_s
+  FROM flat1
+  WINDOW
+    before AS (PARTITION BY route_id, observed_at ORDER BY i ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW),
+    after AS (PARTITION BY route_id, observed_at ORDER BY i ROWS BETWEEN CURRENT ROW AND UNBOUNDED FOLLOWING)
+),
+-- Step 4: every point with its distance and time from the start.
+filled AS (
+  SELECT
+    route_id, observed_at,
+    ARRAY_AGG(STRUCT(
+      i, lat, lng,
+      COALESCE(sent_m, a_m + IFNULL(SAFE_DIVIDE(cum_m - a_cum, b_cum - a_cum), 0) * (b_m - a_m)) AS distance_m,
+      COALESCE(sent_s, a_s + IFNULL(SAFE_DIVIDE(cum_m - a_cum, b_cum - a_cum), 0) * (b_s - a_s)) AS travel_sec
+    ) ORDER BY i) AS pts
+  FROM flat2
+  GROUP BY route_id, observed_at
+),
+readings AS (
+  SELECT
+    s.* EXCEPT (points),
+    f.pts,
+    s.progress[OFFSET(ARRAY_LENGTH(s.progress) - 1)].distance_m AS end_m,
+    s.progress[OFFSET(ARRAY_LENGTH(s.progress) - 1)].travel_sec AS end_sec,
+    -- consecutive point pairs, to place the markers
     ARRAY(
       SELECT AS STRUCT
         a.i AS i0, a.distance_m AS d0, a.travel_sec AS t0, b.distance_m AS d1, b.travel_sec AS t1,
         ST_MAKELINE(ST_GEOGPOINT(a.lng, a.lat), ST_GEOGPOINT(b.lng, b.lat)) AS line,
         ST_GEOGPOINT(a.lng, a.lat) AS ga
-      FROM UNNEST(points) AS a
-      JOIN UNNEST(points) AS b ON b.i = a.i + 1
+      FROM UNNEST(f.pts) AS a
+      JOIN UNNEST(f.pts) AS b ON b.i = a.i + 1
       WHERE NOT (a.lat = b.lat AND a.lng = b.lng)
-    ) AS segs
-  FROM `swiftborder.causeway.travel_times_tomtom`
-  WHERE status = 'OK'
-    AND points_status = 'OK'
-    AND ARRAY_LENGTH(points) > 1
-    AND NOT STARTS_WITH(IFNULL(error_message, ''), 'carried_forward')
+    ) AS segs,
+    -- TomTom's speed profile: each stretch between two progress entries
+    ARRAY(
+      SELECT AS STRUCT
+        a.distance_m AS start_m, b.distance_m AS end_m, a.travel_sec AS start_s, b.travel_sec AS end_s,
+        SAFE_DIVIDE((b.distance_m - a.distance_m) * 3.6, b.travel_sec - a.travel_sec) AS kmh
+      FROM UNNEST(s.progress) AS a WITH OFFSET AS ka
+      JOIN UNNEST(s.progress) AS b WITH OFFSET AS kb ON kb = ka + 1
+      ORDER BY ka
+    ) AS stretches
+  FROM src AS s
+  JOIN filled AS f USING (route_id, observed_at)
 ),
 -- Each marker on each reading: the spot of the route nearest its coordinate, as distance from the start.
 snapped AS (
@@ -171,45 +241,54 @@ bounds AS (
     ]) AS zb
   FROM checked AS c
 ),
--- TomTom's JAM sections in metres and seconds, then overlapping ones merged into queues.
-jams AS (
+-- Both kinds of queue as intervals, then overlapping or touching ones of the same kind merged.
+merged AS (
   SELECT
     b.*,
     ARRAY(
       SELECT AS STRUCT
+        kind,
         MIN(start_m) AS start_m, MAX(end_m) AS end_m, MIN(start_s) AS start_s, MAX(end_s) AS end_s,
         SUM(delay_sec) AS delay_sec,
-        ARRAY_AGG(STRUCT(start_i, end_i, delay_sec, tomtom_speed_kmh, magnitude, event_id, cause_code) ORDER BY start_m) AS sections
+        ARRAY_AGG(sec ORDER BY start_m) AS parts
       FROM (
-        SELECT *, SUM(new_queue) OVER (ORDER BY start_m, end_m) AS q
+        SELECT *, SUM(new_queue) OVER (PARTITION BY kind ORDER BY start_m, end_m) AS q
         FROM (
           SELECT *,
-            IF(start_m <= MAX(end_m) OVER (ORDER BY start_m, end_m ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING),
-               0, 1) AS new_queue
+            IF(start_m <= MAX(end_m) OVER (PARTITION BY kind ORDER BY start_m, end_m
+                                           ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0, 1) AS new_queue
           FROM (
             SELECT
-              t.start_i, t.end_i, ps.distance_m AS start_m, pe.distance_m AS end_m,
-              ps.travel_sec AS start_s, pe.travel_sec AS end_s,
-              t.delay_sec, t.speed_kmh AS tomtom_speed_kmh, t.magnitude, t.event_id, t.cause_code
+              'JAM' AS kind, ps.distance_m AS start_m, pe.distance_m AS end_m,
+              ps.travel_sec AS start_s, pe.travel_sec AS end_s, t.delay_sec,
+              STRUCT(t.start_i, t.end_i, t.delay_sec, t.speed_kmh AS tomtom_speed_kmh, t.magnitude, t.event_id,
+                     t.cause_code) AS sec
             FROM UNNEST(b.traffic) AS t
-            JOIN UNNEST(b.points) AS ps ON ps.i = t.start_i
-            JOIN UNNEST(b.points) AS pe ON pe.i = t.end_i
+            JOIN UNNEST(b.pts) AS ps ON ps.i = t.start_i
+            JOIN UNNEST(b.pts) AS pe ON pe.i = t.end_i
             WHERE t.category = 'JAM' AND pe.distance_m > ps.distance_m
+            UNION ALL
+            SELECT
+              'SLOW', st.start_m, st.end_m, st.start_s, st.end_s, CAST(NULL AS INT64),
+              STRUCT(CAST(NULL AS INT64), CAST(NULL AS INT64), CAST(NULL AS INT64), st.kmh,
+                     CAST(NULL AS INT64), CAST(NULL AS STRING), CAST(NULL AS INT64))
+            FROM UNNEST(b.stretches) AS st
+            WHERE st.kmh < (SELECT slow_kmh FROM settings)
           )
         )
       )
-      GROUP BY q
-      ORDER BY MIN(start_m)
-    ) AS merged
+      GROUP BY kind, q
+      ORDER BY kind, MIN(start_m)
+    ) AS intervals
   FROM bounds AS b
 ),
--- Each queue's length, time, speed, the zone of its front end and the side holding it.
+-- Each queue's length, time, speed, the zones of its tail and front end, and the side holding it.
 queued AS (
   SELECT
-    j.* EXCEPT (merged),
+    m.* EXCEPT (intervals),
     ARRAY(
       SELECT AS STRUCT
-        u.start_m, u.end_m,
+        u.kind, u.start_m, u.end_m,
         u.end_m - u.start_m AS length_m,
         u.start_s, u.end_s,
         u.end_s - u.start_s AS sec,
@@ -219,19 +298,19 @@ queued AS (
         hz.zone AS head_zone,
         CASE
           WHEN hz.zone IS NULL THEN NULL
-          WHEN hz.zone = 'link' THEN IF(j.north, 'MY', 'SG')
+          WHEN hz.zone = 'link' THEN IF(m.north, 'MY', 'SG')
           WHEN STARTS_WITH(hz.zone, 'sg_') THEN 'SG'
           ELSE 'MY'
         END AS side,
-        u.sections
-      FROM UNNEST(j.merged) AS u WITH OFFSET AS k
-      LEFT JOIN UNNEST(j.zb) AS tz ON u.start_m >= tz.a_m AND u.start_m < tz.b_m
-      LEFT JOIN UNNEST(j.zb) AS hz ON u.end_m > hz.a_m AND u.end_m <= hz.b_m
+        IF(u.kind = 'JAM', u.parts, []) AS sections
+      FROM UNNEST(m.intervals) AS u WITH OFFSET AS k
+      LEFT JOIN UNNEST(m.zb) AS tz ON u.start_m >= tz.a_m AND u.start_m < tz.b_m
+      LEFT JOIN UNNEST(m.zb) AS hz ON u.end_m > hz.a_m AND u.end_m <= hz.b_m
       ORDER BY k
-    ) AS queues
-  FROM jams AS j
+    ) AS all_queues
+  FROM merged AS m
 ),
--- Per zone: length, time, speed, and the part inside queues with its speed.
+-- Per zone: length, time, speed, and the part inside each kind of queue with its speed.
 zoned AS (
   SELECT
     q.*,
@@ -241,19 +320,29 @@ zoned AS (
         z.b_m - z.a_m AS m,
         z.b_s - z.a_s AS sec,
         SAFE_DIVIDE((z.b_m - z.a_m) * 3.6, z.b_s - z.a_s) AS kmh,
-        IFNULL((SELECT SUM(LEAST(z.b_m, u.end_m) - GREATEST(z.a_m, u.start_m))
-                FROM UNNEST(q.queues) AS u WHERE LEAST(z.b_m, u.end_m) > GREATEST(z.a_m, u.start_m)), 0) AS jam_m,
-        -- the overlap's time: from the later of the two starts to the earlier of the two ends
-        (SELECT SAFE_DIVIDE(
-                  SUM(LEAST(z.b_m, u.end_m) - GREATEST(z.a_m, u.start_m)) * 3.6,
-                  SUM(IF(z.b_m <= u.end_m, z.b_s, u.end_s) - IF(z.a_m >= u.start_m, z.a_s, u.start_s)))
-         FROM UNNEST(q.queues) AS u
-         WHERE LEAST(z.b_m, u.end_m) > GREATEST(z.a_m, u.start_m)) AS jam_kmh
+        IFNULL(SUM(IF(u.kind = 'JAM', LEAST(z.b_m, u.end_m) - GREATEST(z.a_m, u.start_m), NULL)), 0) AS jam_m,
+        IFNULL(SUM(IF(u.kind = 'SLOW', LEAST(z.b_m, u.end_m) - GREATEST(z.a_m, u.start_m), NULL)), 0) AS slow_m,
+        -- an overlap's time: from the later of the two starts to the earlier of the two ends
+        SAFE_DIVIDE(
+          SUM(IF(u.kind = 'JAM', LEAST(z.b_m, u.end_m) - GREATEST(z.a_m, u.start_m), NULL)) * 3.6,
+          SUM(IF(u.kind = 'JAM', IF(z.b_m <= u.end_m, z.b_s, u.end_s) - IF(z.a_m >= u.start_m, z.a_s, u.start_s), NULL))
+        ) AS jam_kmh,
+        SAFE_DIVIDE(
+          SUM(IF(u.kind = 'SLOW', LEAST(z.b_m, u.end_m) - GREATEST(z.a_m, u.start_m), NULL)) * 3.6,
+          SUM(IF(u.kind = 'SLOW', IF(z.b_m <= u.end_m, z.b_s, u.end_s) - IF(z.a_m >= u.start_m, z.a_s, u.start_s), NULL))
+        ) AS slow_kmh
       FROM UNNEST(q.zb) AS z WITH OFFSET AS o
+      LEFT JOIN UNNEST(q.all_queues) AS u ON LEAST(z.b_m, u.end_m) > GREATEST(z.a_m, u.start_m)
+      GROUP BY z.zone, z.a_m, z.a_s, z.b_m, z.b_s, o
       ORDER BY o
     ) AS zs,
-    IF(q.zone_status = 'OK', (SELECT IFNULL(SUM(u.delay_sec), 0) FROM UNNEST(q.queues) AS u WHERE u.side = 'SG'), NULL) AS sg_delay,
-    IF(q.zone_status = 'OK', (SELECT IFNULL(SUM(u.delay_sec), 0) FROM UNNEST(q.queues) AS u WHERE u.side = 'MY'), NULL) AS my_delay
+    ARRAY(SELECT AS STRUCT u.* EXCEPT (kind) FROM UNNEST(q.all_queues) AS u WHERE u.kind = 'JAM' ORDER BY u.start_m) AS queues,
+    ARRAY(SELECT AS STRUCT u.* EXCEPT (kind, delay_sec, sections) FROM UNNEST(q.all_queues) AS u
+          WHERE u.kind = 'SLOW' ORDER BY u.start_m) AS slow,
+    IF(q.zone_status = 'OK',
+       (SELECT IFNULL(SUM(u.delay_sec), 0) FROM UNNEST(q.all_queues) AS u WHERE u.kind = 'JAM' AND u.side = 'SG'), NULL) AS sg_delay,
+    IF(q.zone_status = 'OK',
+       (SELECT IFNULL(SUM(u.delay_sec), 0) FROM UNNEST(q.all_queues) AS u WHERE u.kind = 'JAM' AND u.side = 'MY'), NULL) AS my_delay
   FROM queued AS q
 )
 SELECT
@@ -266,6 +355,7 @@ SELECT
   duration_sec AS no_traffic_sec,
   historic_traffic_sec,
   traffic_delay_sec,
+  end_m AS route_m,
   zone_status,
   max_off_m AS marker_max_off_m,
   -- markers: distance from the start, and the route point (points.i) at or just before each
@@ -275,17 +365,26 @@ SELECT
   mye_m AS my_checkpoint_end_at_m, mye_i AS my_checkpoint_end_i,
   zs[SAFE_OFFSET(0)].m AS sg_road_m, zs[SAFE_OFFSET(0)].sec AS sg_road_sec, zs[SAFE_OFFSET(0)].kmh AS sg_road_kmh,
   zs[SAFE_OFFSET(0)].jam_m AS sg_road_jam_m, zs[SAFE_OFFSET(0)].jam_kmh AS sg_road_jam_kmh,
+  zs[SAFE_OFFSET(0)].slow_m AS sg_road_slow_m, zs[SAFE_OFFSET(0)].slow_kmh AS sg_road_slow_kmh,
   zs[SAFE_OFFSET(1)].m AS sg_checkpoint_m, zs[SAFE_OFFSET(1)].sec AS sg_checkpoint_sec, zs[SAFE_OFFSET(1)].kmh AS sg_checkpoint_kmh,
   zs[SAFE_OFFSET(1)].jam_m AS sg_checkpoint_jam_m, zs[SAFE_OFFSET(1)].jam_kmh AS sg_checkpoint_jam_kmh,
+  zs[SAFE_OFFSET(1)].slow_m AS sg_checkpoint_slow_m, zs[SAFE_OFFSET(1)].slow_kmh AS sg_checkpoint_slow_kmh,
   zs[SAFE_OFFSET(2)].m AS link_m, zs[SAFE_OFFSET(2)].sec AS link_sec, zs[SAFE_OFFSET(2)].kmh AS link_kmh,
   zs[SAFE_OFFSET(2)].jam_m AS link_jam_m, zs[SAFE_OFFSET(2)].jam_kmh AS link_jam_kmh,
+  zs[SAFE_OFFSET(2)].slow_m AS link_slow_m, zs[SAFE_OFFSET(2)].slow_kmh AS link_slow_kmh,
   zs[SAFE_OFFSET(3)].m AS my_checkpoint_m, zs[SAFE_OFFSET(3)].sec AS my_checkpoint_sec, zs[SAFE_OFFSET(3)].kmh AS my_checkpoint_kmh,
   zs[SAFE_OFFSET(3)].jam_m AS my_checkpoint_jam_m, zs[SAFE_OFFSET(3)].jam_kmh AS my_checkpoint_jam_kmh,
+  zs[SAFE_OFFSET(3)].slow_m AS my_checkpoint_slow_m, zs[SAFE_OFFSET(3)].slow_kmh AS my_checkpoint_slow_kmh,
   zs[SAFE_OFFSET(4)].m AS my_road_m, zs[SAFE_OFFSET(4)].sec AS my_road_sec, zs[SAFE_OFFSET(4)].kmh AS my_road_kmh,
   zs[SAFE_OFFSET(4)].jam_m AS my_road_jam_m, zs[SAFE_OFFSET(4)].jam_kmh AS my_road_jam_kmh,
+  zs[SAFE_OFFSET(4)].slow_m AS my_road_slow_m, zs[SAFE_OFFSET(4)].slow_kmh AS my_road_slow_kmh,
+  stretches AS speed_profile,
   queues,
-  IF(zone_status = 'OK', zs[SAFE_OFFSET(2)].jam_m >= zs[SAFE_OFFSET(2)].m - (SELECT link_backed_up_gap_m FROM settings), NULL)
-    AS link_backed_up,
+  slow,
+  IF(zone_status = 'OK',
+     GREATEST(zs[SAFE_OFFSET(2)].jam_m, zs[SAFE_OFFSET(2)].slow_m)
+       >= zs[SAFE_OFFSET(2)].m - (SELECT link_backed_up_gap_m FROM settings),
+     NULL) AS link_backed_up,
   sg_delay AS queue_delay_sg_sec,
   my_delay AS queue_delay_my_sec,
   CASE

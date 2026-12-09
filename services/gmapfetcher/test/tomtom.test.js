@@ -119,7 +119,8 @@ test('a reply with a route also gives the raw 1.6.0 columns, matching the schema
   assert.equal(raw.traffic_length_m, 1100);
   assert.equal(raw.points_status, 'OK');
   assert.equal(raw.points.length, 3);
-  assert.equal(raw.points[2].travel_sec, 600);
+  assert.deepEqual(raw.points[2], { i: 2, lat: 1.45, lng: 103.77 });
+  assert.deepEqual(raw.progress[1], { i: 2, distance_m: 2200, travel_sec: 600 });
   assert.equal(raw.traffic[0].end_i, 2);
 
   const schema = JSON.parse(await readFile(new URL('../bq/travel_times_tomtom_raw_columns.json', import.meta.url)));
@@ -127,6 +128,7 @@ test('a reply with a route also gives the raw 1.6.0 columns, matching the schema
   assert.deepEqual(Object.keys(raw), RAW_COLUMNS);
   const fieldsOf = (name) => schema.find((c) => c.name === name).fields.map((f) => f.name);
   assert.deepEqual(Object.keys(raw.points[0]), fieldsOf('points'));
+  assert.deepEqual(Object.keys(raw.progress[0]), fieldsOf('progress'));
   assert.deepEqual(Object.keys(raw.traffic[0]), fieldsOf('traffic'));
 
   // No route, no columns.

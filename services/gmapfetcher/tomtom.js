@@ -70,9 +70,9 @@ export function applyTomTomResponse(row, httpStatus, body) {
 }
 
 // Columns 1.6.0 adds to travel_times_tomtom, in the order of bq/travel_times_tomtom_raw_columns.json: the
-// TomTom summary times the base columns did not keep (duration_sec already holds free flow), and the route as
-// points with distance and time, plus TomTom's traffic sections. Raw only: checkpoints and zones are placed at
-// query time (v_tomtom_zones).
+// TomTom summary times the base columns did not keep (duration_sec already holds free flow), the route's shape,
+// TomTom's distance and time where the speed changes, and its traffic sections. As sent, nothing derived:
+// checkpoints, zones and the values between progress entries are worked out at query time (v_tomtom_zones).
 export const RAW_COLUMNS = [
   'historic_traffic_sec',
   'live_incidents_sec',
@@ -80,6 +80,7 @@ export const RAW_COLUMNS = [
   'traffic_length_m',
   'points_status',
   'points',
+  'progress',
   'traffic',
 ];
 
@@ -89,7 +90,7 @@ export function tomtomRawColumns(httpStatus, body) {
   const r = body?.routes?.[0];
   if (httpStatus !== 200 || !r) return null;
   const sum = r.summary || {};
-  const { points_status, points, traffic } = routeRaw(r);
+  const { points_status, points, progress, traffic } = routeRaw(r);
   return {
     historic_traffic_sec: sum.historicTrafficTravelTimeInSeconds ?? null,
     live_incidents_sec: sum.liveTrafficIncidentsTravelTimeInSeconds ?? null,
@@ -97,6 +98,7 @@ export function tomtomRawColumns(httpStatus, body) {
     traffic_length_m: sum.trafficLengthInMeters ?? null,
     points_status,
     points,
+    progress,
     traffic,
   };
 }
