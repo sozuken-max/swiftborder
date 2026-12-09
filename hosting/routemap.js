@@ -462,9 +462,12 @@
             const offset = ['interpolate', ['exponential', 1.5], ['zoom'], 10, -2, 13, -3.25, 15, -5.25, 18, -9];
             map.addSource('route', { type: 'geojson', data: empty() });
             map.addSource('sel', { type: 'geojson', data: empty() });
+            // The selected leg: a soft white halo under the line, wider than its casing, so the speed colours on top
+            // stay visible. Hidden while playing.
+            const halo = ['interpolate', ['exponential', 1.5], ['zoom'], 10, 18, 13, 22, 15, 28, 18, 40];
+            map.addLayer({ id: 'rm-sel', type: 'line', source: 'sel', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#ffffff', 'line-opacity': 0.75, 'line-blur': 4, 'line-width': halo, 'line-offset': offset } }, firstLabel);
             map.addLayer({ id: 'rm-case', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#05080b', 'line-width': casing, 'line-offset': offset, 'line-opacity': ['get', 'o'] } }, firstLabel);
             map.addLayer({ id: 'rm-line', type: 'line', source: 'route', layout: { 'line-join': 'round' }, paint: { 'line-color': ['get', 'c'], 'line-width': width, 'line-offset': offset, 'line-opacity': ['get', 'o'] } }, firstLabel);
-            map.addLayer({ id: 'rm-sel', type: 'line', source: 'sel', paint: { 'line-color': '#ffffff', 'line-width': 3, 'line-offset': offset } }, firstLabel);
             st.ready = true;
             drawBanners(st);
             lock(st);
@@ -604,7 +607,7 @@
             const mins = reading?.sec != null ? reading.sec / 60 : null;
             b.mins.textContent = mins == null ? '—' : String(Math.round(mins));
             b.mins.className = `rm-banner-num lv-${level(mins)}`;
-            const focus = focusOf(st);
+            const focus = shownFocus(st);
             b.btn.classList.toggle('rm-dim', !!focus && focus !== b.dir);
             b.btn.classList.toggle('rm-focus', focus === b.dir);
             b.btn.setAttribute('aria-pressed', String(focus === b.dir));
@@ -687,6 +690,9 @@
         return `${L.backToBack ? 'Back to back' : 'Queue'} ${kmText(L.queue.len)} · ${Math.round(L.queue.kmh)} km/h · ${minsText(L.qMin, L.qSec)}`;
     }
     const focusOf = (st) => (st.sel ? st.sel.dir : st.focus);
+    // While playing, an open card neither outlines its leg nor greys the other direction, so the whole map plays;
+    // a direction focused with its banner stays focused.
+    const shownFocus = (st) => (st.timer ? st.focus : focusOf(st));
     // A label's border: the queue's speed colour, green with no queue (good news), plain with no reading.
     const chipColour = (L) => (!L ? '' : L.queue ? partColour(L.queue) : CFG.colours.fast);
 
@@ -704,7 +710,8 @@
         renderBanners(st, frame);
 
         const data = frameData(st, idx);
-        const focus = focusOf(st);
+        const focus = shownFocus(st);
+        st.map.setLayoutProperty('rm-sel', 'visibility', st.timer ? 'none' : 'visible');
         const features = [];
         st.routes.forEach((r, ri) => {
             const dim = !!focus && focus !== r.direction;
@@ -933,17 +940,20 @@
     // ── Playback ────────────────────────────────────────────────────────────
     function togglePlay(st) {
         if (st.timer) return stopPlay(st);
-        if (st.idx >= st.frames.length - 1) showFrame(st, 0);
         st.play.textContent = 'Pause';
         st.timer = setInterval(() => {
             if (st.idx >= st.frames.length - 1) return stopPlay(st);
             showFrame(st, st.idx + 1);
         }, CFG.playStepMs);
+        showFrame(st, st.idx >= st.frames.length - 1 ? 0 : st.idx);
     }
+    // Stopping brings back the card's outline and greying.
     function stopPlay(st) {
+        if (!st.timer) return;
         clearInterval(st.timer);
         st.timer = null;
         st.play.textContent = 'Play';
+        showFrame(st, st.idx);
     }
 
     // ── Expand and close ────────────────────────────────────────────────────
