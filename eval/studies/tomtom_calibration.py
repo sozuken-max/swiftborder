@@ -2,14 +2,22 @@
 
 Inputs (neither is committed: the TomTom export is a data extract, the chart is checkpoint.sg's):
   --tomtom  CSV export of causeway.travel_times_tomtom (route_id, observed_at_sgt, status, error_message,
-            duration_in_traffic_sec)
+            duration_in_traffic_sec, duration_sec). duration_sec is TomTom's free-flow time.
   --chart   JSON digitised from checkpoint.sg's 7-day chart: {"<panel day>/<SG_TO_MY|MY_TO_SG>/<woodlands|tuas|
             woodlands_wk>": [[hour, minutes] | [null, null], ...]}, null pairs separating gaps; "woodlands_wk" is
             the dashed "1 week ago" line of the panel 7 days later.
 
-Prints the per-band (a, b) table for calibration.js (minutes = a + b * TomTom minutes) and leave-one-day-out
-mean absolute error against checkpoint.sg, per reading. checkpoint.sg draws anything under 20 min as 20, so
-points at or under 21.5 min are left out. The target is checkpoint.sg's estimate, not a measured crossing.
+Model (calibration.js since gmapfetcher 1.8.1): minutes = TomTom + k * max(0, TomTom - free flow), one k per route,
+SGT band and weekday/weekend. Only TomTom's delay is scaled, so clear traffic keeps TomTom's time.
+
+checkpoint.sg draws anything under 20 min as 20, so a chart value at or under FLOOR (21.5) means "about 20 or
+less", not a number. Those readings are kept (1.8.0 dropped them, so it never saw clear traffic, and at night it
+put an empty road at about 30 min): for them the loss is only how far the prediction goes above FLOOR. Elsewhere it
+is the absolute error. k is a grid search on that loss.
+
+Prints the per-band k table for calibration.js MODELS and leave-one-day-out scores against checkpoint.sg, per
+reading: MAE where checkpoint.sg is above FLOOR, and the mean overshoot above FLOOR where it is not, each beside raw
+TomTom. The target is checkpoint.sg's estimate, not a measured crossing.
 
   python -m eval.studies.tomtom_calibration --tomtom tt.csv --chart chart_all.json
 """
@@ -21,12 +29,12 @@ from datetime import date, timedelta
 
 import numpy as np
 import pandas as pd
-from sklearn.linear_model import LinearRegression, Ridge
 
 FLOOR = 21.5
 BANDS = [0, 6, 10, 16, 20, 24]
 BAND_NAMES = ["night", "am", "mid", "pm", "late"]
 WOODLANDS_PANELS = ["2026-12-06", "2026-12-07", "2026-12-08", "2026-12-09"]
+K_GRID = np.round(np.arange(0, 5.001, 0.05), 2)
 
 
 def chart_lookup(chart: dict):
@@ -71,46 +79,74 @@ def load_tomtom(path):
     d["day"] = d.t.dt.strftime("%Y-%m-%d")
     d["h"] = d.t.dt.hour + d.t.dt.minute / 60
     d["live"] = d.duration_in_traffic_sec / 60
+    d["free"] = d.duration_sec / 60
     return d
 
 
 def matched(d, at, keys, route_id, direction, crossing):
-    j = d[(d.route_id == route_id) & d.day.isin(keys)].copy()
+    j = d[(d.route_id == route_id) & d.day.isin(keys) & d.free.notna()].copy()
     j["chart"] = [at(keys[day].format(direction, crossing), h) for day, h in zip(j.day, j.h)]
-    return j[j.chart > FLOOR].dropna(subset=["chart"])
+    j = j.dropna(subset=["chart"])
+    j["clear"] = j.chart <= FLOOR
+    j["delay"] = (j.live - j.free).clip(lower=0)
+    j["wkend"] = j.t.dt.dayofweek >= 5
+    j["band"] = pd.cut(j.h, BANDS, labels=BAND_NAMES, right=False).astype(str)
+    return j
 
 
-def band_features(j):
-    X = pd.DataFrame(index=j.index)
-    X["live"] = j.live
-    X["wkend"] = (j.t.dt.dayofweek >= 5).astype(int)
-    band = pd.cut(j.h, BANDS, labels=BAND_NAMES, right=False).astype(str)
-    for b in BAND_NAMES[1:]:
-        X[f"b_{b}"] = (band == b).astype(int)
-        X[f"b_{b}_we"] = X[f"b_{b}"] * X.wkend
-        X[f"o_{b}"] = j.live * X[f"b_{b}"]
-    return X
+def predict(j, k):
+    return j.live + np.maximum(k, 0) * j.delay
 
 
-def band_table(model, cols):
-    c = dict(zip(cols, model.coef_))
-    rows = []
-    for i, b in enumerate(BAND_NAMES):
-        a = model.intercept_ + (c.get(f"b_{b}", 0) if b != "night" else 0)
-        slope = c["live"] + (c.get(f"o_{b}", 0) if b != "night" else 0)
-        we = c["wkend"] + (c.get(f"b_{b}_we", 0) if b != "night" else 0)
-        rows.append({"from": BANDS[i], "to": BANDS[i + 1], "weekday": [round(a, 3), round(slope, 4)],
-                     "weekend": [round(a + we, 3), round(slope, 4)]})
-    return rows
+def loss(j, pred):
+    return np.where(j.clear, np.maximum(pred - FLOOR, 0), np.abs(pred - j.chart))
 
 
-def lodo(j, fit, predict):
-    err = []
+def fit_k(j):
+    """One k minimising the censored loss; 0 (TomTom as is) when there is nothing to fit."""
+    if j.empty or not (j.delay > 0).any():
+        return 0.0
+    return float(min(K_GRID, key=lambda k: loss(j, predict(j, k)).mean()))
+
+
+def fit_cells(j, by_band, by_weekend, min_rows):
+    """k per (band, weekend) cell; a cell with fewer than min_rows readings takes the coarser k."""
+    route_k = fit_k(j)
+    out = {}
+    for b in BAND_NAMES:
+        for we in (False, True):
+            mask = np.ones(len(j), dtype=bool)
+            if by_band:
+                mask &= (j.band == b).values
+            if by_weekend:
+                mask &= (j.wkend == we).values
+            cell = j[mask]
+            out[(b, we)] = fit_k(cell) if len(cell) >= min_rows else route_k
+    return out
+
+
+def apply_cells(j, cells):
+    return predict(j, np.array([cells[(b, we)] for b, we in zip(j.band, j.wkend)]))
+
+
+def scores(j, pred):
+    c, n = j.clear.values, ~j.clear.values
+    return {"mae_busy": float(np.mean(np.abs(pred[n] - j.chart.values[n]))) if n.any() else None,
+            "over_clear": float(np.mean(np.maximum(pred[c] - FLOOR, 0))) if c.any() else None}
+
+
+def lodo(j, fit):
+    pred = pd.Series(np.nan, index=j.index)
     for day in j.day.unique():
         tr = j.day != day
-        m = fit(j[tr])
-        err += list(abs(np.maximum(predict(m, j[~tr]), j.live[~tr]) - j.chart[~tr]))
-    return float(np.mean(err))
+        pred[~tr] = apply_cells(j[~tr], fit(j[tr]))
+    return scores(j, pred.values)
+
+
+def band_table(cells, by_band):
+    bands = [(BANDS[i], BANDS[i + 1], b) for i, b in enumerate(BAND_NAMES)] if by_band else [(0, 24, BAND_NAMES[0])]
+    return [{"from": f, "to": t, "weekday": round(cells[(b, False)], 2), "weekend": round(cells[(b, True)], 2)}
+            for f, t, b in bands]
 
 
 def main():
@@ -118,39 +154,26 @@ def main():
     ap.add_argument("--tomtom", required=True)
     ap.add_argument("--chart", required=True)
     ap.add_argument("--panels", nargs="+", default=WOODLANDS_PANELS)
+    ap.add_argument("--min-rows", type=int, default=30, help="fewest readings for a band/weekend cell of its own")
     args = ap.parse_args()
 
     d = load_tomtom(args.tomtom)
     at = chart_lookup(json.load(open(args.chart)))
     keys = chart_keys(args.panels)
-    out = {}
-
-    j = matched(d, at, keys, "jb_to_woodlands", "MY_TO_SG", "woodlands")
-    fit_r = lambda t: Ridge(alpha=1.0).fit(band_features(t), t.chart)
-    model = fit_r(j)
-    out["jb_to_woodlands"] = {"model": "ridge: live, weekend, band, band x weekend, band x live",
-                              "bands": band_table(model, band_features(j).columns),
-                              "n": len(j), "days": j.day.nunique(),
-                              "lodo_mae": lodo(j, fit_r, lambda m, t: m.predict(band_features(t))),
-                              "raw_mae": float(np.mean(abs(j.live - j.chart)))}
-
-    s = matched(d, at, keys, "mandai_to_shell_jb", "SG_TO_MY", "woodlands")
-    fit_k = lambda t: (t.live * t.chart).sum() / (t.live ** 2).sum()
-    out["mandai_to_shell_jb"] = {"model": "factor", "factor": round(float(fit_k(s)), 4), "n": len(s),
-                                 "days": s.day.nunique(), "lodo_mae": lodo(s, fit_k, lambda k, t: k * t.live),
-                                 "raw_mae": float(np.mean(abs(s.live - s.chart)))}
-
     solid = {p: p + "/{}/{}" for p in args.panels}  # Tuas: solid lines only (no dashed Tuas line digitised)
-    for rid, direction in [("tuas_sg_to_my", "SG_TO_MY"), ("tuas_my_to_sg", "MY_TO_SG")]:
-        t = matched(d, at, solid, rid, direction, "tuas")
-        if t.day.nunique() < 2:
+    jobs = [("jb_to_woodlands", "MY_TO_SG", "woodlands", keys, True),
+            ("mandai_to_shell_jb", "SG_TO_MY", "woodlands", keys, True),
+            ("tuas_sg_to_my", "SG_TO_MY", "tuas", solid, False),  # 3 days: one k per route
+            ("tuas_my_to_sg", "MY_TO_SG", "tuas", solid, False)]
+    out = {}
+    for rid, direction, crossing, kk, by_band in jobs:
+        j = matched(d, at, kk, rid, direction, crossing)
+        if j.day.nunique() < 2:
             continue
-        fit_l = lambda x: LinearRegression().fit(x[["live"]], x.chart)
-        m = fit_l(t)
-        out[rid] = {"model": "line", "a": round(float(m.intercept_), 3), "b": round(float(m.coef_[0]), 4),
-                    "n": len(t), "days": sorted(t.day.unique()),
-                    "lodo_mae": lodo(t, fit_l, lambda mm, x: mm.predict(x[["live"]])),
-                    "raw_mae": float(np.mean(abs(t.live - t.chart)))}
+        fit = lambda t, by_band=by_band: fit_cells(t, by_band, by_band, args.min_rows)
+        out[rid] = {"model": "TomTom + k x delay over free flow", "bands": band_table(fit(j), by_band),
+                    "n": len(j), "n_clear": int(j.clear.sum()), "days": j.day.nunique(),
+                    "lodo": lodo(j, fit), "raw": scores(j, j.live.values)}
 
     print(json.dumps(out, indent=1, default=str))
 
