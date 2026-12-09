@@ -3,25 +3,37 @@
     "name": "zone_status",
     "type": "STRING",
     "mode": "NULLABLE",
-    "description": "OK when the checkpoint and border markers were placed on the route (zones.js); otherwise why not"
+    "description": "OK when all five markers were placed on the route (zones.js); otherwise why not"
   },
   {
-    "name": "sg_checkpoint_at_m",
+    "name": "sg_checkpoint_start_at_m",
     "type": "INTEGER",
     "mode": "NULLABLE",
-    "description": "SG checkpoint, metres from the route start (TomTom distance)"
+    "description": "Where the route enters the SG checkpoint, metres from the route start (TomTom distance)"
+  },
+  {
+    "name": "sg_checkpoint_end_at_m",
+    "type": "INTEGER",
+    "mode": "NULLABLE",
+    "description": "Where the route leaves the SG checkpoint, metres from the route start (TomTom distance)"
   },
   {
     "name": "border_at_m",
     "type": "INTEGER",
     "mode": "NULLABLE",
-    "description": "SG-MY border, metres from the route start"
+    "description": "SG-MY border, metres from the route start (TomTom distance)"
   },
   {
-    "name": "my_checkpoint_at_m",
+    "name": "my_checkpoint_start_at_m",
     "type": "INTEGER",
     "mode": "NULLABLE",
-    "description": "MY checkpoint, metres from the route start"
+    "description": "Where the route enters the MY checkpoint, metres from the route start (TomTom distance)"
+  },
+  {
+    "name": "my_checkpoint_end_at_m",
+    "type": "INTEGER",
+    "mode": "NULLABLE",
+    "description": "Where the route leaves the MY checkpoint, metres from the route start (TomTom distance)"
   },
   {
     "name": "sg_road_m",
@@ -54,34 +66,94 @@
     "description": "Average speed inside those traffic sections, Singapore roads (before the SG checkpoint going SG_TO_MY, after it going MY_TO_SG)"
   },
   {
+    "name": "sg_checkpoint_m",
+    "type": "INTEGER",
+    "mode": "NULLABLE",
+    "description": "Length, inside the SG checkpoint (start to end marker)"
+  },
+  {
+    "name": "sg_checkpoint_sec",
+    "type": "FLOAT",
+    "mode": "NULLABLE",
+    "description": "TomTom live travel time, inside the SG checkpoint (start to end marker)"
+  },
+  {
+    "name": "sg_checkpoint_kmh",
+    "type": "FLOAT",
+    "mode": "NULLABLE",
+    "description": "Average speed, inside the SG checkpoint (start to end marker)"
+  },
+  {
+    "name": "sg_checkpoint_jam_m",
+    "type": "INTEGER",
+    "mode": "NULLABLE",
+    "description": "Length inside TomTom traffic sections, inside the SG checkpoint (start to end marker)"
+  },
+  {
+    "name": "sg_checkpoint_jam_kmh",
+    "type": "FLOAT",
+    "mode": "NULLABLE",
+    "description": "Average speed inside those traffic sections, inside the SG checkpoint (start to end marker)"
+  },
+  {
     "name": "link_m",
     "type": "INTEGER",
     "mode": "NULLABLE",
-    "description": "Length, between the two checkpoints (both booth areas and the Causeway / Second Link)"
+    "description": "Length, from the first checkpoint end to the second checkpoint start (Causeway / Second Link)"
   },
   {
     "name": "link_sec",
     "type": "FLOAT",
     "mode": "NULLABLE",
-    "description": "TomTom live travel time, between the two checkpoints (both booth areas and the Causeway / Second Link)"
+    "description": "TomTom live travel time, from the first checkpoint end to the second checkpoint start (Causeway / Second Link)"
   },
   {
     "name": "link_kmh",
     "type": "FLOAT",
     "mode": "NULLABLE",
-    "description": "Average speed, between the two checkpoints (both booth areas and the Causeway / Second Link)"
+    "description": "Average speed, from the first checkpoint end to the second checkpoint start (Causeway / Second Link)"
   },
   {
     "name": "link_jam_m",
     "type": "INTEGER",
     "mode": "NULLABLE",
-    "description": "Length inside TomTom traffic sections, between the two checkpoints (both booth areas and the Causeway / Second Link)"
+    "description": "Length inside TomTom traffic sections, from the first checkpoint end to the second checkpoint start (Causeway / Second Link)"
   },
   {
     "name": "link_jam_kmh",
     "type": "FLOAT",
     "mode": "NULLABLE",
-    "description": "Average speed inside those traffic sections, between the two checkpoints (both booth areas and the Causeway / Second Link)"
+    "description": "Average speed inside those traffic sections, from the first checkpoint end to the second checkpoint start (Causeway / Second Link)"
+  },
+  {
+    "name": "my_checkpoint_m",
+    "type": "INTEGER",
+    "mode": "NULLABLE",
+    "description": "Length, inside the MY checkpoint (start to end marker)"
+  },
+  {
+    "name": "my_checkpoint_sec",
+    "type": "FLOAT",
+    "mode": "NULLABLE",
+    "description": "TomTom live travel time, inside the MY checkpoint (start to end marker)"
+  },
+  {
+    "name": "my_checkpoint_kmh",
+    "type": "FLOAT",
+    "mode": "NULLABLE",
+    "description": "Average speed, inside the MY checkpoint (start to end marker)"
+  },
+  {
+    "name": "my_checkpoint_jam_m",
+    "type": "INTEGER",
+    "mode": "NULLABLE",
+    "description": "Length inside TomTom traffic sections, inside the MY checkpoint (start to end marker)"
+  },
+  {
+    "name": "my_checkpoint_jam_kmh",
+    "type": "FLOAT",
+    "mode": "NULLABLE",
+    "description": "Average speed inside those traffic sections, inside the MY checkpoint (start to end marker)"
   },
   {
     "name": "my_road_m",
@@ -129,7 +201,7 @@
     "name": "speed_profile",
     "type": "RECORD",
     "mode": "REPEATED",
-    "description": "Speed along the route in travel order, cut at the markers",
+    "description": "Speed along the route in travel order, cut at every marker",
     "fields": [
       {
         "name": "start_m",
@@ -226,7 +298,7 @@
         "name": "side",
         "type": "STRING",
         "mode": "NULLABLE",
-        "description": "SG or MY: the side whose checkpoint or roads hold the queue"
+        "description": "SG or MY: whoever holds the queue's front end (the entry country when it is in the link)"
       },
       {
         "name": "event_id",

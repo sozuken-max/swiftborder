@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyTomTomResponse, flagOffRoute, tomtomUrl } from '../tomtom.js';
 import { parseFlag } from '../carry.js';
+import { ROUTES } from '../routes.js';
 
 const route = {
   route_id: 'jb_to_woodlands',
@@ -94,37 +95,35 @@ test('OK reply fills the same columns as a Distance Matrix row', () => {
   assert.equal(base.status, 'ERROR'); // input untouched
 });
 
-test('with a route, an OK reply also gets the zone columns; without one, none', () => {
-  const pts = [
-    { latitude: 1.4884, longitude: 103.7862 }, // JB road
-    { latitude: 1.4649976, longitude: 103.766725 }, // JB CIQ
-    { latitude: 1.452635, longitude: 103.769176 }, // border
-    { latitude: 1.4459639, longitude: 103.7685701 }, // Woodlands Checkpoint
-    { latitude: 1.4401, longitude: 103.7684 },
-  ];
+test('with a route, an OK reply also gets the line columns; without one, none', () => {
+  // jb_to_woodlands as configured: origin, its five markers in travel order, destination
+  const r = ROUTES.find((x) => x.route_id === 'jb_to_woodlands');
+  const order = ['my_checkpoint_start', 'my_checkpoint_end', 'border', 'sg_checkpoint_start', 'sg_checkpoint_end'];
+  const pts = [r.origin, ...order.map((k) => r.markers[k]), r.destination].map((p) => ({ latitude: p.lat, longitude: p.lng }));
   const body = {
     routes: [{
       summary: { lengthInMeters: 6600, travelTimeInSeconds: 1500, noTrafficTravelTimeInSeconds: 600 },
       legs: [{ points: pts }],
       progress: [
         { pointIndex: 0, distanceInMeters: 0, travelTimeInSeconds: 0 },
-        { pointIndex: 4, distanceInMeters: 6600, travelTimeInSeconds: 1500 },
+        { pointIndex: 6, distanceInMeters: 6600, travelTimeInSeconds: 1500 },
       ],
       sections: [{ sectionType: 'TRAFFIC', startPointIndex: 0, endPointIndex: 1, delayInSeconds: 700 }],
     }],
   };
-  const out = applyTomTomResponse(base, 200, body, { crossing: 'woodlands', direction: 'MY_TO_SG' });
+  const out = applyTomTomResponse(base, 200, body, r);
   assert.equal(out.status, 'OK');
   assert.equal(out.duration_in_traffic_sec, 1500);
   assert.equal(out.zone_status, 'OK');
-  assert.equal(out.my_road_m + out.link_m + out.sg_road_m, 6600);
+  const sum = out.my_road_m + out.my_checkpoint_m + out.link_m + out.sg_checkpoint_m + out.sg_road_m;
+  assert.ok(Math.abs(sum - 6600) <= 2); // each zone rounded to whole metres
   assert.equal(out.queue_delay_my_sec, 700);
   assert.equal(out.traffic_sections[0].head_zone, 'my_road');
   assert.equal(out.traffic_sections[0].side, 'MY');
 
   const plain = applyTomTomResponse(base, 200, body);
   assert.equal(plain.zone_status, undefined);
-  assert.equal(applyTomTomResponse(base, 403, null, { crossing: 'woodlands', direction: 'MY_TO_SG' }).zone_status, undefined);
+  assert.equal(applyTomTomResponse(base, 403, null, r).zone_status, undefined);
 });
 
 test('HTTP error keeps the row with the status and message', () => {

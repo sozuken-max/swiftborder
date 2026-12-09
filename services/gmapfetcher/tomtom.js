@@ -38,7 +38,7 @@ export function tomtomUrl(route, key) {
 //   duration_in_traffic_sec = travelTimeInSeconds (live traffic)
 //   duration_sec            = noTrafficTravelTimeInSeconds (free flow; Google's `duration` is a
 //                             typical-traffic time, so congestion_ratio is not comparable across providers)
-// With `route` (routes.js: crossing, direction), a 200 reply also gets the zone and queue columns of
+// With `route` (a routes.js entry: direction, markers), a 200 reply also gets the line columns of
 // zones.js splitRoute; zone_status says whether the split worked.
 export function applyTomTomResponse(row, httpStatus, body, route = null) {
   const out = { ...row };
@@ -51,7 +51,7 @@ export function applyTomTomResponse(row, httpStatus, body, route = null) {
   }
 
   const summary = body?.routes?.[0]?.summary;
-  if (route && body?.routes?.[0]) Object.assign(out, splitRoute(body.routes[0], route.crossing, route.direction));
+  if (route && body?.routes?.[0]) Object.assign(out, splitRoute(body.routes[0], route));
   if (!summary) {
     out.status = 'NO_ROUTE';
     return out;

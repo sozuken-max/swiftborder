@@ -1,12 +1,12 @@
--- TomTom readings laid out as a line, one row per real reading: checkpoint and border markers, three zones,
--- and the biggest queue. Written 2026-12-09 for services/gmapfetcher 1.6.0 (zones.js). Run in location US.
+-- TomTom readings laid out as a line, one row per real reading: checkpoint and border markers, five zones,
+-- and the longest queue. Written 2026-12-09 for services/gmapfetcher 1.6.0 (zones.js). Run in location US.
 -- Needs the 1.6.0 columns on causeway.travel_times_tomtom (services/gmapfetcher/bq/travel_times_tomtom_zones.json).
 -- Rows from before 1.6.0, and rows without markers (zone_status other than OK), are left out.
 -- Real readings only: carried-forward copies are dropped. Not used by training or forecast-api.
 --
--- Zones (same names both ways): sg_road, link (checkpoint to checkpoint), my_road. <zone>_jam_m / _jam_kmh are
--- the part inside a TomTom queue and its speed. A queue belongs to the next checkpoint ahead of its front end
--- (traffic_sections.side), so a queue in the link is the entry country's.
+-- Zones (same names both ways): sg_road, sg_checkpoint, link (first checkpoint's end to the second one's start),
+-- my_checkpoint, my_road. <zone>_jam_m / _jam_kmh are the part inside a TomTom queue and its speed. A queue
+-- belongs to whoever holds its front end (traffic_sections.side); in the link, the entry country.
 -- bottleneck_side: the side holding more queue delay; NONE below 60 s of delay in all (a chosen threshold,
 -- not a measured one). main_queue_*: the longest queue on the reading. The full line stays in the table's
 -- speed_profile and traffic_sections.
@@ -30,11 +30,15 @@ SELECT
   observed_at_sgt,
   distance_m,
   duration_in_traffic_sec,
-  sg_checkpoint_at_m,
+  sg_checkpoint_start_at_m,
+  sg_checkpoint_end_at_m,
   border_at_m,
-  my_checkpoint_at_m,
+  my_checkpoint_start_at_m,
+  my_checkpoint_end_at_m,
   sg_road_m, sg_road_sec, sg_road_kmh, sg_road_jam_m, sg_road_jam_kmh,
+  sg_checkpoint_m, sg_checkpoint_sec, sg_checkpoint_kmh, sg_checkpoint_jam_m, sg_checkpoint_jam_kmh,
   link_m, link_sec, link_kmh, link_jam_m, link_jam_kmh,
+  my_checkpoint_m, my_checkpoint_sec, my_checkpoint_kmh, my_checkpoint_jam_m, my_checkpoint_jam_kmh,
   my_road_m, my_road_sec, my_road_kmh, my_road_jam_m, my_road_jam_kmh,
   queue_delay_sg_sec,
   queue_delay_my_sec,
