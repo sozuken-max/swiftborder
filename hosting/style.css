@@ -1808,8 +1808,8 @@ body.modal-open { overflow: hidden; }
 }
 
 /* ── Live route maps (routemap.js) ──────────────────────────────────────────
-   A tile is a locked map with the trip times on top; .rm-open is the same tile moved to <body> and
-   stretched over the window, with playback below. Speed colours live in routemap.js (CFG.bands). */
+   A tile is a locked map with a direction banner on each line; .rm-open is the same tile moved to <body>
+   and stretched over the window, with playback below. Speed colours live in routemap.js (CFG.bands). */
 .rm-card .card-header { margin-bottom: 1.25rem; }
 
 .rm-grid {
@@ -1873,31 +1873,6 @@ body.modal-open { overflow: hidden; }
     font-size: 0.75rem;
     color: var(--text-muted);
 }
-
-.rm-etas {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.4rem;
-}
-
-.rm-eta {
-    display: inline-flex;
-    align-items: baseline;
-    gap: 0.3rem;
-    padding: 0.2rem 0.55rem 0.25rem;
-    background: #0d1115e6;
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    border-left: 3px solid var(--c);
-    border-radius: 8px;
-    white-space: nowrap;
-}
-
-.rm-eta-dir { font-size: 0.72rem; color: var(--text-muted); }
-.rm-eta-num { font-family: var(--font-heading); font-size: 1.25rem; font-weight: 700; color: var(--text-white); }
-.rm-eta-num.lv-normal { color: var(--lv-normal); }
-.rm-eta-num.lv-warning { color: var(--lv-warning); }
-.rm-eta-num.lv-danger { color: var(--lv-danger); }
-.rm-eta-unit, .rm-eta-usual { font-size: 0.72rem; color: var(--text-muted); }
 
 .rm-close {
     display: none;
@@ -1971,45 +1946,55 @@ body.modal-open { overflow: hidden; }
     background: #0e1216;
 }
 
-/* Pins: start and finish of each timed route, in the direction's colour */
-.rm-pin {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    pointer-events: none;
-}
 
-.rm-pin svg { width: 30px; height: 40px; filter: drop-shadow(0 2px 4px #000c); }
-.rm-pin path { fill: var(--c); stroke: #fff; stroke-width: 2; }
-.rm-pin circle { fill: #fff; }
-.rm-pin--finish circle { fill: #0e1216; stroke: #fff; stroke-width: 2.5; }
-.rm-tile:not(.rm-open) .rm-pin svg { width: 22px; height: 30px; }
-.rm-tile:not(.rm-open) .rm-pin span { display: none; }
-
-.rm-pin span {
-    order: -1;
-    margin-bottom: 2px;
-    padding: 0 0.4rem;
-    background: #0d1115f0;
-    border: 1px solid var(--c);
-    border-radius: 4px;
-    font-size: 0.68rem;
-    font-weight: 600;
+/* Direction banners: see-through, on each line near its start; on the open map a click focuses one direction */
+.rm-banner {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0.3rem;
+    padding: 0.22rem 0.65rem 0.28rem 0.5rem;
+    background: rgba(13, 17, 21, 0.58);
+    -webkit-backdrop-filter: blur(3px);
+    backdrop-filter: blur(3px);
+    border: 1px solid color-mix(in srgb, var(--c) 70%, transparent);
+    border-radius: 999px;
     color: var(--text-white);
+    font-family: var(--font-body);
     white-space: nowrap;
+    cursor: inherit;
+    transition: opacity var(--transition-fast), background var(--transition-fast);
 }
 
-.rm-jam,
-.rm-speed {
+.rm-banner svg { align-self: center; width: 14px; height: 14px; fill: var(--c); flex: none; }
+.rm-banner-dir { font-size: 0.75rem; font-weight: 600; color: var(--c); }
+.rm-banner-num { font-family: var(--font-heading); font-size: 1.1rem; font-weight: 700; }
+.rm-banner-num.lv-normal { color: var(--lv-normal); }
+.rm-banner-num.lv-warning { color: var(--lv-warning); }
+.rm-banner-num.lv-danger { color: var(--lv-danger); }
+.rm-banner-unit { font-size: 0.72rem; color: var(--text-muted); }
+.rm-open .rm-banner { cursor: pointer; }
+.rm-open .rm-banner:hover { background: rgba(13, 17, 21, 0.78); }
+.rm-banner:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.rm-banner.rm-focus { background: rgba(13, 17, 21, 0.82); box-shadow: 0 0 0 2px var(--c); }
+.rm-banner.rm-dim { opacity: 0.45; filter: grayscale(1); }
+.rm-tile:not(.rm-open) .rm-banner { padding: 0.12rem 0.5rem 0.16rem 0.4rem; gap: 0.25rem; }
+.rm-tile:not(.rm-open) .rm-banner-num { font-size: 0.95rem; }
+
+/* Part labels on the open map: length, speed and minutes of a queue or moving traffic, a checkpoint's minutes */
+.rm-lab {
     pointer-events: none;
     white-space: nowrap;
+    padding: 0.05rem 0.4rem;
+    background: #0d1115dd;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 4px;
     font-size: 0.72rem;
     font-weight: 600;
     color: #fff;
 }
 
-.rm-jam { padding: 0.05rem 0.4rem; background: #0d1115ee; border: 1px solid #f0643a; border-radius: 4px; }
-.rm-speed { text-shadow: 0 0 3px #000, 0 0 6px #000; }
+.rm-lab--queue { border-color: #f0643a; }
+.rm-lab--cp { border-style: dashed; color: var(--text-main); }
 
 /* Open: the tile over the whole window */
 body.rm-lock { overflow: hidden; }
@@ -2098,6 +2083,7 @@ body.rm-lock { overflow: hidden; }
 .rm-popup .maplibregl-popup-close-button { width: 32px; height: 32px; font-size: 1.2rem; color: var(--text-muted); }
 .rm-pop strong { display: block; padding-right: 1.5rem; color: var(--text-white); }
 .rm-pop p { margin-top: 0.15rem; color: var(--text-muted); }
+.rm-pop p.rm-pop-on { color: var(--text-white); font-weight: 600; }
 .rm-spark { display: block; margin-top: 0.35rem; }
 
 .rm-tile .maplibregl-ctrl-attrib { background: #0d1115cc; color: var(--text-muted); font-size: 0.65rem; }
@@ -2107,10 +2093,6 @@ body.rm-lock { overflow: hidden; }
     .rm-grid { grid-template-columns: minmax(0, 1fr); }
     .rm-tile, .rm-spacer { height: 340px; }
     .rm-title { flex-basis: 100%; }
-    .rm-etas { flex-wrap: nowrap; }
-    .rm-eta { padding: 0.15rem 0.45rem; gap: 0.25rem; }
-    .rm-eta-num { font-size: 1.1rem; }
-    .rm-tile:not(.rm-open) .rm-eta-usual { display: none; }
     .rm-legend { gap: 0.2rem; padding: 0.15rem 0.4rem; }
     .rm-legend i { width: 13px; }
     .rm-hint { margin-right: 1.9rem; padding: 0.2rem 0.6rem; }

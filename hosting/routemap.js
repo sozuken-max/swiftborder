@@ -3,6 +3,12 @@
 // expands it to the full window, where it can be zoomed and panned (never outside its routes) and the last few
 // hours played back.
 //
+// Each direction is drawn as a few sections cut at its checkpoints: the road before the first checkpoint, the
+// first checkpoint, the road between, the second checkpoint, the road after. A road that ends at a checkpoint
+// gets at most two colours: the queue that ends at the checkpoint and the moving traffic behind it. A checkpoint
+// and the road after the last one get one colour each. A banner on each line names its direction and trip time;
+// clicking one on the open map greys out the other direction.
+//
 // Data: route-map-tomtom.json, written by gmapfetcher every run (services/gmapfetcher/routemap.js): per route the
 // newest route line, its checkpoints as shares of the route, and every reading of the last ROUTE_MAP_HOURS.
 // Base map: OpenFreeMap vector tiles (OpenStreetMap data, no key), drawn by MapLibre GL in a dark style of our own.
@@ -23,8 +29,7 @@
         refreshMs: 300000,          // the snapshot is rewritten every 20 min; check every 5
         playStepMs: 900,
         marginM: 300,               // the furthest view shows this much around the routes, and no more
-        pinPx: 52,                  // room above a route end for its pin and label (open map)
-        tilePinPx: 32,              // the tile's smaller pin, without a label
+        edgePadPx: 14,              // room between the routes and the header or footer
         sidePx: 16,
         maxZoom: 18,
         // A stretch's colour is its speed as a share of a reference: a road's free flow, or a checkpoint's normal
@@ -34,10 +39,16 @@
         // [lowest share, colour], first match wins. The last is critical (near standstill, gridlock): drawn on
         // the map, not in the legend.
         bands: [[0.75, '#22c98a'], [0.5, '#f3c445'], [0.25, '#f0643a'], [0.1, '#d01c36'], [-Infinity, '#7a0a1c']],
-        jamLabelsAbove: 1,          // zoom levels above the fitted view: jam labels
-        speedLabelsAbove: 2.3,      // and per-stretch speeds
-        minJamDelaySec: 60,
-        minSpeedLabelM: 250,
+        // The queue on a road that ends at a checkpoint: the run of TomTom stretches slower than queueKmh that ends
+        // at the checkpoint. A faster gap up to queueGapM long inside it stays part of it; a queue shorter than
+        // minQueueM is not drawn as one. A display rule, not a measured queue.
+        queueKmh: 20,
+        queueGapM: 200,
+        minQueueM: 100,
+        bannerAt: [0.15, 0.25, 0.08, 0.35, 0.45, 0.55], // shares of the route tried for its banner, first that fits
+        minLabelM: 150,             // parts shorter than this get no label
+        detailLabelsAbove: 1.5,     // zoom levels above the fitted view before checkpoint and moving labels show
+        dimColour: '#56606a',       // the other direction while one is in focus
         readingMaxAgeMin: 30,       // a frame shows a route's newest reading up to this old
     };
 
@@ -107,16 +118,88 @@
         out.push(pointAt(route, f1));
         return out;
     }
-    const zoneAt = (route, f) => route.zones.find((z) => f >= z.from && f <= z.to) || null;
-    const speedAt = (reading, f) => {
-        if (!reading) return null;
-        const s = reading.segs.find((g) => f >= g[0] && f <= g[1]);
-        return s ? s[2] : null;
-    };
-    function stretchColour(route, f, kmh) {
-        const ref = zoneAt(route, f) ? CFG.checkpointRefKmh : CFG.refKmh;
-        return bandColour(kmh / ref);
+    // Bearing of the line at a share, degrees clockwise from north.
+    function bearingAt(route, f) {
+        const [x0, y0] = pointAt(route, Math.max(0, f - 0.01));
+        const [x1, y1] = pointAt(route, Math.min(1, f + 0.01));
+        return (Math.atan2((x1 - x0) * Math.cos((y0 * Math.PI) / 180), y1 - y0) * 180) / Math.PI;
     }
+    // A marker beside the line on its left, the side its own carriageway is drawn on (traffic keeps left).
+    // With a size, the offset is for a centre-anchored marker of that size.
+    function besideLine(route, f, px, size) {
+        const t = (bearingAt(route, f) * Math.PI) / 180;
+        const lx = -Math.cos(t);
+        const ly = -Math.sin(t); // screen y grows downwards
+        if (size) return { anchor: 'center', offset: [lx * (px + size[0] / 2), ly * (px + size[1] / 2)] };
+        const anchor = Math.abs(lx) >= Math.abs(ly) ? (lx < 0 ? 'right' : 'left') : (ly < 0 ? 'bottom' : 'top');
+        return { anchor, offset: [lx * px, ly * px] };
+    }
+
+    // The part of the map not under the header or footer, in page pixels; and rectangle tests.
+    function clearArea(st) {
+        const m = st.mapEl.getBoundingClientRect();
+        return { left: m.left + 2, right: m.right - 2,
+            top: m.top + st.tile.querySelector('.rm-head').offsetHeight - 8,
+            bottom: m.bottom - st.tile.querySelector('.rm-foot').offsetHeight - (st.open ? 0 : 12) };
+    }
+    const inside = (r, a) => r.left >= a.left && r.right <= a.right && r.top >= a.top && r.bottom <= a.bottom;
+    const overlaps = (r, list) => list.some((o) => r.left < o.right && r.right > o.left && r.top < o.bottom && r.bottom > o.top);
+
+    // A route's sections, cut at its checkpoints in route order. `parts` is how many colours a section may have:
+    // 2 for a road that ends at a checkpoint (queue and moving traffic), 1 otherwise.
+    function sectionsOf(route) {
+        const zones = [...route.zones].sort((a, b) => a.from - b.from);
+        const out = [];
+        let at = 0;
+        zones.forEach((z, i) => {
+            if (z.from > at) out.push({ from: at, to: z.from, cp: false, parts: 2, name: i ? `${zones[i - 1].name} to ${z.name}` : `Before ${z.name}` });
+            out.push({ from: Math.max(at, z.from), to: z.to, cp: true, parts: 1, name: z.name });
+            at = z.to;
+        });
+        if (at < 1) out.push({ from: at, to: 1, cp: false, parts: 1, name: zones.length ? `After ${zones[zones.length - 1].name}` : 'Route' });
+        return out;
+    }
+
+    // One part's length, time and speed from a reading's stretches between two shares.
+    function partOf(reading, metresLong, from, to, kind) {
+        let len = 0, sec = 0;
+        for (const [f0, f1, kmh] of reading.segs) {
+            const a = Math.max(f0, from), b = Math.min(f1, to);
+            if (b <= a) continue;
+            len += (b - a) * metresLong;
+            sec += ((b - a) * metresLong) / (Math.max(kmh, 0.5) / 3.6);
+        }
+        return len ? { from, to, kind, len, sec, kmh: (len / sec) * 3.6 } : null;
+    }
+
+    // A section's parts in one reading: the checkpoint or a road in one colour, or a road ending at a checkpoint
+    // split into moving traffic and the queue that ends at the checkpoint (see queueKmh).
+    function partsOf(section, reading, metresLong) {
+        if (!reading) return [];
+        if (section.parts < 2) {
+            const p = partOf(reading, metresLong, section.from, section.to, section.cp ? 'cp' : 'moving');
+            return p ? [p] : [];
+        }
+        const pieces = reading.segs
+            .map(([f0, f1, kmh]) => [Math.max(f0, section.from), Math.min(f1, section.to), kmh])
+            .filter(([a, b]) => b > a);
+        let q = section.to;
+        let gap = 0;
+        for (let k = pieces.length - 1; k >= 0; k--) {
+            const [a, b, kmh] = pieces[k];
+            if (kmh < CFG.queueKmh) { q = a; gap = 0; continue; }
+            gap += (b - a) * metresLong;
+            if (gap > CFG.queueGapM) break;
+        }
+        if ((section.to - q) * metresLong < CFG.minQueueM) q = section.to;
+        return [
+            q > section.from ? partOf(reading, metresLong, section.from, q, 'moving') : null,
+            q < section.to ? partOf(reading, metresLong, q, section.to, 'queue') : null,
+        ].filter(Boolean);
+    }
+    const partColour = (p) => bandColour(p.kmh / (p.kind === 'cp' ? CFG.checkpointRefKmh : CFG.refKmh));
+    const kmText = (m) => `${(m / 1000).toFixed(1)} km`;
+    const minText = (sec) => (sec < 60 ? '<1 min' : `${Math.round(sec / 60)} min`);
 
     // ── Base map style (dark, OpenMapTiles schema) ─────────────────────────
     function baseStyle() {
@@ -160,7 +243,9 @@
             const res = await fetch(ROUTE_MAP_API, { cache: 'no-cache' });
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             const data = await res.json();
-            for (const r of Object.values(data.routes || {})) if (r.shape && r.shape.length >= 2) prepLine(r);
+            for (const r of Object.values(data.routes || {})) {
+                if (r.shape && r.shape.length >= 2) { prepLine(r); r.sections = sectionsOf(r); }
+            }
             snapshot = data;
             loadError = null;
         } catch (err) {
@@ -203,8 +288,7 @@
         close.type = 'button';
         close.setAttribute('aria-label', 'Close map');
         close.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
-        const etas = el('div', 'rm-etas');
-        head.append(title, etas, close);
+        head.append(title, close);
 
         const foot = el('div', 'rm-foot');
         const legend = el('div', 'rm-legend');
@@ -223,7 +307,7 @@
         range.setAttribute('aria-label', 'Reading time');
         const when = el('output', 'rm-when');
         controls.append(play, range, when);
-        const note = el('p', 'rm-note', `Speed against ${CFG.refKmh} km/h on the roads and ${CFG.checkpointRefKmh} km/h inside checkpoints; deep maroon is a near standstill. Tap a stretch for its speed over the last ${CFG.playbackHours} hours. Positions and speeds from TomTom; base map from OpenStreetMap.`);
+        const note = el('p', 'rm-note', `Between checkpoints, the queue up to the next checkpoint (slower than ${CFG.queueKmh} km/h) and the moving traffic behind it; inside a checkpoint, one colour. Speed against ${CFG.refKmh} km/h on the roads and ${CFG.checkpointRefKmh} km/h inside checkpoints; deep maroon is a near standstill. Tap a direction's banner to focus on it, or a stretch for its time over the last ${CFG.playbackHours} hours. Positions and speeds from TomTom; base map from OpenStreetMap.`);
         foot.append(legend, hint, controls, note);
         const msg = el('div', 'rm-msg');
         msg.hidden = true;
@@ -231,8 +315,9 @@
         tile.append(mapEl, head, foot, msg);
         host.append(tile);
 
-        const st = { key, tile, mapEl, etas, asof: title.querySelector('.rm-asof'), play, range, when, msg, map: null,
-            routes: [], frames: [], idx: 0, open: false, timer: null, pins: [], labels: [], popup: null, box: null };
+        const st = { key, tile, mapEl, asof: title.querySelector('.rm-asof'), play, range, when, msg, map: null,
+            routes: [], frames: [], idx: 0, open: false, timer: null, banners: [], labels: [], parts: [], focus: null,
+            popup: null, box: null };
         tiles[key] = st;
 
         tile.addEventListener('click', (e) => {
@@ -277,7 +362,7 @@
         st.play.disabled = st.frames.length < 2;
         st.box = routeBox(routes);
         if (st.map) {
-            drawPins(st);
+            drawBanners(st);
             lock(st);
         }
         showFrame(st, st.idx);
@@ -322,20 +407,22 @@
 
         map.on('load', () => {
             const firstLabel = map.getStyle().layers.find((l) => l.type === 'symbol')?.id;
-            const width = ['interpolate', ['exponential', 1.5], ['zoom'], 10, 2.5, 13, 4.5, 15, 8, 18, 15];
-            const casing = ['interpolate', ['exponential', 1.5], ['zoom'], 10, 4.5, 13, 7, 15, 11, 18, 20];
-            const offset = ['interpolate', ['exponential', 1.5], ['zoom'], 10, -1, 13, -2.5, 15, -4.5, 18, -9];
+            // Each direction is drawn on the left of its travel, half a line width off the road's centre, so the
+            // two directions of a bridge sit side by side.
+            const width = ['interpolate', ['exponential', 1.5], ['zoom'], 10, 4, 13, 6.5, 15, 10.5, 18, 18];
+            const casing = ['interpolate', ['exponential', 1.5], ['zoom'], 10, 6.5, 13, 9.5, 15, 14, 18, 23];
+            const offset = ['interpolate', ['exponential', 1.5], ['zoom'], 10, -2, 13, -3.25, 15, -5.25, 18, -9];
             map.addSource('route', { type: 'geojson', data: empty() });
             map.addSource('sel', { type: 'geojson', data: empty() });
-            map.addLayer({ id: 'rm-case', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#05080b', 'line-width': casing, 'line-offset': offset } }, firstLabel);
-            map.addLayer({ id: 'rm-line', type: 'line', source: 'route', layout: { 'line-join': 'round' }, paint: { 'line-color': ['get', 'c'], 'line-width': width, 'line-offset': offset } }, firstLabel);
+            map.addLayer({ id: 'rm-case', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#05080b', 'line-width': casing, 'line-offset': offset, 'line-opacity': ['get', 'o'] } }, firstLabel);
+            map.addLayer({ id: 'rm-line', type: 'line', source: 'route', layout: { 'line-join': 'round' }, paint: { 'line-color': ['get', 'c'], 'line-width': width, 'line-offset': offset, 'line-opacity': ['get', 'o'] } }, firstLabel);
             map.addLayer({ id: 'rm-sel', type: 'line', source: 'sel', paint: { 'line-color': '#ffffff', 'line-width': 3, 'line-offset': offset } }, firstLabel);
             st.ready = true;
-            drawPins(st);
+            drawBanners(st);
             lock(st);
             showFrame(st, st.idx);
         });
-        map.on('zoom', () => labelVisibility(st));
+        map.on('moveend', () => labelVisibility(st));
         map.on('click', 'rm-line', (e) => { if (st.open) stretchPopup(st, e); });
         map.on('mouseenter', 'rm-line', () => { if (st.open) map.getCanvas().style.cursor = 'pointer'; });
         map.on('mouseleave', 'rm-line', () => { map.getCanvas().style.cursor = ''; });
@@ -367,7 +454,7 @@
     const boxCentre = (b) => [(b[0][0] + b[1][0]) / 2, (b[0][1] + b[1][1]) / 2];
 
     // Keep the map on the routes. The furthest zoom out fits both routes (plus marginM) between the header and
-    // the footer, with room for the pins; panning stops at the edges of that view. Recomputed whenever the map
+    // the footer; panning stops at the edges of that view. Recomputed whenever the map
     // changes size (tile <-> full window), since the overlays and the window's shape change too.
     function lock(st) {
         const map = st.map;
@@ -376,8 +463,8 @@
         const H = st.mapEl.clientHeight;
         if (!W || !H) return;
         const pad = {
-            t: st.tile.querySelector('.rm-head').offsetHeight + (st.open ? CFG.pinPx : CFG.tilePinPx),
-            b: st.tile.querySelector('.rm-foot').offsetHeight + 8,
+            t: st.tile.querySelector('.rm-head').offsetHeight + CFG.edgePadPx,
+            b: st.tile.querySelector('.rm-foot').offsetHeight + CFG.edgePadPx,
             l: CFG.sidePx,
             r: CFG.sidePx,
         };
@@ -400,25 +487,67 @@
         map.setMinZoom(zoom);
         map.setMaxBounds([[a.lng, a.lat], [b.lng, b.lat]]);
         if (!st.open) map.jumpTo({ center: new MC(cx, cy).toLngLat(), zoom });
+        placeBanners(st);
         labelVisibility(st);
     }
 
-    // Big start and finish pins for each direction.
-    function drawPins(st) {
+    // A banner on each direction's line, near its start: an arrow the way it goes, its name and trip time. On the
+    // open map a click focuses that direction (the other goes grey) and a second click brings both back.
+    function drawBanners(st) {
         if (!st.ready) return;
-        for (const m of st.pins) m.remove();
-        st.pins = [];
-        for (const r of st.routes) {
+        for (const b of st.banners) b.marker.remove();
+        st.banners = st.routes.map((r) => {
             const d = DIRS[r.direction] || DIRS.SG_TO_MY;
-            for (const [end, f] of [['Start', 0], ['Finish', 1]]) {
-                const pin = el('div', `rm-pin rm-pin--${end.toLowerCase()}`);
-                pin.style.setProperty('--c', d.color);
-                pin.title = `${d.label}: ${end.toLowerCase()} of the timed route`;
-                pin.innerHTML = '<svg viewBox="0 0 30 40" aria-hidden="true"><path d="M15 39C15 39 2 23.5 2 14.5a13 13 0 0 1 26 0C28 23.5 15 39 15 39z"/><circle cx="15" cy="14.5" r="5.5"/></svg>';
-                pin.append(el('span', null, `${end} · ${d.label}`));
-                st.pins.push(new maplibregl.Marker({ element: pin, anchor: 'bottom' }).setLngLat(pointAt(r, f)).addTo(st.map));
+            const btn = el('button', 'rm-banner');
+            btn.type = 'button';
+            btn.style.setProperty('--c', d.color);
+            btn.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5l5 7H9.6V14.5H6.4V8.5H3z"/></svg>';
+            const mins = el('span', 'rm-banner-num');
+            btn.append(el('span', 'rm-banner-dir', d.label), mins, el('span', 'rm-banner-unit', 'min'));
+            btn.addEventListener('click', (e) => {
+                if (!st.open) return; // on the tile, a click opens the map
+                e.stopPropagation();
+                st.focus = st.focus === r.direction ? null : r.direction;
+                showFrame(st, st.idx);
+            });
+            const marker = new maplibregl.Marker({ element: btn, anchor: 'center' }).setLngLat(pointAt(r, CFG.bannerAt[0])).addTo(st.map);
+            return { marker, btn, mins, route: r, dir: r.direction, label: d.label };
+        });
+        placeBanners(st);
+    }
+
+    // Each banner at the first share in CFG.bannerAt where it sits clear of the header, footer, map edges and
+    // the other banner, with its arrow turned the way the line goes there. Run when the view is fitted.
+    function placeBanners(st) {
+        if (!st.banners.length) return;
+        const area = clearArea(st);
+        const placed = [];
+        for (const b of st.banners) {
+            const size = [b.btn.offsetWidth, b.btn.offsetHeight];
+            let pick = null;
+            for (const f of CFG.bannerAt) {
+                const at = besideLine(b.route, f, 10, size);
+                b.marker.setOffset(at.offset).setLngLat(pointAt(b.route, f));
+                const rect = b.btn.getBoundingClientRect();
+                if (inside(rect, area) && !overlaps(rect, placed)) { pick = f; placed.push(rect); break; }
             }
+            const f = pick ?? CFG.bannerAt[0];
+            if (pick == null) b.marker.setOffset(besideLine(b.route, f, 10, size).offset).setLngLat(pointAt(b.route, f));
+            b.btn.querySelector('svg').style.transform = `rotate(${bearingAt(b.route, f).toFixed(0)}deg)`;
         }
+    }
+
+    function renderBanners(st, frame) {
+        st.banners.forEach((b, ri) => {
+            const reading = frame?.readings[ri];
+            const mins = reading?.sec != null ? reading.sec / 60 : null;
+            b.mins.textContent = mins == null ? '—' : String(Math.round(mins));
+            b.mins.className = `rm-banner-num lv-${level(mins)}`;
+            b.btn.classList.toggle('rm-dim', !!st.focus && st.focus !== b.dir);
+            b.btn.classList.toggle('rm-focus', st.focus === b.dir);
+            b.btn.setAttribute('aria-pressed', String(st.focus === b.dir));
+            b.btn.setAttribute('aria-label', `${b.label}: ${mins == null ? 'no reading' : `${Math.round(mins)} minutes`}.${st.open ? ' Show only this direction.' : ''}`);
+        });
     }
 
     // ── One frame ───────────────────────────────────────────────────────────
@@ -426,110 +555,114 @@
         const frame = st.frames[idx];
         st.idx = idx;
         st.range.value = String(idx);
-        renderEtas(st, frame);
         if (!frame) return;
         const ago = Math.round((Date.now() - parseT(frame.t)) / 60000);
         const label = `${clockOf(frame.t)} SGT`;
         st.asof.textContent = idx === st.frames.length - 1 ? `As of ${label}${ago > 2 ? ` · ${agoText(ago)}` : ''}` : `Playback ${label}`;
         st.when.textContent = `${label}${ago > 0 ? ` (${agoText(ago)})` : ''}`;
         if (!st.ready) return;
+        renderBanners(st, frame);
 
         const features = [];
         for (const m of st.labels) m.remove();
         st.labels = [];
-        st.routes.forEach((r, ri) => {
+        st.parts = st.routes.map((r, ri) => {
             const reading = frame.readings[ri];
-            if (!reading) return;
-            const d = DIRS[r.direction] || DIRS.SG_TO_MY;
-            reading.segs.forEach(([f0, f1, kmh], k) => {
-                // A stretch that crosses a checkpoint edge is split there, so each part gets its own reference.
-                const cuts = [f0, ...r.zones.flatMap((z) => [z.from, z.to]).filter((c) => c > f0 && c < f1).sort((a, b) => a - b), f1];
-                for (let c = 1; c < cuts.length; c++) {
-                    const mid = (cuts[c - 1] + cuts[c]) / 2;
-                    features.push({ type: 'Feature', properties: { c: stretchColour(r, mid, kmh), r: ri, k },
-                        geometry: { type: 'LineString', coordinates: slice(r, cuts[c - 1], cuts[c]) } });
-                }
-                if ((f1 - f0) * r.len >= CFG.minSpeedLabelM) {
-                    addLabel(st, 'rm-speed', `${Math.round(kmh)} km/h`, pointAt(r, (f0 + f1) / 2), d.side, 10, CFG.speedLabelsAbove);
-                }
+            const dim = !!st.focus && st.focus !== r.direction;
+            const metresLong = reading?.distance_m || r.len;
+            return r.sections.map((sec, si) => {
+                const parts = partsOf(sec, reading, metresLong);
+                parts.forEach((p, pi) => {
+                    features.push({ type: 'Feature', properties: { c: dim ? CFG.dimColour : partColour(p), o: dim ? 0.5 : 1, r: ri, s: si, p: pi },
+                        geometry: { type: 'LineString', coordinates: slice(r, p.from, p.to) } });
+                    if (p.kind !== 'cp' && p.len < CFG.minLabelM) return;
+                    const text = p.kind === 'cp' ? `${sec.name} · ${minText(p.sec)}`
+                        : `${p.kind === 'queue' ? 'Queue ' : ''}${kmText(p.len)} · ${Math.round(p.kmh)} km/h · ${minText(p.sec)}`;
+                    addLabel(st, r, (p.from + p.to) / 2, text, p.kind, r.direction);
+                });
+                return parts;
             });
-            for (const [f0, f1, delay, kmh] of reading.jams) {
-                if ((delay ?? 0) < CFG.minJamDelaySec) continue;
-                const text = `+${Math.round(delay / 60)} min${kmh != null ? ` · ${Math.round(kmh)} km/h` : ''}`;
-                addLabel(st, 'rm-jam', text, pointAt(r, (f0 + f1) / 2), d.side, -12, CFG.jamLabelsAbove);
-            }
         });
         st.map.getSource('route').setData({ type: 'FeatureCollection', features });
         labelVisibility(st);
     }
 
-    function addLabel(st, cls, text, at, side, dy, above) {
-        const e = el('div', cls, text);
-        const m = new maplibregl.Marker({ element: e, anchor: side > 0 ? 'right' : 'left', offset: [side > 0 ? -14 : 14, dy] })
-            .setLngLat(at).addTo(st.map);
-        m.above = above;
+    function addLabel(st, route, f, text, kind, dir) {
+        const e = el('div', `rm-lab rm-lab--${kind}`, text);
+        const at = besideLine(route, f, 14);
+        const m = new maplibregl.Marker({ element: e, anchor: at.anchor, offset: at.offset }).setLngLat(pointAt(route, f)).addTo(st.map);
+        m.kind = kind;
+        m.dir = dir;
         st.labels.push(m);
     }
 
+    // Open map only. With a direction in focus, its labels and none of the other's; otherwise queues always,
+    // checkpoints and moving traffic once zoomed in. Then, queues first, any label that would overlap one already
+    // shown or a banner, or leave the clear part of the map, is hidden.
+    const LABEL_RANK = { queue: 0, cp: 1, moving: 2 };
     function labelVisibility(st) {
         if (!st.map) return;
-        const z = st.map.getZoom() - st.map.getMinZoom();
-        for (const m of st.labels) m.getElement().style.display = st.open && z >= m.above ? '' : 'none';
+        const zoomedIn = st.map.getZoom() - st.map.getMinZoom() >= CFG.detailLabelsAbove;
+        const wanted = [];
+        for (const m of st.labels) {
+            const show = st.open && (st.focus ? m.dir === st.focus : m.kind === 'queue' || zoomedIn);
+            m.getElement().style.display = show ? '' : 'none';
+            if (show) wanted.push(m);
+        }
+        if (!wanted.length) return;
+        const area = clearArea(st);
+        const taken = st.banners.map((b) => b.btn.getBoundingClientRect());
+        wanted.sort((a, b) => LABEL_RANK[a.kind] - LABEL_RANK[b.kind]);
+        for (const m of wanted) {
+            const r = m.getElement().getBoundingClientRect();
+            if (inside(r, area) && !overlaps(r, taken)) taken.push(r);
+            else m.getElement().style.display = 'none';
+        }
     }
 
-    function renderEtas(st, frame) {
-        st.etas.textContent = '';
-        st.routes.forEach((r, ri) => {
-            const d = DIRS[r.direction] || DIRS.SG_TO_MY;
-            const reading = frame?.readings[ri];
-            const chip = el('div', 'rm-eta');
-            chip.style.setProperty('--c', d.color);
-            chip.append(el('span', 'rm-eta-dir', d.label));
-            const mins = reading?.sec != null ? reading.sec / 60 : null;
-            const num = el('span', `rm-eta-num lv-${level(mins)}`, mins == null ? '—' : String(Math.round(mins)));
-            chip.append(num, el('span', 'rm-eta-unit', 'min'));
-            if (reading?.typical_sec != null) chip.append(el('span', 'rm-eta-usual', `usual ${Math.round(reading.typical_sec / 60)}`));
-            st.etas.append(chip);
-        });
-    }
-
-    // Tap a stretch: its speed now and over the playback window, at that spot.
+    // Tap a stretch: its section now (each part's length, speed and time) and the section's time over the window.
     function stretchPopup(st, e) {
         const p = e.features[0].properties;
         const r = st.routes[p.r];
-        const reading = st.frames[st.idx].readings[p.r];
-        const seg = reading?.segs[p.k];
-        if (!seg) return;
-        const f = (seg[0] + seg[1]) / 2;
-        const zone = zoneAt(r, f);
+        const sec = r.sections[p.s];
+        const parts = st.parts[p.r]?.[p.s];
+        const part = parts?.[p.p];
+        if (!part) return;
         const d = DIRS[r.direction] || DIRS.SG_TO_MY;
-        st.map.getSource('sel').setData({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: slice(r, seg[0], seg[1]) } });
+        st.map.getSource('sel').setData({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: slice(r, part.from, part.to) } });
 
         const box = el('div', 'rm-pop');
-        box.append(el('strong', null, `${d.label} · ${zone ? zone.name : 'road'}`));
-        box.append(el('p', null, `${Math.round(seg[2])} km/h now, against ${zone ? CFG.checkpointRefKmh : CFG.refKmh} km/h ${zone ? 'normal crawl' : 'free flow'}`));
-        box.append(el('p', null, `${((seg[1] - seg[0]) * r.len / 1000).toFixed(1)} km stretch, ${(f * r.len / 1000).toFixed(1)} km from the start`));
-        const series = st.frames.map((fr) => speedAt(fr.readings[p.r], f));
+        box.append(el('strong', null, `${d.label} · ${sec.name}`));
+        for (const q of parts) {
+            const what = q.kind === 'queue' ? 'Queue' : q.kind === 'cp' ? 'Through the checkpoint' : 'Moving';
+            box.append(el('p', q === part ? 'rm-pop-on' : null, `${what}: ${kmText(q.len)} at ${Math.round(q.kmh)} km/h, ${minText(q.sec)}`));
+        }
+        const series = st.frames.map((fr) => {
+            const reading = fr.readings[p.r];
+            const ps = partsOf(sec, reading, reading?.distance_m || r.len);
+            return ps.length ? ps.reduce((n, q) => n + q.sec, 0) / 60 : null;
+        });
         if (series.filter((v) => v != null).length > 1) {
-            box.append(el('p', null, `Speed here, last ${CFG.playbackHours} h:`));
-            box.insertAdjacentHTML('beforeend', spark(series, st.idx, zone ? CFG.checkpointRefKmh : CFG.refKmh));
+            box.append(el('p', null, `Minutes through this stretch, last ${CFG.playbackHours} h:`));
+            box.insertAdjacentHTML('beforeend', spark(series, st.idx, partColour(part)));
         }
         if (st.popup) st.popup.remove();
-        st.popup = new maplibregl.Popup({ maxWidth: '260px', className: 'rm-popup' }).setLngLat(e.lngLat).setDOMContent(box).addTo(st.map);
+        st.popup = new maplibregl.Popup({ maxWidth: '270px', className: 'rm-popup' }).setLngLat(e.lngLat).setDOMContent(box).addTo(st.map);
         st.popup.on('close', () => st.map.getSource('sel')?.setData(empty()));
     }
 
-    function spark(series, at, ref) { // numbers only, so the markup is safe
+    function spark(series, at, dot) { // numbers and a colour from CFG only, so the markup is safe
         const W = 230, H = 56;
-        const top = Math.max(ref * 1.1, ...series.filter((v) => v != null));
+        const top = Math.max(1, ...series.filter((v) => v != null)) * 1.1;
         const x = (i) => 4 + (W - 8) * (series.length > 1 ? i / (series.length - 1) : 0);
         const y = (v) => H - 6 - (H - 12) * (v / top);
         const pts = series.map((v, i) => (v == null ? null : `${x(i).toFixed(1)},${y(v).toFixed(1)}`)).filter(Boolean).join(' ');
         const cur = series[at];
         return `<svg class="rm-spark" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" aria-hidden="true">` +
-            `<line x1="4" x2="${W - 4}" y1="${y(ref).toFixed(1)}" y2="${y(ref).toFixed(1)}" stroke="#93a0ac" stroke-dasharray="3 3"/>` +
+            `<line x1="4" x2="${W - 4}" y1="${y(0).toFixed(1)}" y2="${y(0).toFixed(1)}" stroke="#93a0ac" stroke-opacity="0.5"/>` +
             `<polyline fill="none" stroke="#fff" stroke-width="1.6" points="${pts}"/>` +
-            (cur == null ? '' : `<circle cx="${x(at).toFixed(1)}" cy="${y(cur).toFixed(1)}" r="3.5" fill="${bandColour(cur / ref)}"/>`) +
+            (cur == null ? '' : `<circle cx="${x(at).toFixed(1)}" cy="${y(cur).toFixed(1)}" r="3.5" fill="${dot}"/>`) +
+            `<text x="${W - 4}" y="10" text-anchor="end" fill="#93a0ac" font-size="10">${Math.round(top / 1.1)} min</text>` +
             '</svg>';
     }
 
@@ -563,7 +696,7 @@
         st.tile.removeAttribute('role');
         st.tile.setAttribute('aria-modal', 'true');
         document.body.classList.add('rm-lock');
-        if (st.map) { st.map.resize(); lock(st); setInteractive(st, true); }
+        if (st.map) { st.map.resize(); lock(st); setInteractive(st, true); showFrame(st, st.idx); }
         st.tile.querySelector('.rm-close').focus();
     }
 
@@ -584,6 +717,7 @@
         st.spacer.remove();
         document.body.classList.remove('rm-lock');
         if (st.popup) st.popup.remove();
+        st.focus = null;
         if (st.map) { setInteractive(st, false); st.map.resize(); showFrame(st, st.frames.length - 1); lock(st); }
         st.tile.focus({ preventScroll: true });
     }
