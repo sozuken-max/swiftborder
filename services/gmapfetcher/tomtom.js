@@ -72,7 +72,7 @@ export function applyTomTomResponse(row, httpStatus, body) {
 // Columns 1.6.0 adds to travel_times_tomtom, in the order of bq/travel_times_tomtom_raw_columns.json: the
 // TomTom summary times the base columns did not keep (duration_sec already holds free flow), the route's shape,
 // TomTom's distance and time where the speed changes, and its traffic sections. As sent, nothing derived:
-// checkpoints, zones and the values between progress entries are worked out at query time (v_tomtom_zones).
+// checkpoints, zones and the values between progress entries are left to query time.
 export const RAW_COLUMNS = [
   'historic_traffic_sec',
   'live_incidents_sec',

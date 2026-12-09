@@ -1,8 +1,8 @@
 // Raw TomTom route as stored in travel_times_tomtom, nothing derived: the route's shape (`points`), TomTom's
 // distance and travel time where the live speed changes (`progress`), and its traffic sections (`traffic`).
-// No checkpoints or zones here, and no filled-in values: the view (data/sql/bigquery/causeway/v_tomtom_zones.sql)
-// places the checkpoints and fills in between progress entries at query time, so moving a checkpoint re-splits
-// every stored reading. Pure helpers; no network or client imports, so tests run without npm install.
+// No checkpoints, zones or filled-in values: those are left to query time, so moving a checkpoint later never
+// changes stored data (see the README, "Route shape, progress and traffic"). Pure helpers; no network or client
+// imports, so tests run without npm install.
 //
 // TomTom sends the route as points (`legs[].points`: a few metres apart on bends, hundreds on bridges) and, with
 // extendedRouteRepresentation, `progress`: distance (whole metres) and travel time (whole seconds) from the start
