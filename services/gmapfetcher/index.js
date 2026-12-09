@@ -6,6 +6,7 @@ import { fillMidpoints } from './snapshot.js';
 import { CARRY_TAG, carryForward, parseFlag, parseInterval, toSgtParts } from './carry.js';
 import { applyTomTomResponse, flagOffRoute, tomtomUrl } from './tomtom.js';
 import { routesFor } from './routes.js';
+import { ZONE_COLUMNS } from './zones.js';
 
 const MAPS_KEY = process.env.GOOGLE_MAPS_API_KEY;
 const TOMTOM_KEY = process.env.TOMTOM_API_KEY;
@@ -117,7 +118,7 @@ async function fetchTomTomRoute(route, observedAt) {
   try {
     const res = await fetch(tomtomUrl(route, TOMTOM_KEY), { signal: AbortSignal.timeout(10000) });
     const body = await res.json().catch(() => null);
-    return flagOffRoute(applyTomTomResponse(row, res.status, body), route.tomtom_expected_m);
+    return flagOffRoute(applyTomTomResponse(row, res.status, body, route), route.tomtom_expected_m);
   } catch (err) {
     // The key is in the URL; keep it out of BigQuery and the logs.
     row.error_message = String(err?.message || err).split(TOMTOM_KEY).join('***').slice(0, 1000);
@@ -146,6 +147,8 @@ const PROVIDERS = [
     routes: routesFor('tomtom'),
     table: TOMTOM_BQ_TABLE,
     snapshotObject: TOMTOM_SNAPSHOT_OBJECT,
+    // Added in 1.6.0. If the table does not have them yet, the rows are inserted without them.
+    optionalColumns: ZONE_COLUMNS,
   },
 ];
 
@@ -196,6 +199,20 @@ async function writeSnapshot(observedAt, routes, table, snapshotObject) {
   return rows.length;
 }
 
+// Insert rows; if BigQuery rejects them only because the table lacks columns in `optionalColumns`
+// ("no such field"), insert them again without those columns, so a schema step done late loses no rows.
+async function insertRows(table, rows, optionalColumns, name) {
+  try {
+    await table.insert(rows);
+  } catch (err) {
+    const detail = err?.errors ? JSON.stringify(err.errors) : '';
+    if (!optionalColumns?.length || !/no such field/i.test(detail)) throw err;
+    console.warn(`[${name}] table lacks the new columns, inserting without them:`, detail.slice(0, 500));
+    const strip = (r) => Object.fromEntries(Object.entries(r).filter(([k]) => !optionalColumns.includes(k)));
+    await table.insert(rows.map(strip));
+  }
+}
+
 // One provider's run: fetch its routes, insert into its table, rebuild its snapshot.
 // Never throws, so one provider failing cannot stop the other.
 async function runProvider(p, observedAt) {
@@ -204,8 +221,9 @@ async function runProvider(p, observedAt) {
   const rows = await Promise.all(p.routes.map((r) => p.fetchRoute(r, observedAt)));
   const carried = carryForward(rows, FETCH_INTERVAL_MIN);
 
+  const table = bigquery.dataset(BQ_DATASET).table(p.table);
   try {
-    await bigquery.dataset(BQ_DATASET).table(p.table).insert([...rows, ...carried]);
+    await insertRows(table, [...rows, ...carried], p.optionalColumns, p.name);
   } catch (err) {
     const detail = err?.errors
       ? JSON.stringify(err.errors).slice(0, 2000)
@@ -237,6 +255,9 @@ async function runProvider(p, observedAt) {
       distance_m: r.distance_m,
       duration_in_traffic_sec: r.duration_in_traffic_sec,
       speed_kmh: r.speed_kmh,
+      zone_status: r.zone_status,
+      queue_delay_sg_sec: r.queue_delay_sg_sec,
+      queue_delay_my_sec: r.queue_delay_my_sec,
     })),
   };
 }

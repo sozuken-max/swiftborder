@@ -2,6 +2,11 @@
 
 Repo and deploy changes that are not worth repeating in long-lived READMEs. For what is live in GCP, query project `swiftborder` and refresh [docs/inventory.md](docs/inventory.md).
 
+## 2026-12-09 (TomTom checkpoint and border split)
+
+- `gmapfetcher/` 1.6.0: the TomTom call also asks for `sectionType=traffic` and `extendedRouteRepresentation=distance,travelTime` (still one call per route, so the TomTom budget is unchanged). New `zones.js` cuts each route at its SG checkpoint, the border and its MY checkpoint (anchors from OpenStreetMap) into `sg_road`, `sg_checkpoint`, `my_checkpoint` and `my_road`, and writes distance, live time and speed per zone, the TRAFFIC sections with their tail and head zone, and `queue_delay_sg_sec` / `queue_delay_my_sec` (delay by the side of the queue head). Google rows are unchanged. The new columns must be added to `causeway.travel_times_tomtom` first (`services/gmapfetcher/bq/travel_times_tomtom_zones.json`, commands in the README); until then the fetcher inserts the rows without them and logs a warning. Not checked against a real TomTom reply yet: check `zone_status` on the first rows.
+- `data/sql/bigquery/causeway/v_tomtom_zones.sql`: view `causeway.v_tomtom_zones`, one row per real TomTom reading with the zone times and `bottleneck_side`. Not read by training or `forecast-api`. Run it in the console after the schema step.
+
 ## 2026-12-08 (backend data page)
 
 - `hosting/backend/` (`/backend/` on Hosting): password-protected page of BigQuery travel times. Pick a date range (presets 7 days to 120 days), crossing (Woodlands, Tuas or both), direction (To Johor, To Singapore or both), the Woodlands source (Google or TomTom; Tuas is TomTom only), a day filter (all, weekdays, weekends or one weekday) and a 10/20/30/60-minute step. It shows the average day over the range (mean line, 25-75% band, optional dashed overlay of one day, summary table, CSV download), one panel per weekday averaged across the weeks in the range, a day-by-time heatmap per series, and per-day row counts (real, carried-forward, `OFF_ROUTE`, failed). Not linked from the dashboard; `noindex` meta tag, `X-Robots-Tag` header (`firebase.json`), `no-referrer`, no third-party requests. The path is in this public repo, so the password is the protection.

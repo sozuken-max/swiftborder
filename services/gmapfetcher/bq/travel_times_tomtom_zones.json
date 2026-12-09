@@ -1,0 +1,149 @@
+[
+  {
+    "name": "zone_status",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "OK when the route was split at the checkpoints and the border (zones.js); otherwise why not"
+  },
+  {
+    "name": "sg_road_m",
+    "type": "INTEGER",
+    "mode": "NULLABLE",
+    "description": "TomTom distance, SG public road (to the SG checkpoint going north, from it going south)"
+  },
+  {
+    "name": "sg_road_sec",
+    "type": "FLOAT",
+    "mode": "NULLABLE",
+    "description": "TomTom live travel time, SG public road (to the SG checkpoint going north, from it going south)"
+  },
+  {
+    "name": "sg_road_kmh",
+    "type": "FLOAT",
+    "mode": "NULLABLE",
+    "description": "Average speed, SG public road (to the SG checkpoint going north, from it going south)"
+  },
+  {
+    "name": "sg_checkpoint_m",
+    "type": "INTEGER",
+    "mode": "NULLABLE",
+    "description": "TomTom distance, SG checkpoint to the border"
+  },
+  {
+    "name": "sg_checkpoint_sec",
+    "type": "FLOAT",
+    "mode": "NULLABLE",
+    "description": "TomTom live travel time, SG checkpoint to the border"
+  },
+  {
+    "name": "sg_checkpoint_kmh",
+    "type": "FLOAT",
+    "mode": "NULLABLE",
+    "description": "Average speed, SG checkpoint to the border"
+  },
+  {
+    "name": "my_checkpoint_m",
+    "type": "INTEGER",
+    "mode": "NULLABLE",
+    "description": "TomTom distance, border to the MY checkpoint"
+  },
+  {
+    "name": "my_checkpoint_sec",
+    "type": "FLOAT",
+    "mode": "NULLABLE",
+    "description": "TomTom live travel time, border to the MY checkpoint"
+  },
+  {
+    "name": "my_checkpoint_kmh",
+    "type": "FLOAT",
+    "mode": "NULLABLE",
+    "description": "Average speed, border to the MY checkpoint"
+  },
+  {
+    "name": "my_road_m",
+    "type": "INTEGER",
+    "mode": "NULLABLE",
+    "description": "TomTom distance, MY public road"
+  },
+  {
+    "name": "my_road_sec",
+    "type": "FLOAT",
+    "mode": "NULLABLE",
+    "description": "TomTom live travel time, MY public road"
+  },
+  {
+    "name": "my_road_kmh",
+    "type": "FLOAT",
+    "mode": "NULLABLE",
+    "description": "Average speed, MY public road"
+  },
+  {
+    "name": "queue_delay_sg_sec",
+    "type": "FLOAT",
+    "mode": "NULLABLE",
+    "description": "Sum of TomTom traffic-section delays whose queue head is on the SG side"
+  },
+  {
+    "name": "queue_delay_my_sec",
+    "type": "FLOAT",
+    "mode": "NULLABLE",
+    "description": "Sum of TomTom traffic-section delays whose queue head is on the MY side"
+  },
+  {
+    "name": "traffic_sections",
+    "type": "RECORD",
+    "mode": "REPEATED",
+    "description": "TomTom TRAFFIC sections on the route, in travel order",
+    "fields": [
+      {
+        "name": "start_m",
+        "type": "INTEGER",
+        "mode": "NULLABLE",
+        "description": "Distance from the route start to the queue tail"
+      },
+      {
+        "name": "end_m",
+        "type": "INTEGER",
+        "mode": "NULLABLE",
+        "description": "Distance from the route start to the queue head"
+      },
+      {
+        "name": "delay_sec",
+        "type": "FLOAT",
+        "mode": "NULLABLE"
+      },
+      {
+        "name": "speed_kmh",
+        "type": "FLOAT",
+        "mode": "NULLABLE"
+      },
+      {
+        "name": "category",
+        "type": "STRING",
+        "mode": "NULLABLE",
+        "description": "JAM, ROAD_WORK, ROAD_CLOSURE or OTHER"
+      },
+      {
+        "name": "magnitude",
+        "type": "INTEGER",
+        "mode": "NULLABLE",
+        "description": "0 unknown, 1 minor, 2 moderate, 3 major, 4 undefined"
+      },
+      {
+        "name": "tail_zone",
+        "type": "STRING",
+        "mode": "NULLABLE"
+      },
+      {
+        "name": "head_zone",
+        "type": "STRING",
+        "mode": "NULLABLE"
+      },
+      {
+        "name": "event_id",
+        "type": "STRING",
+        "mode": "NULLABLE"
+      }
+    ]
+  }
+]
