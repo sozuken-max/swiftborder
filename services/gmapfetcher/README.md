@@ -44,10 +44,15 @@ sits on the right carriageway, not a TomTom or Google reading.
   bridge (SG to MY 1.35940, 103.62151; MY to SG 1.35963, 103.62140), so a jam cannot send it round by
   Woodlands. OSRM through each pin gives the same length as without it; with the pins swapped it gives about
   20 km (a U-turn on the bridge), which the off-route check below would flag.
-- **Woodlands BKE pin:** `mandai_to_shell_jb` passes a pin on the northbound BKE just before the Woodlands
+- **Woodlands pins:** `mandai_to_shell_jb` passes a pin on the northbound BKE just before the Woodlands
   Checkpoint entrance (1.43491, 103.76845), so TomTom cannot leave the expressway and come back on smaller
-  roads. OSRM snaps it to the BKE (5 m) and the route is the same length through it. It does not hold the path
-  inside the checkpoint or on the JB side. Google cannot be pinned (Distance Matrix has no waypoints).
+  roads, then one on the Causeway's northbound carriageway (1.45136, 103.76948). `jb_to_woodlands` passes one on
+  the JB highway before the CIQ (1.46897, 103.77081), so it cannot exit early, then one on the Causeway's
+  southbound carriageway (1.45295, 103.76918). As on Tuas, the Causeway pins stop a jam sending the route
+  round by the other crossing. The two carriageways are about 23 m apart; each Causeway pin is 2-3 m from
+  TomTom's route for its direction. With the pins, TomTom gave 7,001 m and 6,610 m on 2026-12-09, the same
+  lines as without them (within 1 m). They do not hold the path inside the checkpoints. Google cannot be
+  pinned (Distance Matrix has no waypoints).
 - **Off-route check (TomTom only):** each route has `tomtom_expected_m` (Woodlands: TomTom trial readings
   6,980 and 6,610 m; Tuas: the OSRM lengths above). An `OK` reading more than 15% away (`OFF_ROUTE_TOLERANCE`)
   is stored with `status = 'OFF_ROUTE'`, its distance and times kept, and `error_message` says why. It is not
@@ -88,8 +93,94 @@ fails does not stop the other; the run then returns 500.
   TomTom rows for that route written before 1.4.1 took the longer road (`distance_m` about 8,450): drop
   them from comparisons. `mandai_to_shell_jb` already matched (6,980 m vs 7,046 m) and has no heading.
 - **Comparison view:** `causeway.v_provider_compare` pairs the two Woodlands routes only (Google has no Tuas rows).
+- **Route shape, progress and traffic (1.6.0):** TomTom's route, speed changes and jams, stored as sent for the
+  next phase's checkpoint and queue views. See the next section.
 - **Not measured:** whether TomTom's times track Google's, or the crossing, on these routes. Run both
   until a comparison exists before pointing anything downstream at TomTom.
+
+### Route shape, progress and traffic (1.6.0)
+
+The same TomTom call also asks for `routeRepresentation=polyline`, `sectionType=traffic` (jams and other
+notices on the route, as point ranges) and `extendedRouteRepresentation=distance` and `travelTime` (distance and
+live travel time from the start). It is still one call per route, so the TomTom budget above does not change.
+
+**Stored as sent, nothing derived.** The new columns keep what TomTom sent: the route's shape, its distance and
+time where the speed changes, and its traffic sections. Nothing in them depends on where the checkpoints are, so
+views that split a reading at the checkpoints can be written later, and changed, without touching stored data.
+They are the input for the next phase: checkpoint zones, queues and which side holds them, and whether a queue
+is building or easing.
+
+New columns on `causeway.travel_times_tomtom` (schema
+[`bq/travel_times_tomtom_raw_columns.json`](bq/travel_times_tomtom_raw_columns.json)), built by
+[`points.js`](points.js) and set on every TomTom reply that has a route, `OK` or `OFF_ROUTE`. Carried-forward
+copies leave them null, so each reply is stored once. Nothing that reads the table today selects them.
+
+| Column | What |
+| --- | --- |
+| `historic_traffic_sec` | Typical travel time for this weekday and time |
+| `live_incidents_sec` | Travel time with live incidents only |
+| `traffic_delay_sec`, `traffic_length_m` | Live delay against free flow, and the length of route in traffic events |
+| `points_status` | `OK`; `NO_PROGRESS` (fewer than two progress entries) or `POINT_INDEX_MISMATCH` (they do not fit the points): everything stored exactly as sent |
+| `points[]` | The route shape in travel order: `i` (0 at the start), `lat`, `lng` |
+| `progress[]` | TomTom's progress as sent: `i` (into `points`), `distance_m` and `travel_sec` from the start, whole metres and seconds, at the points where the live speed changes |
+| `traffic[]` | TomTom's sections as sent: `start_i` (tail), `end_i` (front), `delay_sec`, `speed_kmh`, `category` (`JAM`, `ROAD_WORK`, `ROAD_CLOSURE`, `OTHER`), `magnitude`, `event_id` (same jam, same id across readings), `cause_code` (TEC: 1 congestion, 2 accident, 3 road works) |
+
+**Reading it.** Between two `progress` entries the speed is constant: TomTom documents the distance and time at
+the points in between as a linear interpolation on straight-line distance along the shape. So any point's
+distance and time are its neighbouring entries' values, in proportion to the straight-line distance between
+them; a `traffic` section's ends (`start_i`, `end_i`) get their metres and seconds the same way. The only change
+from TomTom's reply: a via pin splits the route into legs and TomTom repeats the point where they meet; the
+repeat is dropped and the progress and section indexes moved to match, so the stored route is one line whatever
+pins it was called with.
+
+**What TomTom sent on 2026-12-09** (eight real replies, 12:36 and 13:13 SGT). 125-197 points a route: a median
+22-49 m apart, a few metres on the checkpoint bends, up to 290 m on the Causeway and 830 m on the Second Link.
+Progress at only 10-17 of them. The shape is not fixed: `tuas_sg_to_my` came back with 140 points and 9,352 m at
+12:36 and 125 points and 9,104 m at 13:13, so later views should place checkpoints by coordinate on each
+reading's own shape, not by point index. Traffic sections included `JAM` (some overlapping, on the Causeway),
+`ROAD_WORK` and `OTHER` (0 s delay). TomTom does not flag the crawl through a checkpoint as a jam: those
+stretches read 4-21 km/h in `progress` with no `JAM` section. Not measured: whether TomTom's speeds follow the
+queues inside the checkpoints. The point index across a via pin is not documented: the parser takes the layout
+that matches the last index and sets `POINT_INDEX_MISMATCH` otherwise.
+
+**Checkpoint coordinates for the next phase.** Where a car enters (`start`) and leaves (`end`) each checkpoint
+going that way, from OpenStreetMap on 2026-12-09: where the expressway gives way to the checkpoint's own named
+lanes along the OSRM route, and back. The Tuas SG lanes are unnamed in OSM and OSM does not route cars through
+the Sultan Abu Bakar departure booths, so those pairs are rough. "Off" is the distance to TomTom's route that
+day.
+
+| Route | Marker | lat, lng | Off |
+| --- | --- | --- | --- |
+| `mandai_to_shell_jb` | `sg_checkpoint_start` | 1.444292, 103.767366 | 28 m |
+| | `sg_checkpoint_end` | 1.446812, 103.767951 | 68 m |
+| | `my_checkpoint_start` | 1.464563, 103.765009 | 0 m |
+| | `my_checkpoint_end` | 1.466256, 103.76813 | 26 m |
+| `jb_to_woodlands` | `my_checkpoint_start` | 1.465611, 103.768435 | 13 m |
+| | `my_checkpoint_end` | 1.462886, 103.765653 | 1 m |
+| | `sg_checkpoint_start` | 1.448718, 103.7703 | 7 m |
+| | `sg_checkpoint_end` | 1.443159, 103.768393 | 5 m |
+| `tuas_sg_to_my` | `sg_checkpoint_start` (rough) | 1.347398, 103.636932 | 11 m |
+| | `sg_checkpoint_end` (rough) | 1.349844, 103.634276 | 8 m |
+| | `my_checkpoint_start` | 1.376672, 103.601053 | 3 m |
+| | `my_checkpoint_end` | 1.377927, 103.598062 | 3 m |
+| `tuas_my_to_sg` | `my_checkpoint_start` (rough) | 1.378416, 103.59788 | 2 m |
+| | `my_checkpoint_end` (rough) | 1.377484, 103.600372 | 5 m |
+| | `sg_checkpoint_start` | 1.349811, 103.634451 | 1 m |
+| | `sg_checkpoint_end` | 1.348193, 103.637254 | 4 m |
+
+Add the columns once, **before** the deploy if possible. If they are missing, the fetcher inserts the rows again
+without them and logs a warning, so readings are kept but their raw route data is lost until the step is done.
+From the repo root:
+
+```bash
+bq show --schema --format=json swiftborder:causeway.travel_times_tomtom \
+  | jq --slurpfile add services/gmapfetcher/bq/travel_times_tomtom_raw_columns.json '. + $add[0]' > /tmp/tt_tomtom_raw.json
+bq update swiftborder:causeway.travel_times_tomtom /tmp/tt_tomtom_raw.json
+```
+
+Size: about 125-200 points and 10-17 progress entries a row, 6-9 KB as JSON and less in BigQuery, so under
+80 MB a month at 4 routes every 20 minutes. Streaming inserts are billed at about USD 0.01 per 200 MB, and
+storage stays well inside the 10 GB free tier for years. Check the real size with `bq show` after the first day.
 
 One-time setup before turning it on (the table must exist, or every TomTom insert fails):
 

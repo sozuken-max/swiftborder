@@ -47,3 +47,12 @@ test('interval defaults to 20 and must be a multiple of 10', () => {
   assert.equal(parseInterval('10'), 10);
   for (const bad of ['5', '15', '0', 'x']) assert.throws(() => parseInterval(bad));
 });
+
+test('carried copies leave out the columns they are told to drop', () => {
+  const full = { ...ok, points_status: 'OK', points: [{ i: 0 }], traffic: [{ start_i: 0 }] };
+  const [copy] = carryForward([full], 20, ['points_status', 'points', 'traffic']);
+  assert.equal(copy.duration_in_traffic_sec, ok.duration_in_traffic_sec);
+  assert.equal('points' in copy, false);
+  assert.equal('traffic' in copy, false);
+  assert.equal(full.points.length, 1); // the real row keeps them
+});

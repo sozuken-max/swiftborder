@@ -1,0 +1,140 @@
+[
+  {
+    "name": "historic_traffic_sec",
+    "type": "INTEGER",
+    "mode": "NULLABLE",
+    "description": "TomTom historicTrafficTravelTimeInSeconds: typical travel time for this weekday and time"
+  },
+  {
+    "name": "live_incidents_sec",
+    "type": "INTEGER",
+    "mode": "NULLABLE",
+    "description": "TomTom liveTrafficIncidentsTravelTimeInSeconds: travel time with live incidents only"
+  },
+  {
+    "name": "traffic_delay_sec",
+    "type": "INTEGER",
+    "mode": "NULLABLE",
+    "description": "TomTom trafficDelayInSeconds: live delay against free flow"
+  },
+  {
+    "name": "traffic_length_m",
+    "type": "INTEGER",
+    "mode": "NULLABLE",
+    "description": "TomTom trafficLengthInMeters: length of the route in traffic events"
+  },
+  {
+    "name": "points_status",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "OK: progress fits the points (the point repeated where two legs meet is dropped). NO_PROGRESS: fewer than two progress entries. POINT_INDEX_MISMATCH: points, progress and indexes stored exactly as sent"
+  },
+  {
+    "name": "points",
+    "type": "RECORD",
+    "mode": "REPEATED",
+    "description": "The route shape: every TomTom point in travel order",
+    "fields": [
+      {
+        "name": "i",
+        "type": "INTEGER",
+        "mode": "NULLABLE",
+        "description": "Position in the route, 0 at the start; progress.i and traffic.start_i / end_i point here"
+      },
+      {
+        "name": "lat",
+        "type": "FLOAT",
+        "mode": "NULLABLE",
+        "description": "Latitude as sent"
+      },
+      {
+        "name": "lng",
+        "type": "FLOAT",
+        "mode": "NULLABLE",
+        "description": "Longitude as sent"
+      }
+    ]
+  },
+  {
+    "name": "progress",
+    "type": "RECORD",
+    "mode": "REPEATED",
+    "description": "TomTom progress as sent: distance and live travel time from the start at the points where the speed changes; constant speed in between",
+    "fields": [
+      {
+        "name": "i",
+        "type": "INTEGER",
+        "mode": "NULLABLE",
+        "description": "points.i"
+      },
+      {
+        "name": "distance_m",
+        "type": "INTEGER",
+        "mode": "NULLABLE",
+        "description": "distanceInMeters from the start"
+      },
+      {
+        "name": "travel_sec",
+        "type": "INTEGER",
+        "mode": "NULLABLE",
+        "description": "travelTimeInSeconds from the start (live traffic)"
+      }
+    ]
+  },
+  {
+    "name": "traffic",
+    "type": "RECORD",
+    "mode": "REPEATED",
+    "description": "TomTom TRAFFIC sections as sent: jams, road works and other notices",
+    "fields": [
+      {
+        "name": "start_i",
+        "type": "INTEGER",
+        "mode": "NULLABLE",
+        "description": "points.i where the section starts (queue tail)"
+      },
+      {
+        "name": "end_i",
+        "type": "INTEGER",
+        "mode": "NULLABLE",
+        "description": "points.i where the section ends (queue front)"
+      },
+      {
+        "name": "delay_sec",
+        "type": "INTEGER",
+        "mode": "NULLABLE",
+        "description": "delayInSeconds"
+      },
+      {
+        "name": "speed_kmh",
+        "type": "FLOAT",
+        "mode": "NULLABLE",
+        "description": "effectiveSpeedInKmh"
+      },
+      {
+        "name": "category",
+        "type": "STRING",
+        "mode": "NULLABLE",
+        "description": "simpleCategory: JAM, ROAD_WORK, ROAD_CLOSURE or OTHER"
+      },
+      {
+        "name": "magnitude",
+        "type": "INTEGER",
+        "mode": "NULLABLE",
+        "description": "magnitudeOfDelay: 0 unknown, 1 minor, 2 moderate, 3 major, 4 undefined (closures, road works)"
+      },
+      {
+        "name": "event_id",
+        "type": "STRING",
+        "mode": "NULLABLE",
+        "description": "eventId: the same jam keeps its id across readings"
+      },
+      {
+        "name": "cause_code",
+        "type": "INTEGER",
+        "mode": "NULLABLE",
+        "description": "First TEC mainCauseCode, e.g. 1 traffic congestion, 2 accident, 3 road works"
+      }
+    ]
+  }
+]

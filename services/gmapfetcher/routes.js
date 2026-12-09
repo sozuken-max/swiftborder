@@ -7,10 +7,11 @@
 // `tomtom_heading` (degrees from north) is the way the car faces at the origin. Without it TomTom can snap a
 // start point to the opposite carriageway of a dual carriageway and U-turn, which adds distance and time.
 //
-// `tomtom_via` are pins TomTom must pass through, in order (extra locations in calculateRoute). Each Tuas route
-// has one on its own carriageway of the Second Link bridge, so a jam cannot send it round by Woodlands;
-// mandai_to_shell_jb has one on the BKE before the checkpoint, so it stays on the expressway. A pin on
-// the other carriageway forces a U-turn: with the two pins swapped OSRM gave about 20 km instead of 9.1-9.4 km.
+// `tomtom_via` are pins TomTom must pass through, in order (extra locations in calculateRoute). Every route has
+// one on its own carriageway of its bridge (the Causeway or the Second Link), so a jam cannot send it round by
+// the other crossing. Some also hold an expressway so TomTom cannot leave it and come back on smaller roads.
+// A pin on the other carriageway forces a U-turn: with the two Tuas pins swapped OSRM gave about 20 km instead
+// of 9.1-9.4 km. The Causeway carriageways are only about 23 m apart, so its pins are on TomTom's own points.
 //
 // `tomtom_expected_m` is the route's normal length. A TomTom reading more than OFF_ROUTE_TOLERANCE away from it
 // is stored as OFF_ROUTE, not OK (see tomtom.js flagOffRoute), so a detour or U-turn never passes as a crossing
@@ -29,8 +30,12 @@ export const ROUTES = [
     destination: { lat: 1.4706219584484974, lng: 103.76692293761168 },
     // BKE northbound, just before the Woodlands Checkpoint entrance, so TomTom cannot leave the expressway and
     // come back on smaller roads. OSRM snaps it to the BKE 5 m away and gives 7,343 m with or without it (no U-turn).
-    // It holds the SG side only up to this point; the checkpoint and the JB side are not pinned.
-    tomtom_via: [{ lat: 1.4349125529072522, lng: 103.76844827048414 }],
+    // Then the Causeway, northbound carriageway (2.4 m from TomTom's route, 23 m from the southbound one).
+    // With both pins TomTom gave 7,001 m on 2026-12-09, on the same line as without the Causeway pin.
+    tomtom_via: [
+      { lat: 1.4349125529072522, lng: 103.76844827048414 },
+      { lat: 1.451364118554016, lng: 103.76948013758636 },
+    ],
     // Before the pin TomTom read 7,001-8,610 m on 2026-12-07. The route measures congestion on these roads, not
     // the fastest path, so the 15% band stays: readings past 8,027 m (such as 8,589 and 8,610) are OFF_ROUTE.
     tomtom_expected_m: 6980,
@@ -46,6 +51,13 @@ export const ROUTES = [
     // Without a heading TomTom starts on the northbound carriageway and U-turns ~0.9 km north
     // (8,453 m vs Google's 6,639 m). Facing south-south-west it takes Google's road (6,610 m).
     tomtom_heading: 198,
+    // The JB highway before the CIQ, so TomTom cannot leave it, then the Causeway, southbound carriageway
+    // (2.5 m from TomTom's route, 23 m from the northbound one). With both TomTom gave 6,610 m on 2026-12-09,
+    // on the same line as without them.
+    tomtom_via: [
+      { lat: 1.4689664609453916, lng: 103.77081345248479 },
+      { lat: 1.4529502731738182, lng: 103.769182734433 },
+    ],
     tomtom_expected_m: 6610,
   },
   {

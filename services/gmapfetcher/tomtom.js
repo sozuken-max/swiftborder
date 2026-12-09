@@ -1,5 +1,7 @@
 // Pure helpers for the TomTom Routing API; no network or Google client imports, so tests run without npm install.
 
+import { routeRaw } from './points.js';
+
 export const TOMTOM_ROUTING_URL = 'https://api.tomtom.com/routing/1/calculateRoute';
 
 // A reading further than this fraction from the route's expected length is OFF_ROUTE. A U-turn adds about
@@ -7,6 +9,9 @@ export const TOMTOM_ROUTING_URL = 'https://api.tomtom.com/routing/1/calculateRou
 export const OFF_ROUTE_TOLERANCE = 0.15;
 
 // Live-traffic car route leaving now. computeTravelTimeFor=all adds noTrafficTravelTimeInSeconds.
+// sectionType=traffic adds the jams on the route (point ranges with delay, speed and category), and
+// extendedRouteRepresentation adds distance and travel time from the start at points along the route
+// (`progress`), stored per point by points.js. Still one call.
 // `route.tomtom_heading` (degrees from north) sets which way the car faces at the origin, so TomTom
 // snaps to the same carriageway as Google instead of starting the wrong way.
 // `route.tomtom_via` pins go between origin and destination; the summary covers the whole route.
@@ -20,7 +25,11 @@ export function tomtomUrl(route, key) {
     routeType: 'fastest',
     departAt: 'now',
     computeTravelTimeFor: 'all',
+    routeRepresentation: 'polyline',
+    sectionType: 'traffic',
   });
+  params.append('extendedRouteRepresentation', 'distance');
+  params.append('extendedRouteRepresentation', 'travelTime');
   if (route.tomtom_heading != null) params.set('vehicleHeading', String(route.tomtom_heading));
   return `${TOMTOM_ROUTING_URL}/${locations}/json?${params}`;
 }
@@ -59,6 +68,41 @@ export function applyTomTomResponse(row, httpStatus, body) {
     distanceM && trafficSec ? +((distanceM / 1000) / (trafficSec / 3600)).toFixed(2) : null;
   return out;
 }
+
+// Columns 1.6.0 adds to travel_times_tomtom, in the order of bq/travel_times_tomtom_raw_columns.json: the
+// TomTom summary times the base columns did not keep (duration_sec already holds free flow), the route's shape,
+// TomTom's distance and time where the speed changes, and its traffic sections. As sent, nothing derived:
+// checkpoints, zones and the values between progress entries are left to query time.
+export const RAW_COLUMNS = [
+  'historic_traffic_sec',
+  'live_incidents_sec',
+  'traffic_delay_sec',
+  'traffic_length_m',
+  'points_status',
+  'points',
+  'progress',
+  'traffic',
+];
+
+// The 1.6.0 columns for one reply. Null unless the reply is a 200 with a route; set on OFF_ROUTE readings
+// too, so a detour keeps its shape.
+export function tomtomRawColumns(httpStatus, body) {
+  const r = body?.routes?.[0];
+  if (httpStatus !== 200 || !r) return null;
+  const sum = r.summary || {};
+  const { points_status, points, progress, traffic } = routeRaw(r);
+  return {
+    historic_traffic_sec: sum.historicTrafficTravelTimeInSeconds ?? null,
+    live_incidents_sec: sum.liveTrafficIncidentsTravelTimeInSeconds ?? null,
+    traffic_delay_sec: sum.trafficDelayInSeconds ?? null,
+    traffic_length_m: sum.trafficLengthInMeters ?? null,
+    points_status,
+    points,
+    progress,
+    traffic,
+  };
+}
+
 
 // An OK row whose distance is outside expectedM +/- tolerance becomes OFF_ROUTE: kept in BigQuery with its
 // numbers, but not OK, so it is never binned, carried forward or put in the snapshot. Other rows pass through.

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyTomTomResponse, flagOffRoute, tomtomUrl } from '../tomtom.js';
+import { RAW_COLUMNS, applyTomTomResponse, flagOffRoute, tomtomRawColumns, tomtomUrl } from '../tomtom.js';
+import { readFile } from 'node:fs/promises';
 import { parseFlag } from '../carry.js';
 
 const route = {
@@ -32,6 +33,13 @@ test('url puts origin:destination in the path and asks for live traffic', () => 
   assert.equal(url.searchParams.get('travelMode'), 'car');
   assert.equal(url.searchParams.get('computeTravelTimeFor'), 'all');
   assert.equal(url.searchParams.has('vehicleHeading'), false);
+});
+
+test('url asks for traffic sections and per-point distance and time in the same call', () => {
+  const url = new URL(tomtomUrl(route, 'k3y'));
+  assert.equal(url.searchParams.get('sectionType'), 'traffic');
+  assert.equal(url.searchParams.get('routeRepresentation'), 'polyline');
+  assert.deepEqual(url.searchParams.getAll('extendedRouteRepresentation'), ['distance', 'travelTime']);
 });
 
 test('url sends vehicleHeading only when the route sets one', () => {
@@ -85,6 +93,47 @@ test('OK reply fills the same columns as a Distance Matrix row', () => {
   assert.equal(out.congestion_ratio, 2);
   assert.equal(out.speed_kmh, 18);
   assert.equal(base.status, 'ERROR'); // input untouched
+});
+
+test('a reply with a route also gives the raw 1.6.0 columns, matching the schema file', async () => {
+  const pts = [0, 1, 2].map((k) => ({ latitude: 1.47 - k * 0.01, longitude: 103.77 }));
+  const body = {
+    routes: [{
+      summary: { lengthInMeters: 2200, travelTimeInSeconds: 600, noTrafficTravelTimeInSeconds: 200,
+        historicTrafficTravelTimeInSeconds: 300, liveTrafficIncidentsTravelTimeInSeconds: 580,
+        trafficDelayInSeconds: 400, trafficLengthInMeters: 1100 },
+      legs: [{ points: pts }],
+      progress: [
+        { pointIndex: 0, distanceInMeters: 0, travelTimeInSeconds: 0 },
+        { pointIndex: 2, distanceInMeters: 2200, travelTimeInSeconds: 600 },
+      ],
+      sections: [{ sectionType: 'TRAFFIC', startPointIndex: 1, endPointIndex: 2, delayInSeconds: 400 }],
+    }],
+  };
+  const main = applyTomTomResponse(base, 200, body);
+  assert.equal(main.status, 'OK');
+  assert.equal(main.points, undefined); // the base parse is unchanged
+
+  const raw = tomtomRawColumns(200, body);
+  assert.equal(raw.historic_traffic_sec, 300);
+  assert.equal(raw.traffic_length_m, 1100);
+  assert.equal(raw.points_status, 'OK');
+  assert.equal(raw.points.length, 3);
+  assert.deepEqual(raw.points[2], { i: 2, lat: 1.45, lng: 103.77 });
+  assert.deepEqual(raw.progress[1], { i: 2, distance_m: 2200, travel_sec: 600 });
+  assert.equal(raw.traffic[0].end_i, 2);
+
+  const schema = JSON.parse(await readFile(new URL('../bq/travel_times_tomtom_raw_columns.json', import.meta.url)));
+  assert.deepEqual(schema.map((c) => c.name), RAW_COLUMNS);
+  assert.deepEqual(Object.keys(raw), RAW_COLUMNS);
+  const fieldsOf = (name) => schema.find((c) => c.name === name).fields.map((f) => f.name);
+  assert.deepEqual(Object.keys(raw.points[0]), fieldsOf('points'));
+  assert.deepEqual(Object.keys(raw.progress[0]), fieldsOf('progress'));
+  assert.deepEqual(Object.keys(raw.traffic[0]), fieldsOf('traffic'));
+
+  // No route, no columns.
+  assert.equal(tomtomRawColumns(403, body), null);
+  assert.equal(tomtomRawColumns(200, { routes: [] }), null);
 });
 
 test('HTTP error keeps the row with the status and message', () => {

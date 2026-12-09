@@ -71,10 +71,20 @@ test('2026-12-07 TomTom readings: on-road lengths pass; the Tuas Circus loop and
   assert.equal(check('jb_to_woodlands', 8453), 'OFF_ROUTE'); // pre-1.4.1 wrong carriageway
 });
 
-test('Woodlands SG to MY passes the BKE pin before the checkpoint; Google requests are unpinned', () => {
-  const r = routesFor('tomtom').find((x) => x.route_id === 'mandai_to_shell_jb');
-  const path = new URL(tomtomUrl(r, 'k')).pathname.split('/')[4];
-  assert.equal(path, '1.4122921412065066,103.77127314705015:1.4349125529072522,103.76844827048414:1.4706219584484974,103.76692293761168');
+test('Woodlands routes pass their pins in order (expressway, then their own Causeway carriageway); Google requests are unpinned', () => {
+  const path = (id) => new URL(tomtomUrl(routesFor('tomtom').find((x) => x.route_id === id), 'k')).pathname.split('/')[4];
+  assert.equal(path('mandai_to_shell_jb'), [
+    '1.4122921412065066,103.77127314705015', // origin
+    '1.4349125529072522,103.76844827048414', // BKE before the checkpoint
+    '1.451364118554016,103.76948013758636', // Causeway northbound
+    '1.4706219584484974,103.76692293761168', // destination
+  ].join(':'));
+  assert.equal(path('jb_to_woodlands'), [
+    '1.4884465059461982,103.78625911225137',
+    '1.4689664609453916,103.77081345248479', // JB highway before the CIQ
+    '1.4529502731738182,103.769182734433', // Causeway southbound
+    '1.4401375461664851,103.76842889302142',
+  ].join(':'));
   // Distance Matrix has no waypoints: the Google route is the same object but fetchRoute ignores tomtom_via.
   assert.ok(routesFor('gmaps').some((x) => x.route_id === 'mandai_to_shell_jb'));
 });
