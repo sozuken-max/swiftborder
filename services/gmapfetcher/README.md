@@ -144,7 +144,10 @@ the run's JSON reports `route_map_readings` and `route_map_error`. Same bucket a
 | `jams` | `[from, to, delay_sec, speed_kmh, magnitude]` for `JAM` and `ROAD_CLOSURE` sections, shares of that reading's line |
 
 Positions are shares of the route, not point indexes or metres, because TomTom's line changes slightly between
-replies; a share puts every reading on the newest line. The file is derived for display only: BigQuery still keeps
+replies; a share puts every reading on the newest line. That only holds for the same route: a reading whose
+`distance_m` is more than 1% off the newest reading's (`SAME_LINE_SHARE`; TomTom's own jitter was 15 m at most on
+2026-12-09) is from a line changed in `routes.js` and is left out (1.7.4), or its queue would be drawn hundreds of
+metres from where it was. The file is derived for display only: BigQuery still keeps
 each reply as sent. Four routes over 3 hours is about 30-40 KB. A longer playback on the page needs
 `ROUTE_MAP_HOURS` raised here and `CFG.playbackHours` raised in `hosting/routemap.js`.
 

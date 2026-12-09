@@ -38,6 +38,13 @@ export function cumulative(points) {
 
 const share = (v) => Math.round(v * 10000) / 10000; // 0.7 m on a 7 km route
 
+// Readings are drawn as shares of the newest line, so a reading from a different line (the route changed in
+// routes.js within the window, e.g. jb_to_woodlands 6,611 m -> 7,170 m in 1.7.3) would land in the wrong place:
+// its checkpoint queue slides down the road after the checkpoint. TomTom's length for an unchanged route moves
+// by a few metres between replies (15 m at most on 2026-12-09), so a reading more than 1% longer or shorter
+// than the newest is left out of the map.
+export const SAME_LINE_SHARE = 0.01;
+
 // Share of the route nearest to `p`: the closest spot on any segment, in a local flat projection (fine over a
 // few hundred metres at this latitude). Null without a line.
 export function nearestShare(points, cum, p) {
@@ -107,7 +114,7 @@ export function compactReading(row) {
 
 // The snapshot. `rows` are BigQuery rows oldest first (t, route_id, sec, free_sec, typical_sec, distance_m,
 // points, progress, traffic); `routes` is routesFor('tomtom'). Every route is listed; one without a usable
-// reading has a null shape and no readings.
+// reading has a null shape and no readings. Readings from another line than the newest are left out (SAME_LINE_SHARE).
 export function buildRouteMap({ rows, routes, hours, updatedAtSgt }) {
   const out = {};
   for (const r of routes) {
@@ -132,9 +139,15 @@ export function buildRouteMap({ rows, routes, hours, updatedAtSgt }) {
   }
 
   for (const r of routes) {
+    const route = out[r.route_id];
+    const newest = route.readings[route.readings.length - 1]?.distance_m;
+    if (newest) {
+      route.readings = route.readings.filter(
+        (x) => x.distance_m == null || Math.abs(x.distance_m - newest) <= newest * SAME_LINE_SHARE
+      );
+    }
     const pts = newestLine[r.route_id];
     if (!pts) continue;
-    const route = out[r.route_id];
     const line = pts.map((p) => ({ lat: p.lat, lng: p.lng }));
     const cum = cumulative(line);
     route.shape = line.map((p) => [Math.round(p.lat * 1e5) / 1e5, Math.round(p.lng * 1e5) / 1e5]);
