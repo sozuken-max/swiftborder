@@ -36,22 +36,22 @@
         edgePadPx: 14,              // room between the routes and the header or footer
         sidePx: 16,
         maxZoom: 18,
-        // Colour is a part's average speed (its length over its time), on one scale everywhere: roads, inside
-        // checkpoints, before and after. Green from `fast`, yellow from `slow`, orange from `crawl`, red below;
-        // maroon below `stopped` is drawn but not in the legend. Where the queue is, is the labels' job (CFG.queue), not the colour's.
+        // Colour is a part's average speed (its length over its time): green from `fast`, yellow from `slow`, orange
+        // from `crawl`, red below; maroon below `stopped` is drawn but not in the legend. On a road into a checkpoint
+        // anything not green is the queue (CFG.queue), so the road is green behind the queue and the queue's colour
+        // is its speed; one colour all along means back to back. A checkpoint and the road after the last are one
+        // colour each, their speed.
         colours: { fast: '#22c98a', slow: '#f3c445', crawl: '#f0643a', jam: '#d01c36', stopped: '#7a0a1c' },
         speedKmh: { fast: 30, slow: 20, crawl: 10, stopped: 3 },
-        // Queue rules, for a road that ends at a checkpoint: `approach` is the road before the first checkpoint,
-        // `between` the road from the first checkpoint to the second (the Causeway, the Second Link). The queue is
-        // the run of TomTom stretches slower than `kmh` that ends at the checkpoint; a faster gap up to `gapM` long
-        // inside it stays part of it; a queue shorter than `minM` is not drawn. A queue that fills `backToBack` of
-        // its road or more is "back to back": on `between`, it reaches back to the first checkpoint, so a wait
-        // there is likely tail-back from the second. A display rule, not a measured queue (docs/findings.md).
-        queue: {
-            approach: { kmh: 25, gapM: 200, minM: 100 },
-            between: { kmh: 25, gapM: 200, minM: 100 },
-            backToBack: 0.9,
-        },
+        // The queue on a road into a checkpoint (`roles`: the road before the first checkpoint, and the road between
+        // the two, the Causeway or the Second Link). Slower than speedKmh.fast is queueing, so a queue is never green.
+        // Walking back from the checkpoint, the queue reaches as far back as there is more slow road than fast in it:
+        // a short fast gap inside a long queue stays in, a slow patch behind a longer fast stretch does not (it is
+        // drawn green, with the rest of the road behind the queue, and named on the leg's card). A queue shorter than
+        // `minM` is not one. A queue that fills `backToBack` of its road or more is "back to back": on the road
+        // between, it reaches back to the first checkpoint, so a wait there is likely tail-back from the second.
+        // A display rule, not a measured queue (docs/findings.md).
+        queue: { roles: ['approach', 'between'], minM: 100, backToBack: 0.9 },
         bannerAt: [0.15, 0.25, 0.08, 0.35, 0.45, 0.55], // shares of the route tried for its banner, first that fits
         chipBackM: [0, 250, 500, 800, 1200], // a leg's label sits beside its checkpoint's entrance, or this far back
         barColours: { moving: '#46525e', cp: '#8794a1', after: '#313b45' }, // the leg card's bars, after the queue
@@ -154,7 +154,7 @@
 
     // A route's sections, cut at its checkpoints in route order. `role` is `approach` (road before the first
     // checkpoint), `cp`, `between` (road from one checkpoint to the next) or `after`; the two roads that end at a
-    // checkpoint may hold a queue (CFG.queue), the others are one colour.
+    // checkpoint may hold a queue (CFG.queue.roles), the others are one colour.
     function sectionsOf(route) {
         const zones = [...route.zones].sort((a, b) => a.from - b.from);
         const out = [];
@@ -181,28 +181,33 @@
         return len ? { from, to, kind, len, sec, kmh: (len / sec) * 3.6 } : null;
     }
 
-    // A section in one reading: its parts (at most a moving part and the queue that ends at the checkpoint, or one
-    // part), the queue if any, whether it is back to back, and the section's time. Null without a reading.
+    const isQueueRoad = (section) => CFG.queue.roles.includes(section.role);
+
+    // A section in one reading: its parts (on a road into a checkpoint, the moving road and the queue that ends at
+    // the checkpoint; otherwise one part), the queue if any, whether it is back to back, how much slow road lies
+    // behind the queue, and the section's time. Null without a reading.
     function sectionNow(section, reading, metresLong) {
         if (!reading) return null;
-        const rule = CFG.queue[section.role];
         let parts;
-        if (!rule) {
-            const p = partOf(reading, metresLong, section.from, section.to, section.role === 'cp' ? 'cp' : 'moving');
+        let slowBehind = 0;
+        if (!isQueueRoad(section)) {
+            const p = partOf(reading, metresLong, section.from, section.to, section.role === 'cp' ? 'cp' : 'road');
             parts = p ? [p] : [];
         } else {
             const pieces = reading.segs
                 .map(([f0, f1, kmh]) => [Math.max(f0, section.from), Math.min(f1, section.to), kmh])
                 .filter(([a, b]) => b > a);
+            // The best stretch ending at the checkpoint: slow metres count for it, fast metres against.
             let q = section.to;
-            let gap = 0;
+            let score = 0;
+            let best = 0;
             for (let k = pieces.length - 1; k >= 0; k--) {
                 const [a, b, kmh] = pieces[k];
-                if (kmh < rule.kmh) { q = a; gap = 0; continue; }
-                gap += (b - a) * metresLong;
-                if (gap > rule.gapM) break;
+                score += (kmh < CFG.speedKmh.fast ? 1 : -1) * (b - a);
+                if (score > best) { best = score; q = a; }
             }
-            if ((section.to - q) * metresLong < rule.minM) q = section.to;
+            if ((section.to - q) * metresLong < CFG.queue.minM) q = section.to;
+            for (const [a, b, kmh] of pieces) if (kmh < CFG.speedKmh.fast && b <= q) slowBehind += (b - a) * metresLong;
             parts = [
                 q > section.from ? partOf(reading, metresLong, section.from, q, 'moving') : null,
                 q < section.to ? partOf(reading, metresLong, q, section.to, 'queue') : null,
@@ -213,14 +218,22 @@
         return {
             parts,
             queue,
+            slowBehind,
             backToBack: !!queue && queue.to - queue.from >= CFG.queue.backToBack * (section.to - section.from),
             sec: parts.reduce((n, p) => n + p.sec, 0),
             kmh: (parts.reduce((n, p) => n + p.len, 0) / parts.reduce((n, p) => n + p.sec, 0)) * 3.6,
         };
     }
-    function partColour(p) {
+    function speedColour(kmh) {
         const C = CFG.colours, T = CFG.speedKmh;
-        return p.kmh >= T.fast ? C.fast : p.kmh >= T.slow ? C.slow : p.kmh >= T.crawl ? C.crawl : p.kmh >= T.stopped ? C.jam : C.stopped;
+        return kmh >= T.fast ? C.fast : kmh >= T.slow ? C.slow : kmh >= T.crawl ? C.crawl : kmh >= T.stopped ? C.jam : C.stopped;
+    }
+    // A part's colour. The road behind a queue is green (it is not queueing); a queue is never green, even where
+    // a fast gap inside it lifts its average to the green line.
+    function partColour(p) {
+        if (p.kind === 'moving') return CFG.colours.fast;
+        if (p.kind === 'queue') return speedColour(Math.min(p.kmh, CFG.speedKmh.fast - 0.1));
+        return speedColour(p.kmh);
     }
     const kmText = (m) => `${(m / 1000).toFixed(1)} km`;
 
@@ -333,7 +346,7 @@
         range.setAttribute('aria-label', 'Reading time');
         const when = el('output', 'rm-when');
         controls.append(play, range, when);
-        const note = el('p', 'rm-note', `Colour is speed, the same everywhere: green ${CFG.speedKmh.fast} km/h or more, yellow ${CFG.speedKmh.slow}-${CFG.speedKmh.fast}, orange ${CFG.speedKmh.crawl}-${CFG.speedKmh.slow}, red under ${CFG.speedKmh.crawl}, deep maroon under ${CFG.speedKmh.stopped}. Each direction has two labels, one per checkpoint: the queue into it, traffic slower than ${CFG.queue.between.kmh} km/h up to it ("back to back" when it fills the road), or in green with no queue, the speed and minutes of the road into it. Tap a label or a line for that leg's minutes over the last ${CFG.playbackHours} hours; tap a direction's banner to focus on it. Positions and speeds from TomTom; base map from OpenStreetMap.`);
+        const note = el('p', 'rm-note', `Colour is speed: green ${CFG.speedKmh.fast} km/h or more, yellow ${CFG.speedKmh.slow}-${CFG.speedKmh.fast}, orange ${CFG.speedKmh.crawl}-${CFG.speedKmh.slow}, red under ${CFG.speedKmh.crawl}, deep maroon under ${CFG.speedKmh.stopped}. On a road into a checkpoint anything not green is the queue: traffic under ${CFG.speedKmh.fast} km/h up to the checkpoint, coloured by its speed, with the road behind it green; one colour all along is "back to back". Each direction has two labels, one per checkpoint: the queue's length, speed and minutes, or in green, "No queue" and the road's length and minutes. Tap a label or a line for that leg's minutes over the last ${CFG.playbackHours} hours; tap a direction's banner to focus on it. Positions and speeds from TomTom; base map from OpenStreetMap.`);
         foot.append(legend, hint, controls, note);
         const msg = el('div', 'rm-msg');
         msg.hidden = true;
@@ -611,7 +624,7 @@
             .filter((idx) => idx.length)
             .map((idx, li) => {
                 const cp = idx.map((i) => secs[i]).find((x) => x.role === 'cp');
-                const qi = idx.find((i) => CFG.queue[secs[i].role]);
+                const qi = idx.find((i) => isQueueRoad(secs[i]));
                 const from = secs[idx[0]].from;
                 const to = secs[idx[idx.length - 1]].to;
                 return {
@@ -657,7 +670,7 @@
                 const cpSec = leg.idx.filter((i) => r.sections[i].role === 'cp').reduce((n, i) => n + (nows[i]?.sec || 0), 0);
                 const afterSec = leg.idx.filter((i) => i !== leg.qi && r.sections[i].role !== 'cp').reduce((n, i) => n + (nows[i]?.sec || 0), 0);
                 const [qMin, movMin, cpMin, afterMin] = splitMinutes([qSec, movSec, cpSec, afterSec], legMin[li]);
-                return { min: legMin[li], queue, moving, backToBack: !!q?.backToBack, qSec, movSec, cpSec, afterSec, qMin, movMin, cpMin, afterMin };
+                return { min: legMin[li], queue, moving, slowBehind: q?.slowBehind || 0, backToBack: !!q?.backToBack, qSec, movSec, cpSec, afterSec, qMin, movMin, cpMin, afterMin };
             });
             return { nows, legs };
         });
@@ -666,11 +679,11 @@
     }
 
     const minsText = (min, sec) => (min > 0 ? `${min} min` : sec > 0 ? '<1 min' : '0 min');
-    // A leg's label: its queue's length, speed and minutes in it; with no queue, the speed and minutes of the road
-    // into the checkpoint, so there is always a number to read.
+    // A leg's label: its queue's length, speed and minutes in it; with no queue, the length of the road into the
+    // checkpoint and its minutes (no speed: a slow patch far back can put its average under the green line).
     function queueText(L) {
         if (!L) return 'No reading';
-        if (!L.queue) return L.moving ? `No queue · ${Math.round(L.moving.kmh)} km/h · ${minsText(L.movMin, L.movSec)}` : 'No queue';
+        if (!L.queue) return L.moving ? `No queue · ${kmText(L.moving.len)} · ${minsText(L.movMin, L.movSec)}` : 'No queue';
         return `${L.backToBack ? 'Back to back' : 'Queue'} ${kmText(L.queue.len)} · ${Math.round(L.queue.kmh)} km/h · ${minsText(L.qMin, L.qSec)}`;
     }
     const focusOf = (st) => (st.sel ? st.sel.dir : st.focus);
@@ -841,6 +854,9 @@
         if (L.cpSec) key(CFG.barColours.cp, 'Checkpoint', L.cpMin, L.cpSec);
         if (L.afterSec) key(CFG.barColours.after, 'Road after', L.afterMin, L.afterSec);
         card.append(keys);
+        if (L.slowBehind >= CFG.queue.minM) {
+            card.append(el('p', 'rm-leg-note', `Further back, ${kmText(L.slowBehind)} is also under ${CFG.speedKmh.fast} km/h, but more of the road between it and the checkpoint is faster, so it is not counted as queue; its minutes are in Moving.`));
+        }
         if (L.backToBack) {
             card.append(el('p', 'rm-leg-note', li
                 ? 'The queue fills the road back to the first checkpoint, so a wait there is likely tail-back from this one.'
