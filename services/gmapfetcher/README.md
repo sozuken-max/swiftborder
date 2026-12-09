@@ -25,7 +25,7 @@ sits on the right carriageway, not a TomTom or Google reading.
 | `route_id` | Crossing | Direction | Providers | Start, end | OSRM length |
 | --- | --- | --- | --- | --- | --- |
 | `mandai_to_shell_jb` | Woodlands | `SG_TO_MY` | Google, TomTom | Mandai Rd, Shell after the JB checkpoint; TomTom pinned on the BKE just before the Woodlands Checkpoint, on a car lane inside it (1.7.1), and on the JB CIQ exit ramp, and from 1.7.1 ends on Jalan Lingkaran Dalam (188) about 100 m further on (`tomtom_destination`) | Google's end 7,343 m; TomTom's 7,194 m (OSRM, with or without the ramp pin) |
-| `jb_to_woodlands` | Woodlands | `MY_TO_SG` | Google, TomTom | JB approach, after Woodlands Checkpoint; TomTom pinned on the JB highway, the Causeway southbound and, from 1.7.1, a car lane inside the Woodlands Checkpoint | see TomTom notes |
+| `jb_to_woodlands` | Woodlands | `MY_TO_SG` | Google, TomTom | JB approach, after Woodlands Checkpoint; TomTom pinned on the JB highway, the Causeway southbound and, from 1.7.1, a car lane inside the Woodlands Checkpoint (two from 1.7.2) | see TomTom notes |
 | `tuas_sg_to_my` | Tuas | `SG_TO_MY` | TomTom | AYE westbound (1.328305, 103.657788) ~3.1 km before the Tuas Checkpoint fork, E3 just after Sultan Abu Bakar CIQ (Tanjung Kupang); pinned on the bridge's westbound side | 9,108 m with heading 313 |
 | `tuas_my_to_sg` | Tuas | `MY_TO_SG` | TomTom | E3 southbound ~3 km before Sultan Abu Bakar CIQ, AYE just after Tuas Checkpoint; pinned on the bridge's eastbound side | 9,370 m with heading 216 |
 
@@ -41,6 +41,10 @@ sits on the right carriageway, not a TomTom or Google reading.
   1.4441925, 103.7674377 towards Malaysia and 1.4486289, 103.7703458 towards Singapore. OSRM, which keeps to car
   lanes, already passes them (0 m and 3.7 m) with the same lengths. The lanes there are 1-9 m apart, so check the
   first TomTom lines against them.
+- **Woodlands arrival car booths (1.7.2):** at 17:00 SGT the towards-Malaysia line kept to the car lanes, but
+  the towards-Singapore line passed its pin (which is where the zones split, before the booths) and then ran down
+  the west side of the arrival car booths, about 40 m from them. `jb_to_woodlands` now also passes 1.4462,
+  103.7697, the through lane in the middle of those booths. OSRM passes 0.6 m from it: 6,655 m against 6,653 m.
 - **`mandai_to_shell_jb` end (1.7.1):** the original end (1.47062, 103.76692) is on the slip road that joins 188
   from Jalan Storey, not on 188. TomTom could reach it only from behind: up 188, left and back along the slip
   road (6,980 m), or back down from the CIQ through Bukit Chagar (7,764 m), and switched between the two
