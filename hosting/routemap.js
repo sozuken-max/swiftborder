@@ -39,15 +39,20 @@
         // [lowest share, colour], first match wins. The last is critical (near standstill, gridlock): drawn on
         // the map, not in the legend.
         bands: [[0.75, '#22c98a'], [0.5, '#f3c445'], [0.25, '#f0643a'], [0.1, '#d01c36'], [-Infinity, '#7a0a1c']],
-        // The queue on a road that ends at a checkpoint: the run of TomTom stretches slower than queueKmh that ends
-        // at the checkpoint. A faster gap up to queueGapM long inside it stays part of it; a queue shorter than
-        // minQueueM is not drawn as one. A display rule, not a measured queue.
-        queueKmh: 20,
-        queueGapM: 200,
-        minQueueM: 100,
+        // Queue rules, for a road that ends at a checkpoint: `approach` is the road before the first checkpoint,
+        // `between` the road from the first checkpoint to the second (the Causeway, the Second Link). The queue is
+        // the run of TomTom stretches slower than `kmh` that ends at the checkpoint; a faster gap up to `gapM` long
+        // inside it stays part of it; a queue shorter than `minM` is not drawn. A queue that fills `backToBack` of
+        // its road or more is "back to back": on `between`, it reaches back to the first checkpoint, so a wait
+        // there is likely tail-back from the second. A display rule, not a measured queue (docs/findings.md).
+        queue: {
+            approach: { kmh: 25, gapM: 200, minM: 100 },
+            between: { kmh: 25, gapM: 200, minM: 100 },
+            backToBack: 0.9,
+        },
         bannerAt: [0.15, 0.25, 0.08, 0.35, 0.45, 0.55], // shares of the route tried for its banner, first that fits
         minLabelM: 150,             // parts shorter than this get no label
-        detailLabelsAbove: 1.5,     // zoom levels above the fitted view before checkpoint and moving labels show
+        detailLabelsAbove: 1.5,     // zoom levels above the fitted view before checkpoint labels show
         dimColour: '#56606a',       // the other direction while one is in focus
         readingMaxAgeMin: 30,       // a frame shows a route's newest reading up to this old
     };
@@ -145,18 +150,20 @@
     const inside = (r, a) => r.left >= a.left && r.right <= a.right && r.top >= a.top && r.bottom <= a.bottom;
     const overlaps = (r, list) => list.some((o) => r.left < o.right && r.right > o.left && r.top < o.bottom && r.bottom > o.top);
 
-    // A route's sections, cut at its checkpoints in route order. `parts` is how many colours a section may have:
-    // 2 for a road that ends at a checkpoint (queue and moving traffic), 1 otherwise.
+    // A route's sections, cut at its checkpoints in route order. `role` is `approach` (road before the first
+    // checkpoint), `cp`, `between` (road from one checkpoint to the next) or `after`; the two roads that end at a
+    // checkpoint may hold a queue (CFG.queue), the others are one colour.
     function sectionsOf(route) {
         const zones = [...route.zones].sort((a, b) => a.from - b.from);
         const out = [];
         let at = 0;
         zones.forEach((z, i) => {
-            if (z.from > at) out.push({ from: at, to: z.from, cp: false, parts: 2, name: i ? `${zones[i - 1].name} to ${z.name}` : `Before ${z.name}` });
-            out.push({ from: Math.max(at, z.from), to: z.to, cp: true, parts: 1, name: z.name });
+            const prev = i ? zones[i - 1].name : null;
+            if (z.from > at) out.push({ from: at, to: z.from, role: i ? 'between' : 'approach', prev, next: z.name, name: prev ? `${prev} to ${z.name}` : `Before ${z.name}` });
+            out.push({ from: Math.max(at, z.from), to: z.to, role: 'cp', name: z.name });
             at = z.to;
         });
-        if (at < 1) out.push({ from: at, to: 1, cp: false, parts: 1, name: zones.length ? `After ${zones[zones.length - 1].name}` : 'Route' });
+        if (at < 1) out.push({ from: at, to: 1, role: 'after', name: zones.length ? `After ${zones[zones.length - 1].name}` : 'Route' });
         return out;
     }
 
@@ -172,30 +179,42 @@
         return len ? { from, to, kind, len, sec, kmh: (len / sec) * 3.6 } : null;
     }
 
-    // A section's parts in one reading: the checkpoint or a road in one colour, or a road ending at a checkpoint
-    // split into moving traffic and the queue that ends at the checkpoint (see queueKmh).
-    function partsOf(section, reading, metresLong) {
-        if (!reading) return [];
-        if (section.parts < 2) {
-            const p = partOf(reading, metresLong, section.from, section.to, section.cp ? 'cp' : 'moving');
-            return p ? [p] : [];
+    // A section in one reading: its parts (at most a moving part and the queue that ends at the checkpoint, or one
+    // part), the queue if any, whether it is back to back, and the section's time. Null without a reading.
+    function sectionNow(section, reading, metresLong) {
+        if (!reading) return null;
+        const rule = CFG.queue[section.role];
+        let parts;
+        if (!rule) {
+            const p = partOf(reading, metresLong, section.from, section.to, section.role === 'cp' ? 'cp' : 'moving');
+            parts = p ? [p] : [];
+        } else {
+            const pieces = reading.segs
+                .map(([f0, f1, kmh]) => [Math.max(f0, section.from), Math.min(f1, section.to), kmh])
+                .filter(([a, b]) => b > a);
+            let q = section.to;
+            let gap = 0;
+            for (let k = pieces.length - 1; k >= 0; k--) {
+                const [a, b, kmh] = pieces[k];
+                if (kmh < rule.kmh) { q = a; gap = 0; continue; }
+                gap += (b - a) * metresLong;
+                if (gap > rule.gapM) break;
+            }
+            if ((section.to - q) * metresLong < rule.minM) q = section.to;
+            parts = [
+                q > section.from ? partOf(reading, metresLong, section.from, q, 'moving') : null,
+                q < section.to ? partOf(reading, metresLong, q, section.to, 'queue') : null,
+            ].filter(Boolean);
         }
-        const pieces = reading.segs
-            .map(([f0, f1, kmh]) => [Math.max(f0, section.from), Math.min(f1, section.to), kmh])
-            .filter(([a, b]) => b > a);
-        let q = section.to;
-        let gap = 0;
-        for (let k = pieces.length - 1; k >= 0; k--) {
-            const [a, b, kmh] = pieces[k];
-            if (kmh < CFG.queueKmh) { q = a; gap = 0; continue; }
-            gap += (b - a) * metresLong;
-            if (gap > CFG.queueGapM) break;
-        }
-        if ((section.to - q) * metresLong < CFG.minQueueM) q = section.to;
-        return [
-            q > section.from ? partOf(reading, metresLong, section.from, q, 'moving') : null,
-            q < section.to ? partOf(reading, metresLong, q, section.to, 'queue') : null,
-        ].filter(Boolean);
+        if (!parts.length) return null;
+        const queue = parts.find((p) => p.kind === 'queue') || null;
+        return {
+            parts,
+            queue,
+            backToBack: !!queue && queue.to - queue.from >= CFG.queue.backToBack * (section.to - section.from),
+            sec: parts.reduce((n, p) => n + p.sec, 0),
+            kmh: (parts.reduce((n, p) => n + p.len, 0) / parts.reduce((n, p) => n + p.sec, 0)) * 3.6,
+        };
     }
     const partColour = (p) => bandColour(p.kmh / (p.kind === 'cp' ? CFG.checkpointRefKmh : CFG.refKmh));
     const kmText = (m) => `${(m / 1000).toFixed(1)} km`;
@@ -307,7 +326,7 @@
         range.setAttribute('aria-label', 'Reading time');
         const when = el('output', 'rm-when');
         controls.append(play, range, when);
-        const note = el('p', 'rm-note', `Between checkpoints, the queue up to the next checkpoint (slower than ${CFG.queueKmh} km/h) and the moving traffic behind it; inside a checkpoint, one colour. Speed against ${CFG.refKmh} km/h on the roads and ${CFG.checkpointRefKmh} km/h inside checkpoints; deep maroon is a near standstill. Tap a direction's banner to focus on it, or a stretch for its time over the last ${CFG.playbackHours} hours. Positions and speeds from TomTom; base map from OpenStreetMap.`);
+        const note = el('p', 'rm-note', `On a road into a checkpoint, the queue up to it (slower than ${CFG.queue.between.kmh} km/h) and the moving traffic behind it; "back to back" when the queue fills the road. Inside a checkpoint, one colour. Speed against ${CFG.refKmh} km/h on the roads and ${CFG.checkpointRefKmh} km/h inside checkpoints; deep maroon is a near standstill. Tap a direction's banner to focus on it, or a stretch for its queue over the last ${CFG.playbackHours} hours. Positions and speeds from TomTom; base map from OpenStreetMap.`);
         foot.append(legend, hint, controls, note);
         const msg = el('div', 'rm-msg');
         msg.hidden = true;
@@ -571,16 +590,19 @@
             const dim = !!st.focus && st.focus !== r.direction;
             const metresLong = reading?.distance_m || r.len;
             return r.sections.map((sec, si) => {
-                const parts = partsOf(sec, reading, metresLong);
-                parts.forEach((p, pi) => {
-                    features.push({ type: 'Feature', properties: { c: dim ? CFG.dimColour : partColour(p), o: dim ? 0.5 : 1, r: ri, s: si, p: pi },
+                const now = sectionNow(sec, reading, metresLong);
+                if (!now) return null;
+                for (const p of now.parts) {
+                    features.push({ type: 'Feature', properties: { c: dim ? CFG.dimColour : partColour(p), o: dim ? 0.5 : 1, r: ri, s: si },
                         geometry: { type: 'LineString', coordinates: slice(r, p.from, p.to) } });
-                    if (p.kind !== 'cp' && p.len < CFG.minLabelM) return;
-                    const text = p.kind === 'cp' ? `${sec.name} · ${minText(p.sec)}`
-                        : `${p.kind === 'queue' ? 'Queue ' : ''}${kmText(p.len)} · ${Math.round(p.kmh)} km/h · ${minText(p.sec)}`;
-                    addLabel(st, r, (p.from + p.to) / 2, text, p.kind, r.direction);
-                });
-                return parts;
+                }
+                // Labels: a queue's length, speed and minutes; a checkpoint's minutes; "No queue" on a road that
+                // could hold one. Nothing for moving traffic.
+                const q = now.queue;
+                if (q) addLabel(st, r, (q.from + q.to) / 2, `${now.backToBack ? 'Back to back' : 'Queue'} ${kmText(q.len)} · ${Math.round(q.kmh)} km/h · ${minText(q.sec)}`, 'queue', r.direction);
+                else if (sec.role === 'cp') addLabel(st, r, (sec.from + sec.to) / 2, `${sec.name} · ${minText(now.sec)}`, 'cp', r.direction);
+                else if (CFG.queue[sec.role]) addLabel(st, r, (sec.from + sec.to) / 2, `No queue · ${minText(now.sec)}`, 'none', r.direction);
+                return now;
             });
         });
         st.map.getSource('route').setData({ type: 'FeatureCollection', features });
@@ -597,15 +619,15 @@
     }
 
     // Open map only. With a direction in focus, its labels and none of the other's; otherwise queues always,
-    // checkpoints and moving traffic once zoomed in. Then, queues first, any label that would overlap one already
+    // checkpoints once zoomed in, and "No queue" never. Then, queues first, any label that would overlap one already
     // shown or a banner, or leave the clear part of the map, is hidden.
-    const LABEL_RANK = { queue: 0, cp: 1, moving: 2 };
+    const LABEL_RANK = { queue: 0, cp: 1, none: 2 };
     function labelVisibility(st) {
         if (!st.map) return;
         const zoomedIn = st.map.getZoom() - st.map.getMinZoom() >= CFG.detailLabelsAbove;
         const wanted = [];
         for (const m of st.labels) {
-            const show = st.open && (st.focus ? m.dir === st.focus : m.kind === 'queue' || zoomedIn);
+            const show = st.open && (st.focus ? m.dir === st.focus : m.kind === 'queue' || (m.kind === 'cp' && zoomedIn));
             m.getElement().style.display = show ? '' : 'none';
             if (show) wanted.push(m);
         }
@@ -620,40 +642,60 @@
         }
     }
 
-    // Tap a stretch: its section now (each part's length, speed and time) and the section's time over the window.
+    // Tap a stretch: its whole section is highlighted. A road that can hold a queue shows the queue (length, speed,
+    // minutes in it) and its length over the window; a checkpoint or the last road, its minutes now and over time.
     function stretchPopup(st, e) {
         const p = e.features[0].properties;
         const r = st.routes[p.r];
         const sec = r.sections[p.s];
-        const parts = st.parts[p.r]?.[p.s];
-        const part = parts?.[p.p];
-        if (!part) return;
+        const now = st.parts[p.r]?.[p.s];
+        if (!now) return;
         const d = DIRS[r.direction] || DIRS.SG_TO_MY;
-        st.map.getSource('sel').setData({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: slice(r, part.from, part.to) } });
+        st.map.getSource('sel').setData({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: slice(r, sec.from, sec.to) } });
 
         const box = el('div', 'rm-pop');
         box.append(el('strong', null, `${d.label} · ${sec.name}`));
-        for (const q of parts) {
-            const what = q.kind === 'queue' ? 'Queue' : q.kind === 'cp' ? 'Through the checkpoint' : 'Moving';
-            box.append(el('p', q === part ? 'rm-pop-on' : null, `${what}: ${kmText(q.len)} at ${Math.round(q.kmh)} km/h, ${minText(q.sec)}`));
-        }
-        const series = st.frames.map((fr) => {
+        const at = (fr) => {
             const reading = fr.readings[p.r];
-            const ps = partsOf(sec, reading, reading?.distance_m || r.len);
-            return ps.length ? ps.reduce((n, q) => n + q.sec, 0) / 60 : null;
-        });
+            return sectionNow(sec, reading, reading?.distance_m || r.len);
+        };
+        let series, unit, title;
+        if (CFG.queue[sec.role]) {
+            const q = now.queue;
+            if (q) {
+                box.append(el('p', 'rm-pop-on', `${now.backToBack ? 'Back to back' : 'Queue'}: ${kmText(q.len)}, moving at ${Math.round(q.kmh)} km/h`));
+                box.append(el('p', null, `About ${minText(q.sec)} in the queue to ${sec.next}`));
+                if (now.backToBack) {
+                    box.append(el('p', null, sec.prev
+                        ? `It fills the road back to ${sec.prev}, so a wait there is likely tail-back from ${sec.next}.`
+                        : 'It reaches the start of this route, so it may be longer than shown.'));
+                }
+            } else {
+                box.append(el('p', 'rm-pop-on', `No queue into ${sec.next}`));
+            }
+            box.append(el('p', null, `${minText(now.sec)} for the whole stretch`));
+            series = st.frames.map((fr) => { const n = at(fr); return n ? (n.queue ? n.queue.len / 1000 : 0) : null; });
+            unit = 'km';
+            title = `Queue length, last ${CFG.playbackHours} h:`;
+        } else {
+            box.append(el('p', 'rm-pop-on', sec.role === 'cp' ? `About ${minText(now.sec)} through the checkpoint` : `${minText(now.sec)} at ${Math.round(now.kmh)} km/h`));
+            series = st.frames.map((fr) => { const n = at(fr); return n ? n.sec / 60 : null; });
+            unit = 'min';
+            title = `Minutes through it, last ${CFG.playbackHours} h:`;
+        }
         if (series.filter((v) => v != null).length > 1) {
-            box.append(el('p', null, `Minutes through this stretch, last ${CFG.playbackHours} h:`));
-            box.insertAdjacentHTML('beforeend', spark(series, st.idx, partColour(part)));
+            box.append(el('p', null, title));
+            box.insertAdjacentHTML('beforeend', spark(series, st.idx, partColour(now.queue || now.parts[0]), unit));
         }
         if (st.popup) st.popup.remove();
-        st.popup = new maplibregl.Popup({ maxWidth: '270px', className: 'rm-popup' }).setLngLat(e.lngLat).setDOMContent(box).addTo(st.map);
+        st.popup = new maplibregl.Popup({ maxWidth: '280px', className: 'rm-popup' }).setLngLat(e.lngLat).setDOMContent(box).addTo(st.map);
         st.popup.on('close', () => st.map.getSource('sel')?.setData(empty()));
     }
 
-    function spark(series, at, dot) { // numbers and a colour from CFG only, so the markup is safe
+    function spark(series, at, dot, unit) { // numbers, a CFG colour and a fixed unit only, so the markup is safe
         const W = 230, H = 56;
-        const top = Math.max(1, ...series.filter((v) => v != null)) * 1.1;
+        const most = Math.max(...series.filter((v) => v != null), unit === 'km' ? 0.5 : 1);
+        const top = most * 1.1;
         const x = (i) => 4 + (W - 8) * (series.length > 1 ? i / (series.length - 1) : 0);
         const y = (v) => H - 6 - (H - 12) * (v / top);
         const pts = series.map((v, i) => (v == null ? null : `${x(i).toFixed(1)},${y(v).toFixed(1)}`)).filter(Boolean).join(' ');
@@ -662,7 +704,7 @@
             `<line x1="4" x2="${W - 4}" y1="${y(0).toFixed(1)}" y2="${y(0).toFixed(1)}" stroke="#93a0ac" stroke-opacity="0.5"/>` +
             `<polyline fill="none" stroke="#fff" stroke-width="1.6" points="${pts}"/>` +
             (cur == null ? '' : `<circle cx="${x(at).toFixed(1)}" cy="${y(cur).toFixed(1)}" r="3.5" fill="${dot}"/>`) +
-            `<text x="${W - 4}" y="10" text-anchor="end" fill="#93a0ac" font-size="10">${Math.round(top / 1.1)} min</text>` +
+            `<text x="${W - 4}" y="10" text-anchor="end" fill="#93a0ac" font-size="10">${unit === 'km' ? most.toFixed(1) : Math.round(most)} ${unit}</text>` +
             '</svg>';
     }
 

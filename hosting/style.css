@@ -1980,7 +1980,7 @@ body.modal-open { overflow: hidden; }
 .rm-tile:not(.rm-open) .rm-banner { padding: 0.12rem 0.5rem 0.16rem 0.4rem; gap: 0.25rem; }
 .rm-tile:not(.rm-open) .rm-banner-num { font-size: 0.95rem; }
 
-/* Part labels on the open map: length, speed and minutes of a queue or moving traffic, a checkpoint's minutes */
+/* Labels on the open map: a queue's length, speed and minutes; a checkpoint's minutes; "No queue" */
 .rm-lab {
     pointer-events: none;
     white-space: nowrap;
@@ -1995,6 +1995,7 @@ body.modal-open { overflow: hidden; }
 
 .rm-lab--queue { border-color: #f0643a; }
 .rm-lab--cp { border-style: dashed; color: var(--text-main); }
+.rm-lab--none { color: var(--text-muted); font-weight: 500; }
 
 /* Open: the tile over the whole window */
 body.rm-lock { overflow: hidden; }
