@@ -11,6 +11,7 @@
 //                     and ?advice=commute: the Commute Buddy card (services/forecastapi/README.md)
 //   data.gov.sg       LTA traffic camera images
 //   swiftbackend      annotated camera frame + per-direction vehicle counts
+//   route-map-tomtom.json  TomTom route speeds for the live route maps: drawn by routemap.js, not here
 
 // ── Endpoints ───────────────────────────────────────────────────────────────
 const TRAFFIC_API = 'https://storage.googleapis.com/swiftborder-public/traffic-24h.json';

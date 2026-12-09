@@ -98,6 +98,27 @@ fails does not stop the other; the run then returns 500.
 - **Not measured:** whether TomTom's times track Google's, or the crossing, on these routes. Run both
   until a comparison exists before pointing anything downstream at TomTom.
 
+### Route map for the website (1.7.0)
+
+After the TomTom snapshot, the same run writes `gs://swiftborder-public/route-map-tomtom.json` (`ROUTE_MAP_OBJECT`)
+for the summary page's live route maps ([`hosting/routemap.js`](../../hosting/routemap.js)). It is built by
+[`routemap.js`](routemap.js) from the last `ROUTE_MAP_HOURS` (default 3, whole hours 1-24) of real readings:
+`status = 'OK'`, `points_status = 'OK'`, not carried forward. A failed write is logged and does not fail the run;
+the run's JSON reports `route_map_readings` and `route_map_error`. Same bucket and cache header as the snapshots.
+
+| Field | What |
+| --- | --- |
+| `routes.<route_id>.shape` | The newest reading's route line, `[lat, lng]` at 5 decimals |
+| `routes.<route_id>.zones` | Each checkpoint (`checkpoints` in [`routes.js`](routes.js), the coordinates below) placed on that line: `{ name, from, to }` as shares of the route |
+| `routes.<route_id>.readings[]` | One per run, oldest first: `t` (SGT minute), `sec`, `free_sec`, `typical_sec` (TomTom's typical time), `distance_m`, `segs` and `jams` |
+| `segs` | `[from, to, speed_kmh]` between consecutive `progress` entries, positions as shares of TomTom's distance |
+| `jams` | `[from, to, delay_sec, speed_kmh, magnitude]` for `JAM` and `ROAD_CLOSURE` sections, shares of that reading's line |
+
+Positions are shares of the route, not point indexes or metres, because TomTom's line changes slightly between
+replies; a share puts every reading on the newest line. The file is derived for display only: BigQuery still keeps
+each reply as sent. Four routes over 3 hours is about 30-40 KB. A longer playback on the page needs
+`ROUTE_MAP_HOURS` raised here and `CFG.playbackHours` raised in `hosting/routemap.js`.
+
 ### Route shape, progress and traffic (1.6.0)
 
 The same TomTom call also asks for `routeRepresentation=polyline`, `sectionType=traffic` (jams and other
@@ -143,7 +164,7 @@ stretches read 4-21 km/h in `progress` with no `JAM` section. Not measured: whet
 queues inside the checkpoints. The point index across a via pin is not documented: the parser takes the layout
 that matches the last index and sets `POINT_INDEX_MISMATCH` otherwise.
 
-**Checkpoint coordinates for the next phase.** Where a car enters (`start`) and leaves (`end`) each checkpoint
+**Checkpoint coordinates for the next phase** (also `checkpoints` in `routes.js`, which the route map reads). Where a car enters (`start`) and leaves (`end`) each checkpoint
 going that way, from OpenStreetMap on 2026-12-09: where the expressway gives way to the checkpoint's own named
 lanes along the OSRM route, and back. The Tuas SG lanes are unnamed in OSM and OSM does not route cars through
 the Sultan Abu Bakar departure booths, so those pairs are rough. "Off" is the distance to TomTom's route that

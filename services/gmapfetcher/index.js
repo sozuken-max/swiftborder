@@ -6,6 +6,7 @@ import { fillMidpoints } from './snapshot.js';
 import { CARRY_TAG, carryForward, parseFlag, parseInterval, toSgtParts } from './carry.js';
 import { RAW_COLUMNS, applyTomTomResponse, flagOffRoute, tomtomRawColumns, tomtomUrl } from './tomtom.js';
 import { routesFor } from './routes.js';
+import { buildRouteMap, parseHours } from './routemap.js';
 
 const MAPS_KEY = process.env.GOOGLE_MAPS_API_KEY;
 const TOMTOM_KEY = process.env.TOMTOM_API_KEY;
@@ -21,11 +22,17 @@ const BQ_LOCATION = process.env.BQ_LOCATION || 'US';
 const SNAPSHOT_BUCKET = process.env.SNAPSHOT_BUCKET || 'swiftborder-public';
 const SNAPSHOT_OBJECT = process.env.SNAPSHOT_OBJECT || 'traffic-24h.json';
 const TOMTOM_SNAPSHOT_OBJECT = process.env.TOMTOM_SNAPSHOT_OBJECT || 'traffic-24h-tomtom.json';
+// The website's live route maps (TomTom only): the last ROUTE_MAP_HOURS of readings, compacted.
+const ROUTE_MAP_OBJECT = process.env.ROUTE_MAP_OBJECT || 'route-map-tomtom.json';
+const ROUTE_MAP_HOURS = parseHours(process.env.ROUTE_MAP_HOURS);
 // Must match the Cloud Scheduler `Gmap-Woodlands` cadence.
 const FETCH_INTERVAL_MIN = parseInterval(process.env.FETCH_INTERVAL_MIN);
 
 if (TOMTOM_BQ_TABLE === BQ_TABLE) {
   throw new Error(`TOMTOM_BQ_TABLE must differ from BQ_TABLE (${BQ_TABLE})`);
+}
+if ([SNAPSHOT_OBJECT, TOMTOM_SNAPSHOT_OBJECT].includes(ROUTE_MAP_OBJECT)) {
+  throw new Error(`ROUTE_MAP_OBJECT must differ from both snapshot objects (${ROUTE_MAP_OBJECT})`);
 }
 if (TOMTOM_SNAPSHOT_OBJECT === SNAPSHOT_OBJECT) {
   throw new Error(`TOMTOM_SNAPSHOT_OBJECT must differ from SNAPSHOT_OBJECT (${SNAPSHOT_OBJECT})`);
@@ -153,6 +160,7 @@ const PROVIDERS = [
     routes: routesFor('tomtom'),
     table: TOMTOM_BQ_TABLE,
     snapshotObject: TOMTOM_SNAPSHOT_OBJECT,
+    routeMapObject: ROUTE_MAP_OBJECT,
     // Added in 1.6.0: left out of carried-forward copies, and dropped (with a warning) if the table lacks them.
     rawColumns: RAW_COLUMNS,
   },
@@ -197,6 +205,43 @@ async function writeSnapshot(observedAt, routes, table, snapshotObject) {
   await storage
     .bucket(SNAPSHOT_BUCKET)
     .file(snapshotObject)
+    .save(JSON.stringify(payload), {
+      contentType: 'application/json',
+      metadata: { cacheControl: 'public, max-age=300' },
+    });
+
+  return rows.length;
+}
+
+// Query the last `hours` of TomTom readings with their route shape, progress and traffic, and overwrite the
+// website's route-map JSON (routemap.js). Only real readings: OK, shape stored as sent, not carried forward.
+async function writeRouteMap(observedAt, routes, table, object, hours) {
+  const query = `
+    SELECT
+      FORMAT_DATETIME('%Y-%m-%dT%H:%M', observed_at_sgt) AS t,
+      route_id,
+      duration_in_traffic_sec AS sec,
+      duration_sec AS free_sec,
+      historic_traffic_sec AS typical_sec,
+      distance_m,
+      points,
+      progress,
+      traffic
+    FROM \`${BQ_DATASET}.${table}\`
+    WHERE observed_date_sgt >= DATE_SUB(CURRENT_DATE('Asia/Singapore'), INTERVAL 2 DAY)
+      AND observed_at >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL @hours HOUR)
+      AND status = 'OK'
+      AND points_status = 'OK'
+      AND NOT STARTS_WITH(IFNULL(error_message, ''), '${CARRY_TAG}')
+    ORDER BY observed_at
+  `;
+
+  const [rows] = await bigquery.query({ query, location: BQ_LOCATION, params: { hours } });
+  const payload = buildRouteMap({ rows, routes, hours, updatedAtSgt: toSgtParts(observedAt).datetime });
+
+  await storage
+    .bucket(SNAPSHOT_BUCKET)
+    .file(object)
     .save(JSON.stringify(payload), {
       contentType: 'application/json',
       metadata: { cacheControl: 'public, max-age=300' },
@@ -250,12 +295,25 @@ async function runProvider(p, observedAt) {
     console.error(`[${p.name}] Snapshot write failed:`, snapshotError);
   }
 
+  // Same rule as the snapshot: a failed route map never fails the run.
+  let routeMapReadings = null;
+  let routeMapError = null;
+  if (p.routeMapObject) {
+    try {
+      routeMapReadings = await writeRouteMap(observedAt, p.routes, p.table, p.routeMapObject, ROUTE_MAP_HOURS);
+    } catch (err) {
+      routeMapError = String(err?.message || err).slice(0, 500);
+      console.error(`[${p.name}] Route map write failed:`, routeMapError);
+    }
+  }
+
   return {
     inserted: rows.length,
     ok: rows.filter((r) => r.status === 'OK').length,
     carried_forward: carried.length,
     snapshot_points: snapshotPoints,
     snapshot_error: snapshotError,
+    ...(p.routeMapObject ? { route_map_readings: routeMapReadings, route_map_error: routeMapError } : {}),
     rows: rows.map((r) => ({
       route_id: r.route_id,
       status: r.status,

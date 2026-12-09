@@ -39,6 +39,12 @@ export const ROUTES = [
     // Before the pin TomTom read 7,001-8,610 m on 2026-12-07. The route measures congestion on these roads, not
     // the fastest path, so the 15% band stays: readings past 8,027 m (such as 8,589 and 8,610) are OFF_ROUTE.
     tomtom_expected_m: 6980,
+    // Where a car enters and leaves each checkpoint going this way (OpenStreetMap, 2026-12-09; see the README).
+    // Only the website's route map reads them, to compare speeds inside a checkpoint with a checkpoint's crawl.
+    checkpoints: [
+      { name: 'Woodlands Checkpoint', start: { lat: 1.444292, lng: 103.767366 }, end: { lat: 1.446812, lng: 103.767951 } },
+      { name: 'JB CIQ (BSI)', start: { lat: 1.464563, lng: 103.765009 }, end: { lat: 1.466256, lng: 103.76813 } },
+    ],
   },
   {
     route_id: 'jb_to_woodlands',
@@ -59,6 +65,10 @@ export const ROUTES = [
       { lat: 1.4529502731738182, lng: 103.769182734433 },
     ],
     tomtom_expected_m: 6610,
+    checkpoints: [
+      { name: 'JB CIQ (BSI)', start: { lat: 1.465611, lng: 103.768435 }, end: { lat: 1.462886, lng: 103.765653 } },
+      { name: 'Woodlands Checkpoint', start: { lat: 1.448718, lng: 103.7703 }, end: { lat: 1.443159, lng: 103.768393 } },
+    ],
   },
   {
     route_id: 'tuas_sg_to_my',
@@ -75,6 +85,11 @@ export const ROUTES = [
     // Second Link bridge, westbound carriageway. OSRM through it: 9,108 m, the same as without it.
     tomtom_via: [{ lat: 1.3593997845967927, lng: 103.62151372526735 }],
     tomtom_expected_m: 9108,
+    // The Tuas SG pair is rough: the checkpoint lanes are unnamed in OpenStreetMap.
+    checkpoints: [
+      { name: 'Tuas Checkpoint', start: { lat: 1.347398, lng: 103.636932 }, end: { lat: 1.349844, lng: 103.634276 } },
+      { name: 'Sultan Abu Bakar CIQ', start: { lat: 1.376672, lng: 103.601053 }, end: { lat: 1.377927, lng: 103.598062 } },
+    ],
   },
   {
     route_id: 'tuas_my_to_sg',
@@ -90,6 +105,11 @@ export const ROUTES = [
     // Second Link bridge, eastbound carriageway. OSRM through it: 9,370 m, the same as without it.
     tomtom_via: [{ lat: 1.3596341061374964, lng: 103.62140194045267 }],
     tomtom_expected_m: 9370,
+    // The Sultan Abu Bakar pair is rough: OpenStreetMap does not route cars through its booths.
+    checkpoints: [
+      { name: 'Sultan Abu Bakar CIQ', start: { lat: 1.378416, lng: 103.59788 }, end: { lat: 1.377484, lng: 103.600372 } },
+      { name: 'Tuas Checkpoint', start: { lat: 1.349811, lng: 103.634451 }, end: { lat: 1.348193, lng: 103.637254 } },
+    ],
   },
 ];
 
