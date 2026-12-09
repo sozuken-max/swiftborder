@@ -88,67 +88,62 @@ fails does not stop the other; the run then returns 500.
   TomTom rows for that route written before 1.4.1 took the longer road (`distance_m` about 8,450): drop
   them from comparisons. `mandai_to_shell_jb` already matched (6,980 m vs 7,046 m) and has no heading.
 - **Comparison view:** `causeway.v_provider_compare` pairs the two Woodlands routes only (Google has no Tuas rows).
-- **Route as a line (1.6.0):** checkpoints, border, speed along the route and queues; see the next section.
+- **Route points and queues (1.6.0):** the route as raw points with distance and time, and TomTom's queues;
+  checkpoints and the border are placed on them in a view. See the next section.
 - **Not measured:** whether TomTom's times track Google's, or the crossing, on these routes. Run both
   until a comparison exists before pointing anything downstream at TomTom.
 
-### Route as a line: checkpoints, border and queues (1.6.0)
+### Route points and queues (1.6.0)
 
 The same TomTom call also asks for `sectionType=traffic` (the jams on the route, as point ranges with delay,
 speed and category) and `extendedRouteRepresentation=distance` and `travelTime` (distance and live travel time
-from the start at points along the route). It is still one call per route, so the TomTom budget above does not
-change. [`zones.js`](zones.js) lays each reading out as a line in metres from the route start, so a queue's
-length and speed are kept, not averaged into a zone.
+from the start). It is still one call per route, so the TomTom budget above does not change.
 
-**Where:** new columns on `causeway.travel_times_tomtom` (schema
-[`bq/travel_times_tomtom_line_columns.json`](bq/travel_times_tomtom_line_columns.json)), set on every TomTom
-reply that has a route, `OK` or `OFF_ROUTE` (a detour keeps its shape). Carried-forward copies leave them null,
-so the raw reply is stored once. Nothing that reads the table today selects them.
+**Stored raw; split at query time.** The table keeps only what TomTom sent, laid out by route point. Nothing in
+it depends on where the checkpoints are, so moving a checkpoint never touches stored data: the view
+`causeway.v_tomtom_zones` places the markers on every reading, old and new, each time it is queried.
 
-- **Raw reply, so the split can be redone later:** `progress` (TomTom's distance and time at points, as sent),
-  `polyline` (the route, Google encoded polyline at precision 6, indexed as TomTom's point indexes count; any
-  polyline library decodes it, or `decodePolyline` in `zones.js`), `polyline_points`, and each queue's
-  `start_point_index` / `end_point_index`. With these, old rows can be re-split with new markers or placed on a
-  map.
-- **TomTom summary times** the table did not keep (`duration_sec` already holds free flow): `historic_traffic_sec`
-  (typical traffic for this time), `live_incidents_sec`, `traffic_delay_sec`, `traffic_length_m`.
-- **`line_config`:** a 12-character id of the marker settings the row was split with (`routes.js` markers and
-  `LINE_SETTINGS`). It changes whenever a marker moves, so rows split differently can be told apart.
-- **Five markers**, set per route and direction in [`routes.js`](routes.js) (`markers`): where the car enters
-  and leaves each checkpoint, and the border. Stored on every row as `sg_checkpoint_start_at_m`,
-  `sg_checkpoint_end_at_m`, `border_at_m`, `my_checkpoint_start_at_m`, `my_checkpoint_end_at_m` (TomTom metres
-  from the route start), so a change to a marker shows in the data from that run on.
-- **Five zones**, the same names in both directions: `sg_road`, `sg_checkpoint` (inside the SG checkpoint, start
-  to end marker), `link` (first checkpoint's end to the second one's start: the Causeway / Second Link, with the
-  border marker inside it), `my_checkpoint`, `my_road`. Each has `_m`, `_sec`, `_kmh`, and `_jam_m` / `_jam_kmh`:
-  the part of the zone inside a TomTom queue and how fast it moves, so a 200 m crawl at the end of 3 km of open
-  road reads as 200 m at 5 km/h, not as a slow 3 km zone.
-- **`speed_profile`:** the speed along the whole route, as stretches of `start_m`, `end_m`, `speed_kmh`, `zone`,
-  in travel order and cut at every marker (the border too). Between two TomTom progress points the speed is
-  constant; neighbours within 1 km/h are merged, and stretches under `min_stretch_m` join the one before
-  (TomTom gives whole seconds).
-- **`traffic_sections`:** TomTom's queues: `start_m` (tail), `end_m` (front), `length_m`, `sec`, `speed_kmh`
-  (length over time), `tomtom_speed_kmh`, `delay_sec`, `category`, `magnitude`, `tail_zone`, `head_zone`,
-  `side`, `event_id`.
+New columns on `causeway.travel_times_tomtom` (schema
+[`bq/travel_times_tomtom_raw_columns.json`](bq/travel_times_tomtom_raw_columns.json)), built by
+[`points.js`](points.js) and set on every TomTom reply that has a route, `OK` or `OFF_ROUTE`. Carried-forward
+copies leave them null, so each reply is stored once. Nothing that reads the table today selects them.
+
+| Column | What |
+| --- | --- |
+| `historic_traffic_sec`, `live_incidents_sec`, `traffic_delay_sec`, `traffic_length_m` | TomTom summary times the table did not keep (`duration_sec` already holds free flow) |
+| `points_status` | `OK`; `NO_PROGRESS` (no distance or time sent) or `POINT_INDEX_MISMATCH` (they do not fit the points): points kept, `distance_m` and `travel_sec` null |
+| `points[]` | every route point in travel order: `i` (TomTom's point index), `lat`, `lng`, `distance_m`, `travel_sec` (from the start), `tomtom` |
+| `traffic[]` | TomTom's queues as sent: `start_i`, `end_i` (into `points.i`), `delay_sec`, `speed_kmh`, `category`, `magnitude`, `event_id`, `tec_effect_code`, `tec_causes[]` |
+
+**Resolution.** TomTom does not send a value every few metres. Its points sit closer together on bends than
+on straight road (a few metres to a few hundred), and it sends distance (whole metres) and time (whole
+seconds) only at the points where the speed changes. Its docs say the values in between are a straight-line
+interpolation, so `points.js` fills them in (to 0.1) and marks the ones TomTom sent with `tomtom = true`.
+A marker therefore lands on a real point (`points.i`), never between two.
+
+**The view** ([`v_tomtom_zones.sql`](../../data/sql/bigquery/causeway/v_tomtom_zones.sql)) holds the markers in
+its `markers` CTE: where the car enters and leaves each checkpoint, and the border, per route and direction,
+as coordinates plus an optional `shift_m`. On each reading a marker lands on the point nearest its coordinate,
+then `shift_m` metres along the route (negative = back). To move one, edit the coordinate and re-run the file;
+every stored reading is re-split. From the markers it gives:
+
+- **Five zones**, the same names in both directions: `sg_road`, `sg_checkpoint` (start to end marker), `link`
+  (first checkpoint's end to the second one's start, with the border inside it), `my_checkpoint`, `my_road`.
+  Each has `_m`, `_sec`, `_kmh`, and `_jam_m` / `_jam_kmh`: the part of the zone inside a TomTom queue and its
+  speed, so a 200 m crawl at the end of 3 km of open road reads as 200 m at 5 km/h, not as a slow 3 km zone.
+- **`queues`:** each queue's `start_m` (tail), `end_m` (front), `length_m`, `sec`, `kmh`, TomTom's speed, delay
+  and category, `head_zone` and `side`, plus `main_queue` (the longest).
 - **Who holds a queue (`side`):** whoever holds its front end. On a road or inside a checkpoint, that country.
-  In the link, the entry country, whose checkpoint it is waiting for: a queue on the SG half of the Causeway
-  going north that ends at the JB CIQ is MY's. `queue_delay_sg_sec` / `queue_delay_my_sec` sum `delay_sec` by side.
-- **`zone_status`:** `OK`, or why the markers were not placed: `NO_PROGRESS`, `POINT_INDEX_MISMATCH`, `NO_MARKERS`,
-  `ANCHOR_OFF_ROUTE` (a marker coordinate more than `anchor_max_m` from the route, as on a detour),
-  `ANCHOR_ORDER` (markers not in travel order, or off the end of the route). Without markers the row still keeps
-  `speed_profile` and `traffic_sections`, with zones and sides null.
+  In the link, the entry country, whose checkpoint it is waiting for. `queue_delay_sg_sec` /
+  `queue_delay_my_sec` sum `delay_sec` by side.
+- **`zone_status`:** `OK`, `NO_MARKERS`, `ANCHOR_OFF_ROUTE` (a marker more than 250 m from the route, as on a
+  detour) or `ANCHOR_ORDER` (markers out of travel order). Zones and sides are null unless `OK`.
 
-**Adjusting markers.** Each marker in `routes.js` is `{ lat, lng }` (the route's nearest point),
-`{ lat, lng, shift_m }` (then moved that many metres along the route, negative = back), or `{ at_m }` (a fixed
-distance from the route start; TomTom's lengths vary a little between readings, so prefer coordinates).
-`LINE_SETTINGS` in the same file holds `anchor_max_m` (250) and `min_stretch_m` (30). A change deploys like
-any other fetcher change; the test suite checks that every route still has its five markers.
-
-Starting values (OpenStreetMap on 2026-12-09): checkpoint start and end where the expressway gives way to the
-checkpoint's own named lanes along the OSRM route, and back; the border where Nominatim's country flips on that
-route, to about 20 m. The Tuas departure lanes are unnamed in OSM and OSM does not route cars through the
-Sultan Abu Bakar departure booths, so those two pairs are rougher. On the OSRM route shapes (TomTom's lengths
-will differ a little):
+Starting coordinates (OpenStreetMap on 2026-12-09): checkpoint start and end where the expressway gives way to
+the checkpoint's own named lanes along the OSRM route, and back; the border where Nominatim's country flips
+on that route, to about 20 m. The Tuas departure lanes are unnamed in OSM and OSM does not route cars through
+the Sultan Abu Bakar departure booths, so those two pairs are rougher. On the OSRM route shapes (TomTom's
+lengths will differ a little):
 
 | Route | First checkpoint | Border | Second checkpoint | End |
 | --- | --- | --- | --- | --- |
@@ -160,24 +155,26 @@ will differ a little):
 On the Second Link the border lies about 0.15 km past the Tuas Checkpoint's exit going west, so most of the
 bridge is on the MY side. A front end can show each checkpoint as one point at its end marker.
 
-Not measured: whether TomTom's traffic sections and point times follow the queues inside the checkpoints, and
-whether the zone times add up to `duration_in_traffic_sec` on a real reply. The points' index across a via pin
-is not documented either: the parser takes the layout that matches the last index and sets
-`POINT_INDEX_MISMATCH` otherwise. Check `zone_status` on the first rows after the deploy.
+Not measured: whether TomTom's queues and point times follow the queues inside the checkpoints, and whether the
+zone times add up to `duration_in_traffic_sec` on a real reply. The point index across a via pin is not
+documented: the parser takes the layout that matches the last index and sets `POINT_INDEX_MISMATCH` otherwise.
+The view has not been run yet (written without access to the project). Check `points_status` and `zone_status`
+on the first rows after the deploy.
 
 Add the columns once, **before** the deploy if possible. If they are missing, the fetcher inserts the rows again
-without them and logs a warning, so readings are kept but their line data is lost until the step is done.
+without them and logs a warning, so readings are kept but their points are lost until the step is done.
 From the repo root:
 
 ```bash
 bq show --schema --format=json swiftborder:causeway.travel_times_tomtom \
-  | jq --slurpfile add services/gmapfetcher/bq/travel_times_tomtom_line_columns.json '. + $add[0]' > /tmp/tt_tomtom_line.json
-bq update swiftborder:causeway.travel_times_tomtom /tmp/tt_tomtom_line.json
+  | jq --slurpfile add services/gmapfetcher/bq/travel_times_tomtom_raw_columns.json '. + $add[0]' > /tmp/tt_tomtom_raw.json
+bq update swiftborder:causeway.travel_times_tomtom /tmp/tt_tomtom_raw.json
 ```
 
-Then create the view by running `data/sql/bigquery/causeway/v_tomtom_zones.sql` (location US). Size: about 5-15 KB
-a real row with the polyline, so about 50-130 MB a month at 4 routes every 20 minutes; streaming inserts are
-billed at about USD 0.01 per 200 MB.
+Then create the view by running `data/sql/bigquery/causeway/v_tomtom_zones.sql` (location US). Size: an
+estimated 20-35 KB a real row (a few hundred points each), so roughly 150-300 MB a month at 4 routes every
+20 minutes. Streaming inserts are billed at about USD 0.01 per 200 MB, and storage stays well inside the
+10 GB free tier for years. Check the real size with `bq show` after the first day.
 
 One-time setup before turning it on (the table must exist, or every TomTom insert fails):
 

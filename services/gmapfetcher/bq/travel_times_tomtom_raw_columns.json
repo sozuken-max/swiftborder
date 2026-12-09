@@ -1,0 +1,147 @@
+[
+  {
+    "name": "historic_traffic_sec",
+    "type": "INTEGER",
+    "mode": "NULLABLE",
+    "description": "TomTom historicTrafficTravelTimeInSeconds: typical travel time for this time of day"
+  },
+  {
+    "name": "live_incidents_sec",
+    "type": "INTEGER",
+    "mode": "NULLABLE",
+    "description": "TomTom liveTrafficIncidentsTravelTimeInSeconds"
+  },
+  {
+    "name": "traffic_delay_sec",
+    "type": "INTEGER",
+    "mode": "NULLABLE",
+    "description": "TomTom trafficDelayInSeconds: delay against free flow"
+  },
+  {
+    "name": "traffic_length_m",
+    "type": "INTEGER",
+    "mode": "NULLABLE",
+    "description": "TomTom trafficLengthInMeters: length of the route in traffic"
+  },
+  {
+    "name": "points_status",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "OK, or NO_PROGRESS / POINT_INDEX_MISMATCH (points kept, distance_m and travel_sec null)"
+  },
+  {
+    "name": "points",
+    "type": "RECORD",
+    "mode": "REPEATED",
+    "description": "Every route point in travel order (TomTom legs[].points)",
+    "fields": [
+      {
+        "name": "i",
+        "type": "INTEGER",
+        "mode": "NULLABLE",
+        "description": "Point index, as TomTom section and progress indexes count"
+      },
+      {
+        "name": "lat",
+        "type": "FLOAT",
+        "mode": "NULLABLE"
+      },
+      {
+        "name": "lng",
+        "type": "FLOAT",
+        "mode": "NULLABLE"
+      },
+      {
+        "name": "distance_m",
+        "type": "FLOAT",
+        "mode": "NULLABLE",
+        "description": "Distance from the route start (TomTom progress)"
+      },
+      {
+        "name": "travel_sec",
+        "type": "FLOAT",
+        "mode": "NULLABLE",
+        "description": "Live travel time from the route start (TomTom progress)"
+      },
+      {
+        "name": "tomtom",
+        "type": "BOOLEAN",
+        "mode": "NULLABLE",
+        "description": "True where TomTom sent distance_m and travel_sec; false where filled in linearly between two such points, as TomTom's docs describe"
+      }
+    ]
+  },
+  {
+    "name": "traffic",
+    "type": "RECORD",
+    "mode": "REPEATED",
+    "description": "TomTom TRAFFIC sections as sent, in travel order",
+    "fields": [
+      {
+        "name": "start_i",
+        "type": "INTEGER",
+        "mode": "NULLABLE",
+        "description": "startPointIndex: points.i of the queue's tail"
+      },
+      {
+        "name": "end_i",
+        "type": "INTEGER",
+        "mode": "NULLABLE",
+        "description": "endPointIndex: points.i of the queue's front"
+      },
+      {
+        "name": "delay_sec",
+        "type": "INTEGER",
+        "mode": "NULLABLE",
+        "description": "delayInSeconds"
+      },
+      {
+        "name": "speed_kmh",
+        "type": "FLOAT",
+        "mode": "NULLABLE",
+        "description": "effectiveSpeedInKmh"
+      },
+      {
+        "name": "category",
+        "type": "STRING",
+        "mode": "NULLABLE",
+        "description": "simpleCategory: JAM, ROAD_WORK, ROAD_CLOSURE or OTHER"
+      },
+      {
+        "name": "magnitude",
+        "type": "INTEGER",
+        "mode": "NULLABLE",
+        "description": "magnitudeOfDelay: 0 unknown, 1 minor, 2 moderate, 3 major, 4 undefined"
+      },
+      {
+        "name": "event_id",
+        "type": "STRING",
+        "mode": "NULLABLE",
+        "description": "eventId"
+      },
+      {
+        "name": "tec_effect_code",
+        "type": "INTEGER",
+        "mode": "NULLABLE",
+        "description": "tec.effectCode (TPEG2-TEC)"
+      },
+      {
+        "name": "tec_causes",
+        "type": "RECORD",
+        "mode": "REPEATED",
+        "fields": [
+          {
+            "name": "main_cause_code",
+            "type": "INTEGER",
+            "mode": "NULLABLE"
+          },
+          {
+            "name": "sub_cause_code",
+            "type": "INTEGER",
+            "mode": "NULLABLE"
+          }
+        ]
+      }
+    ]
+  }
+]

@@ -1,6 +1,6 @@
 // Pure helpers for the TomTom Routing API; no network or Google client imports, so tests run without npm install.
 
-import { ZONE_COLUMNS, splitRoute } from './zones.js';
+import { routeWithProgress, trafficSections } from './points.js';
 
 export const TOMTOM_ROUTING_URL = 'https://api.tomtom.com/routing/1/calculateRoute';
 
@@ -11,7 +11,7 @@ export const OFF_ROUTE_TOLERANCE = 0.15;
 // Live-traffic car route leaving now. computeTravelTimeFor=all adds noTrafficTravelTimeInSeconds.
 // sectionType=traffic adds the jams on the route (point ranges with delay, speed and category), and
 // extendedRouteRepresentation adds distance and travel time from the start at points along the route
-// (`progress`), which zones.js uses to split the route at the checkpoints and the border. Still one call.
+// (`progress`), stored per point by points.js. Still one call.
 // `route.tomtom_heading` (degrees from north) sets which way the car faces at the origin, so TomTom
 // snaps to the same carriageway as Google instead of starting the wrong way.
 // `route.tomtom_via` pins go between origin and destination; the summary covers the whole route.
@@ -69,16 +69,23 @@ export function applyTomTomResponse(row, httpStatus, body) {
   return out;
 }
 
-// TomTom summary times the base columns do not keep (duration_sec already holds the free-flow time).
-export const SUMMARY_COLUMNS = ['historic_traffic_sec', 'live_incidents_sec', 'traffic_delay_sec', 'traffic_length_m'];
+// Columns 1.6.0 adds to travel_times_tomtom, in the order of bq/travel_times_tomtom_raw_columns.json: the
+// TomTom summary times the base columns did not keep (duration_sec already holds free flow), and the route as
+// points with distance and time, plus TomTom's traffic sections. Raw only: checkpoints and zones are worked out
+// at query time (v_tomtom_zones).
+export const RAW_COLUMNS = [
+  'historic_traffic_sec',
+  'live_incidents_sec',
+  'traffic_delay_sec',
+  'traffic_length_m',
+  'points_status',
+  'points',
+  'traffic',
+];
 
-// Every column 1.6.0 adds to travel_times_tomtom, in the order of bq/travel_times_tomtom_line_columns.json.
-export const LINE_COLUMNS = [...SUMMARY_COLUMNS, ...ZONE_COLUMNS];
-
-// The 1.6.0 columns for one reply: TomTom's other summary times and the route laid out as a line (zones.js),
-// raw progress and polyline included. Null unless the reply is a 200 with a route; set on OFF_ROUTE readings
-// too, so a detour keeps its shape. `route` is the routes.js entry.
-export function tomtomLineColumns(httpStatus, body, route) {
+// The 1.6.0 columns for one reply. Null unless the reply is a 200 with a route; set on OFF_ROUTE readings
+// too, so a detour keeps its shape.
+export function tomtomRawColumns(httpStatus, body) {
   const r = body?.routes?.[0];
   if (httpStatus !== 200 || !r) return null;
   const sum = r.summary || {};
@@ -87,7 +94,8 @@ export function tomtomLineColumns(httpStatus, body, route) {
     live_incidents_sec: sum.liveTrafficIncidentsTravelTimeInSeconds ?? null,
     traffic_delay_sec: sum.trafficDelayInSeconds ?? null,
     traffic_length_m: sum.trafficLengthInMeters ?? null,
-    ...splitRoute(r, route),
+    ...routeWithProgress(r),
+    traffic: trafficSections(r),
   };
 }
 

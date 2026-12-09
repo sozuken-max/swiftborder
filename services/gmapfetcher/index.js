@@ -4,7 +4,7 @@ import { BigQuery } from '@google-cloud/bigquery';
 import { Storage } from '@google-cloud/storage';
 import { fillMidpoints } from './snapshot.js';
 import { CARRY_TAG, carryForward, parseFlag, parseInterval, toSgtParts } from './carry.js';
-import { LINE_COLUMNS, applyTomTomResponse, flagOffRoute, tomtomLineColumns, tomtomUrl } from './tomtom.js';
+import { RAW_COLUMNS, applyTomTomResponse, flagOffRoute, tomtomRawColumns, tomtomUrl } from './tomtom.js';
 import { routesFor } from './routes.js';
 
 const MAPS_KEY = process.env.GOOGLE_MAPS_API_KEY;
@@ -118,11 +118,11 @@ async function fetchTomTomRoute(route, observedAt) {
     const res = await fetch(tomtomUrl(route, TOMTOM_KEY), { signal: AbortSignal.timeout(10000) });
     const body = await res.json().catch(() => null);
     const out = flagOffRoute(applyTomTomResponse(row, res.status, body), route.tomtom_expected_m);
-    // 1.6.0 columns (route line, raw reply). A failure here must not lose the reading.
+    // 1.6.0 columns (route points, traffic sections). A failure here must not lose the reading.
     try {
-      Object.assign(out, tomtomLineColumns(res.status, body, route));
+      Object.assign(out, tomtomRawColumns(res.status, body));
     } catch (err) {
-      console.error(`[tomtom] line split failed for ${route.route_id}:`, String(err?.message || err));
+      console.error(`[tomtom] raw columns failed for ${route.route_id}:`, String(err?.message || err));
     }
     return out;
   } catch (err) {
@@ -154,7 +154,7 @@ const PROVIDERS = [
     table: TOMTOM_BQ_TABLE,
     snapshotObject: TOMTOM_SNAPSHOT_OBJECT,
     // Added in 1.6.0: left out of carried-forward copies, and dropped (with a warning) if the table lacks them.
-    lineColumns: LINE_COLUMNS,
+    rawColumns: RAW_COLUMNS,
   },
 ];
 
@@ -226,11 +226,11 @@ async function runProvider(p, observedAt) {
   if (!p.key) return { error: `${p.keyVar} not set` };
 
   const rows = await Promise.all(p.routes.map((r) => p.fetchRoute(r, observedAt)));
-  const carried = carryForward(rows, FETCH_INTERVAL_MIN, p.lineColumns);
+  const carried = carryForward(rows, FETCH_INTERVAL_MIN, p.rawColumns);
 
   const table = bigquery.dataset(BQ_DATASET).table(p.table);
   try {
-    await insertRows(table, [...rows, ...carried], p.lineColumns, p.name);
+    await insertRows(table, [...rows, ...carried], p.rawColumns, p.name);
   } catch (err) {
     const detail = err?.errors
       ? JSON.stringify(err.errors).slice(0, 2000)
@@ -263,12 +263,11 @@ async function runProvider(p, observedAt) {
       duration_in_traffic_sec: r.duration_in_traffic_sec,
       speed_kmh: r.speed_kmh,
     })),
-    ...(p.lineColumns ? { lines: rows.map((r) => ({
+    ...(p.rawColumns ? { raw: rows.map((r) => ({
       route_id: r.route_id,
-      zone_status: r.zone_status ?? null,
-      queues: r.traffic_sections?.length ?? null,
-      queue_delay_sg_sec: r.queue_delay_sg_sec ?? null,
-      queue_delay_my_sec: r.queue_delay_my_sec ?? null,
+      points_status: r.points_status ?? null,
+      points: r.points?.length ?? null,
+      traffic_sections: r.traffic?.length ?? null,
     })) } : {}),
   };
 }

@@ -19,7 +19,7 @@ Run in BigQuery (location **US** for `traffic_prediction`; **asia-southeast1** f
 | — | [bigquery/weatherforecast/v_weather_features_10min.sql](bigquery/weatherforecast/v_weather_features_10min.sql) | Not joined to training today |
 | — | [bigquery/cam2701/v_congestion_index_10min.sql](bigquery/cam2701/v_congestion_index_10min.sql) | Not joined to training today |
 | — | [bigquery/causeway/v_provider_compare.sql](bigquery/causeway/v_provider_compare.sql) | Google vs TomTom per 10-min bin (TomTom trial); needs `causeway.travel_times_tomtom`; not used by training |
-| — | [bigquery/causeway/v_tomtom_zones.sql](bigquery/causeway/v_tomtom_zones.sql) | TomTom readings as a line: checkpoint start/end and border markers, five zones with queue length and speed, the longest queue and the side holding it; needs the gmapfetcher 1.6.0 columns on `causeway.travel_times_tomtom`; not used by training |
+| — | [bigquery/causeway/v_tomtom_zones.sql](bigquery/causeway/v_tomtom_zones.sql) | TomTom readings split at query time: checkpoint start/end and border coordinates (its `markers` CTE) placed on the stored route points, five zones with queue length and speed, each queue and the side holding it; needs the gmapfetcher 1.6.0 columns on `causeway.travel_times_tomtom`; edit a marker and re-run to re-split history; not used by training |
 
 **Not in this folder:** `causeway.travel_times` ingest ([`services/gmapfetcher/`](../../services/gmapfetcher/README.md)), `traffic_images` backfill ([`services/camdetect/`](../../services/camdetect/README.md)). The weather tables are appended by [`data/weather/load_bigquery.py`](../weather/load_bigquery.py) (manual; adds nullable `weatherforecast.update_timestamp`). See [docs/roadmap.md](../../docs/roadmap.md).
 
