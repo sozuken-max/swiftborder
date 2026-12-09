@@ -44,10 +44,15 @@ sits on the right carriageway, not a TomTom or Google reading.
   bridge (SG to MY 1.35940, 103.62151; MY to SG 1.35963, 103.62140), so a jam cannot send it round by
   Woodlands. OSRM through each pin gives the same length as without it; with the pins swapped it gives about
   20 km (a U-turn on the bridge), which the off-route check below would flag.
-- **Woodlands BKE pin:** `mandai_to_shell_jb` passes a pin on the northbound BKE just before the Woodlands
+- **Woodlands pins:** `mandai_to_shell_jb` passes a pin on the northbound BKE just before the Woodlands
   Checkpoint entrance (1.43491, 103.76845), so TomTom cannot leave the expressway and come back on smaller
-  roads. OSRM snaps it to the BKE (5 m) and the route is the same length through it. It does not hold the path
-  inside the checkpoint or on the JB side. Google cannot be pinned (Distance Matrix has no waypoints).
+  roads, then one on the Causeway's northbound carriageway (1.45136, 103.76948). `jb_to_woodlands` passes one on
+  the JB highway before the CIQ (1.46897, 103.77081), so it cannot exit early, then one on the Causeway's
+  southbound carriageway (1.45295, 103.76918). As on Tuas, the Causeway pins stop a jam sending the route
+  round by the other crossing. The two carriageways are about 23 m apart; each Causeway pin is 2-3 m from
+  TomTom's route for its direction. With the pins, TomTom gave 7,001 m and 6,610 m on 2026-12-09, the same
+  lines as without them (within 1 m). They do not hold the path inside the checkpoints. Google cannot be
+  pinned (Distance Matrix has no waypoints).
 - **Off-route check (TomTom only):** each route has `tomtom_expected_m` (Woodlands: TomTom trial readings
   6,980 and 6,610 m; Tuas: the OSRM lengths above). An `OK` reading more than 15% away (`OFF_ROUTE_TOLERANCE`)
   is stored with `status = 'OFF_ROUTE'`, its distance and times kept, and `error_message` says why. It is not
