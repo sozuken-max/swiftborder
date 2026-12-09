@@ -1,5 +1,35 @@
 [
   {
+    "name": "historic_traffic_sec",
+    "type": "INTEGER",
+    "mode": "NULLABLE",
+    "description": "TomTom historicTrafficTravelTimeInSeconds (typical traffic for this time)"
+  },
+  {
+    "name": "live_incidents_sec",
+    "type": "INTEGER",
+    "mode": "NULLABLE",
+    "description": "TomTom liveTrafficIncidentsTravelTimeInSeconds"
+  },
+  {
+    "name": "traffic_delay_sec",
+    "type": "INTEGER",
+    "mode": "NULLABLE",
+    "description": "TomTom trafficDelayInSeconds (vs free flow)"
+  },
+  {
+    "name": "traffic_length_m",
+    "type": "INTEGER",
+    "mode": "NULLABLE",
+    "description": "TomTom trafficLengthInMeters (length of the route in traffic)"
+  },
+  {
+    "name": "line_config",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Short id of the marker settings used (routes.js markers + LINE_SETTINGS)"
+  },
+  {
     "name": "zone_status",
     "type": "STRING",
     "mode": "NULLABLE",
@@ -232,6 +262,18 @@
     "description": "TomTom TRAFFIC sections (queues) in travel order",
     "fields": [
       {
+        "name": "start_point_index",
+        "type": "INTEGER",
+        "mode": "NULLABLE",
+        "description": "TomTom startPointIndex into the polyline"
+      },
+      {
+        "name": "end_point_index",
+        "type": "INTEGER",
+        "mode": "NULLABLE",
+        "description": "TomTom endPointIndex"
+      },
+      {
         "name": "start_m",
         "type": "INTEGER",
         "mode": "NULLABLE",
@@ -306,5 +348,40 @@
         "mode": "NULLABLE"
       }
     ]
+  },
+  {
+    "name": "progress",
+    "type": "RECORD",
+    "mode": "REPEATED",
+    "description": "TomTom progress as sent: distance and live travel time from the start at points of the polyline; constant speed between entries",
+    "fields": [
+      {
+        "name": "point_index",
+        "type": "INTEGER",
+        "mode": "NULLABLE"
+      },
+      {
+        "name": "distance_m",
+        "type": "INTEGER",
+        "mode": "NULLABLE"
+      },
+      {
+        "name": "travel_sec",
+        "type": "INTEGER",
+        "mode": "NULLABLE"
+      }
+    ]
+  },
+  {
+    "name": "polyline",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "The route, Google encoded polyline at precision 6, indexed as TomTom pointIndex counts"
+  },
+  {
+    "name": "polyline_points",
+    "type": "INTEGER",
+    "mode": "NULLABLE",
+    "description": "Number of points in polyline"
   }
 ]

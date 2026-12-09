@@ -47,3 +47,12 @@ test('interval defaults to 20 and must be a multiple of 10', () => {
   assert.equal(parseInterval('10'), 10);
   for (const bad of ['5', '15', '0', 'x']) assert.throws(() => parseInterval(bad));
 });
+
+test('carried copies leave out the columns they are told to drop', () => {
+  const full = { ...ok, zone_status: 'OK', polyline: 'abc', traffic_sections: [{ start_m: 1 }] };
+  const [copy] = carryForward([full], 20, ['zone_status', 'polyline', 'traffic_sections']);
+  assert.equal(copy.duration_in_traffic_sec, ok.duration_in_traffic_sec);
+  assert.equal('polyline' in copy, false);
+  assert.equal('traffic_sections' in copy, false);
+  assert.equal(full.polyline, 'abc'); // the real row keeps them
+});

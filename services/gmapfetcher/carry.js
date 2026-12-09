@@ -36,10 +36,15 @@ export function parseFlag(name, value, fallback) {
 // For each OK row observed at T, add a copy of the same reading at T+10, T+20, ... up to the next run.
 // A copy uses only the reading at T (last observation carried forward), so no bin ever sees a later
 // observation. Failed rows are not carried: a failed run leaves its bins empty, as before.
-export function carryForward(rows, intervalMin) {
+// Columns in `dropColumns` are left out of the copies (null in BigQuery): TomTom's route line and raw reply
+// describe the reading itself, so they are stored once, on the real row.
+export function carryForward(rows, intervalMin, dropColumns = []) {
   const out = [];
-  for (const row of rows) {
-    if (row.status !== 'OK') continue;
+  for (const full of rows) {
+    if (full.status !== 'OK') continue;
+    const row = dropColumns.length
+      ? Object.fromEntries(Object.entries(full).filter(([k]) => !dropColumns.includes(k)))
+      : full;
     const t = Date.parse(row.observed_at);
     for (let m = BIN_MIN; m < intervalMin; m += BIN_MIN) {
       const at = new Date(t + m * MINUTE_MS);

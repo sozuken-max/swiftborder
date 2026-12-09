@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { MARKER_ORDER, ZONE_COLUMNS, haversineM, routePoints, splitRoute } from '../zones.js';
+import { MARKER_ORDER, ZONE_COLUMNS, decodePolyline, haversineM, lineConfigId, routePoints, splitRoute } from '../zones.js';
 import { LINE_SETTINGS, ROUTES } from '../routes.js';
 
 // A Woodlands-shaped route going north: BKE, SG checkpoint start and end, border, JB CIQ start and end, JB road.
@@ -217,14 +217,43 @@ test('a stretch of a few metres joins the one before it instead of reading 0 s',
   assert.equal(out.speed_profile.filter((s) => s.zone === 'sg_road').length, 2);
 });
 
-test('the BigQuery schema file defines exactly the columns splitRoute writes', async () => {
-  const schema = JSON.parse(await readFile(new URL('../bq/travel_times_tomtom_zones.json', import.meta.url)));
-  assert.deepEqual(schema.map((c) => c.name), ZONE_COLUMNS);
+test('the raw reply is kept: progress as sent, the polyline, section point indexes', () => {
+  const progress = progressFor(north, SECS);
+  const out = splitRoute({ legs: [asLeg(north)], progress, sections: [
+    { sectionType: 'TRAFFIC', startPointIndex: 2, endPointIndex: 4, delayInSeconds: 5 },
+  ] }, routeN);
+  assert.deepEqual(out.progress[3], { point_index: 3, distance_m: progress[3].distanceInMeters, travel_sec: 430 });
+  assert.equal(out.polyline_points, north.length);
+  const back = decodePolyline(out.polyline);
+  back.forEach((p, i) => {
+    assert.ok(Math.abs(p.lat - north[i].lat) < 1e-6 && Math.abs(p.lng - north[i].lng) < 1e-6);
+  });
+  assert.equal(out.traffic_sections[0].start_point_index, 2);
+  assert.equal(out.traffic_sections[0].end_point_index, 4);
+  // still kept when the split cannot be made
+  const none = splitRoute({ legs: [asLeg(north)] }, routeN);
+  assert.equal(none.zone_status, 'NO_PROGRESS');
+  assert.equal(none.polyline_points, north.length);
+});
+
+test('line_config changes when a marker or a setting changes, and only then', () => {
+  const id = lineConfigId(routeN);
+  assert.match(id, /^[0-9a-f]{12}$/);
+  assert.equal(lineConfigId({ ...routeN, markers: { ...markers } }), id);
+  assert.notEqual(lineConfigId({ ...routeN, markers: { ...markers, border: { at_m: 2000 } } }), id);
+  assert.notEqual(lineConfigId(routeN, { ...LINE_SETTINGS, min_stretch_m: 50 }), id);
+  assert.equal(splitRoute({ legs: [asLeg(north)], progress: progressFor(north, SECS) }, routeN).line_config, id);
+});
+
+test('the BigQuery schema file holds every column splitRoute writes, records field for field', async () => {
+  const schema = JSON.parse(await readFile(new URL('../bq/travel_times_tomtom_line_columns.json', import.meta.url)));
+  const names = schema.map((c) => c.name);
+  for (const c of ZONE_COLUMNS) assert.ok(names.includes(c), c);
   const out = splitRoute({ legs: [asLeg(north)], progress: progressFor(north, SECS), sections: [
     { sectionType: 'TRAFFIC', startPointIndex: 0, endPointIndex: 1, delayInSeconds: 1, simpleCategory: 'JAM' },
   ] }, routeN);
   assert.deepEqual(Object.keys(out).sort(), [...ZONE_COLUMNS].sort());
-  for (const name of ['speed_profile', 'traffic_sections']) {
+  for (const name of ['speed_profile', 'traffic_sections', 'progress']) {
     const fields = schema.find((c) => c.name === name).fields.map((f) => f.name);
     assert.deepEqual(Object.keys(out[name][0]).sort(), fields.sort(), name);
   }

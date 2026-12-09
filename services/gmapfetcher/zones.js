@@ -14,6 +14,7 @@
 // the link, the entry country, whose booths it is waiting for. So a queue on the SG half of the Causeway
 // going north that ends at the JB CIQ is MY's, even though most of it sits in Singapore.
 
+import { createHash } from 'node:crypto';
 import { LINE_SETTINGS } from './routes.js';
 
 export const ZONES = ['sg_road', 'sg_checkpoint', 'link', 'my_checkpoint', 'my_road'];
@@ -25,8 +26,9 @@ export const MARKER_ORDER = {
 };
 const MARKERS = MARKER_ORDER.SG_TO_MY;
 
-// Columns splitRoute adds to a travel_times_tomtom row; bq/travel_times_tomtom_zones.json defines them.
+// Columns splitRoute returns, in the order of bq/travel_times_tomtom_line.json (after the reading's own columns).
 export const ZONE_COLUMNS = [
+  'line_config',
   'zone_status',
   ...MARKERS.map((k) => `${k}_at_m`),
   ...ZONES.flatMap((z) => [`${z}_m`, `${z}_sec`, `${z}_kmh`, `${z}_jam_m`, `${z}_jam_kmh`]),
@@ -34,7 +36,68 @@ export const ZONE_COLUMNS = [
   'queue_delay_my_sec',
   'speed_profile',
   'traffic_sections',
+  'progress',
+  'polyline',
+  'polyline_points',
 ];
+
+// A short id of the marker settings a row was split with (the route's markers and LINE_SETTINGS), so rows
+// split with different settings can be told apart. Changes whenever routes.js changes a marker.
+export function lineConfigId(route, settings = LINE_SETTINGS) {
+  const json = JSON.stringify({ markers: route?.markers ?? null, settings });
+  return createHash('sha256').update(json).digest('hex').slice(0, 12);
+}
+
+// Google's encoded polyline format at 1e6 precision (6 decimals, about 0.1 m): about 6 bytes a point instead of
+// about 45 in JSON. Decode with any polyline library at precision 6, or decodePolyline below.
+export function encodePolyline(points, precision = 6) {
+  const f = 10 ** precision;
+  let out = '';
+  let pLat = 0;
+  let pLng = 0;
+  const enc = (v) => {
+    let x = v < 0 ? ~(v << 1) : v << 1;
+    let s = '';
+    while (x >= 0x20) {
+      s += String.fromCharCode((0x20 | (x & 0x1f)) + 63);
+      x >>= 5;
+    }
+    return s + String.fromCharCode(x + 63);
+  };
+  for (const p of points) {
+    const lat = Math.round(p.lat * f);
+    const lng = Math.round(p.lng * f);
+    out += enc(lat - pLat) + enc(lng - pLng);
+    pLat = lat;
+    pLng = lng;
+  }
+  return out;
+}
+
+export function decodePolyline(str, precision = 6) {
+  const f = 10 ** precision;
+  const pts = [];
+  let i = 0;
+  let lat = 0;
+  let lng = 0;
+  const dec = () => {
+    let result = 0;
+    let shift = 0;
+    let b;
+    do {
+      b = str.charCodeAt(i++) - 63;
+      result |= (b & 0x1f) << shift;
+      shift += 5;
+    } while (b >= 0x20);
+    return result & 1 ? ~(result >> 1) : result >> 1;
+  };
+  while (i < str.length) {
+    lat += dec();
+    lng += dec();
+    pts.push({ lat: lat / f, lng: lng / f });
+  }
+  return pts;
+}
 
 const EARTH_M = 6371008.8;
 const RAD = Math.PI / 180;
@@ -106,15 +169,31 @@ const kmh = (m, sec) => (m > 0 && sec > 0 ? Math.round((m / 1000 / (sec / 3600))
 // Always returns zone_status, speed_profile and traffic_sections when the reply has per-point progress; the
 // markers, zone columns and queue delays only when zone_status is OK. All positions are TomTom metres from
 // the route start (progress distanceInMeters).
+// The raw reply is kept as well (progress, polyline, section point indexes), so the split can be redone in
+// full later, with other markers or another method.
 export function splitRoute(tomtomRoute, route, settings = LINE_SETTINGS) {
-  const out = { zone_status: null, speed_profile: [], traffic_sections: [] };
-  const direction = route?.direction;
   const prog = (tomtomRoute?.progress || []).filter(
     (e) => Number.isInteger(e.pointIndex) && e.distanceInMeters != null && e.travelTimeInSeconds != null
   );
+  const points = prog.length ? routePoints(tomtomRoute.legs, prog[prog.length - 1].pointIndex) : null;
+  // Raw polyline: indexed as pointIndex counts when that could be worked out, else every leg's points as sent.
+  const rawPoints = points || (tomtomRoute?.legs || []).flatMap((l) =>
+    (l.points || []).map((p) => ({ lat: p.latitude, lng: p.longitude })));
+  const out = {
+    line_config: lineConfigId(route, settings),
+    zone_status: null,
+    speed_profile: [],
+    traffic_sections: [],
+    progress: prog.map((e) => ({
+      point_index: e.pointIndex,
+      distance_m: e.distanceInMeters,
+      travel_sec: e.travelTimeInSeconds,
+    })),
+    polyline: rawPoints.length ? encodePolyline(rawPoints) : null,
+    polyline_points: rawPoints.length,
+  };
+  const direction = route?.direction;
   if (prog.length < 2) return { ...out, zone_status: 'NO_PROGRESS' };
-
-  const points = routePoints(tomtomRoute.legs, prog[prog.length - 1].pointIndex);
   if (!points) return { ...out, zone_status: 'POINT_INDEX_MISMATCH' };
   const cum = cumulative(points);
 
@@ -237,6 +316,8 @@ export function splitRoute(tomtomRoute, route, settings = LINE_SETTINGS) {
     const side = sideOf(head);
     const sec = secAt(b) - secAt(a);
     out.traffic_sections.push({
+      start_point_index: s.startPointIndex,
+      end_point_index: s.endPointIndex,
       start_m: Math.round(a),
       end_m: Math.round(b),
       length_m: Math.round(b - a),

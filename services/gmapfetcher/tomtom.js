@@ -1,6 +1,6 @@
 // Pure helpers for the TomTom Routing API; no network or Google client imports, so tests run without npm install.
 
-import { splitRoute } from './zones.js';
+import { ZONE_COLUMNS, splitRoute } from './zones.js';
 
 export const TOMTOM_ROUTING_URL = 'https://api.tomtom.com/routing/1/calculateRoute';
 
@@ -38,9 +38,7 @@ export function tomtomUrl(route, key) {
 //   duration_in_traffic_sec = travelTimeInSeconds (live traffic)
 //   duration_sec            = noTrafficTravelTimeInSeconds (free flow; Google's `duration` is a
 //                             typical-traffic time, so congestion_ratio is not comparable across providers)
-// With `route` (a routes.js entry: direction, markers), a 200 reply also gets the line columns of
-// zones.js splitRoute; zone_status says whether the split worked.
-export function applyTomTomResponse(row, httpStatus, body, route = null) {
+export function applyTomTomResponse(row, httpStatus, body) {
   const out = { ...row };
 
   if (httpStatus !== 200) {
@@ -51,7 +49,6 @@ export function applyTomTomResponse(row, httpStatus, body, route = null) {
   }
 
   const summary = body?.routes?.[0]?.summary;
-  if (route && body?.routes?.[0]) Object.assign(out, splitRoute(body.routes[0], route));
   if (!summary) {
     out.status = 'NO_ROUTE';
     return out;
@@ -70,6 +67,28 @@ export function applyTomTomResponse(row, httpStatus, body, route = null) {
   out.speed_kmh =
     distanceM && trafficSec ? +((distanceM / 1000) / (trafficSec / 3600)).toFixed(2) : null;
   return out;
+}
+
+// TomTom summary times the base columns do not keep (duration_sec already holds the free-flow time).
+export const SUMMARY_COLUMNS = ['historic_traffic_sec', 'live_incidents_sec', 'traffic_delay_sec', 'traffic_length_m'];
+
+// Every column 1.6.0 adds to travel_times_tomtom, in the order of bq/travel_times_tomtom_line_columns.json.
+export const LINE_COLUMNS = [...SUMMARY_COLUMNS, ...ZONE_COLUMNS];
+
+// The 1.6.0 columns for one reply: TomTom's other summary times and the route laid out as a line (zones.js),
+// raw progress and polyline included. Null unless the reply is a 200 with a route; set on OFF_ROUTE readings
+// too, so a detour keeps its shape. `route` is the routes.js entry.
+export function tomtomLineColumns(httpStatus, body, route) {
+  const r = body?.routes?.[0];
+  if (httpStatus !== 200 || !r) return null;
+  const sum = r.summary || {};
+  return {
+    historic_traffic_sec: sum.historicTrafficTravelTimeInSeconds ?? null,
+    live_incidents_sec: sum.liveTrafficIncidentsTravelTimeInSeconds ?? null,
+    traffic_delay_sec: sum.trafficDelayInSeconds ?? null,
+    traffic_length_m: sum.trafficLengthInMeters ?? null,
+    ...splitRoute(r, route),
+  };
 }
 
 // An OK row whose distance is outside expectedM +/- tolerance becomes OFF_ROUTE: kept in BigQuery with its

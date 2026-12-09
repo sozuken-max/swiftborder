@@ -100,6 +100,20 @@ from the start at points along the route). It is still one call per route, so th
 change. [`zones.js`](zones.js) lays each reading out as a line in metres from the route start, so a queue's
 length and speed are kept, not averaged into a zone.
 
+**Where:** new columns on `causeway.travel_times_tomtom` (schema
+[`bq/travel_times_tomtom_line_columns.json`](bq/travel_times_tomtom_line_columns.json)), set on every TomTom
+reply that has a route, `OK` or `OFF_ROUTE` (a detour keeps its shape). Carried-forward copies leave them null,
+so the raw reply is stored once. Nothing that reads the table today selects them.
+
+- **Raw reply, so the split can be redone later:** `progress` (TomTom's distance and time at points, as sent),
+  `polyline` (the route, Google encoded polyline at precision 6, indexed as TomTom's point indexes count; any
+  polyline library decodes it, or `decodePolyline` in `zones.js`), `polyline_points`, and each queue's
+  `start_point_index` / `end_point_index`. With these, old rows can be re-split with new markers or placed on a
+  map.
+- **TomTom summary times** the table did not keep (`duration_sec` already holds free flow): `historic_traffic_sec`
+  (typical traffic for this time), `live_incidents_sec`, `traffic_delay_sec`, `traffic_length_m`.
+- **`line_config`:** a 12-character id of the marker settings the row was split with (`routes.js` markers and
+  `LINE_SETTINGS`). It changes whenever a marker moves, so rows split differently can be told apart.
 - **Five markers**, set per route and direction in [`routes.js`](routes.js) (`markers`): where the car enters
   and leaves each checkpoint, and the border. Stored on every row as `sg_checkpoint_start_at_m`,
   `sg_checkpoint_end_at_m`, `border_at_m`, `my_checkpoint_start_at_m`, `my_checkpoint_end_at_m` (TomTom metres
@@ -151,16 +165,19 @@ whether the zone times add up to `duration_in_traffic_sec` on a real reply. The 
 is not documented either: the parser takes the layout that matches the last index and sets
 `POINT_INDEX_MISMATCH` otherwise. Check `zone_status` on the first rows after the deploy.
 
-Schema step, **before** this version runs (the code also falls back: on "no such field" it inserts the rows
-again without the new columns and logs a warning, so a late step loses the split, not the rows):
+Add the columns once, **before** the deploy if possible. If they are missing, the fetcher inserts the rows again
+without them and logs a warning, so readings are kept but their line data is lost until the step is done.
+From the repo root:
 
 ```bash
 bq show --schema --format=json swiftborder:causeway.travel_times_tomtom \
-  | jq --slurpfile add services/gmapfetcher/bq/travel_times_tomtom_zones.json '. + $add[0]' > /tmp/tt_tomtom_zones.json
-bq update swiftborder:causeway.travel_times_tomtom /tmp/tt_tomtom_zones.json
+  | jq --slurpfile add services/gmapfetcher/bq/travel_times_tomtom_line_columns.json '. + $add[0]' > /tmp/tt_tomtom_line.json
+bq update swiftborder:causeway.travel_times_tomtom /tmp/tt_tomtom_line.json
 ```
 
-Then create the view by running `data/sql/bigquery/causeway/v_tomtom_zones.sql` in the console (location US).
+Then create the view by running `data/sql/bigquery/causeway/v_tomtom_zones.sql` (location US). Size: about 5-15 KB
+a real row with the polyline, so about 50-130 MB a month at 4 routes every 20 minutes; streaming inserts are
+billed at about USD 0.01 per 200 MB.
 
 One-time setup before turning it on (the table must exist, or every TomTom insert fails):
 

@@ -1,15 +1,15 @@
 -- TomTom readings laid out as a line, one row per real reading: checkpoint and border markers, five zones,
 -- and the longest queue. Written 2026-12-09 for services/gmapfetcher 1.6.0 (zones.js). Run in location US.
--- Needs the 1.6.0 columns on causeway.travel_times_tomtom (services/gmapfetcher/bq/travel_times_tomtom_zones.json).
--- Rows from before 1.6.0, and rows without markers (zone_status other than OK), are left out.
--- Real readings only: carried-forward copies are dropped. Not used by training or forecast-api.
+-- Needs the 1.6.0 columns on causeway.travel_times_tomtom (services/gmapfetcher/bq/travel_times_tomtom_line_columns.json).
+-- Real OK readings with all markers placed (zone_status = 'OK') only; carried-forward copies have no line
+-- columns and are dropped. Not used by training or forecast-api.
 --
 -- Zones (same names both ways): sg_road, sg_checkpoint, link (first checkpoint's end to the second one's start),
 -- my_checkpoint, my_road. <zone>_jam_m / _jam_kmh are the part inside a TomTom queue and its speed. A queue
 -- belongs to whoever holds its front end (traffic_sections.side); in the link, the entry country.
 -- bottleneck_side: the side holding more queue delay; NONE below 60 s of delay in all (a chosen threshold,
 -- not a measured one). main_queue_*: the longest queue on the reading. The full line stays in the table's
--- speed_profile and traffic_sections.
+-- speed_profile, traffic_sections, progress and polyline.
 
 CREATE OR REPLACE VIEW `swiftborder.causeway.v_tomtom_zones`
 AS
@@ -26,10 +26,13 @@ SELECT
   route_id,
   IF(STARTS_WITH(route_id, 'tuas_'), 'tuas', 'woodlands') AS crossing,
   direction,
+  line_config,
   observed_at,
   observed_at_sgt,
   distance_m,
   duration_in_traffic_sec,
+  duration_sec AS no_traffic_sec,
+  historic_traffic_sec,
   sg_checkpoint_start_at_m,
   sg_checkpoint_end_at_m,
   border_at_m,

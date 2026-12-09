@@ -4,9 +4,8 @@ import { BigQuery } from '@google-cloud/bigquery';
 import { Storage } from '@google-cloud/storage';
 import { fillMidpoints } from './snapshot.js';
 import { CARRY_TAG, carryForward, parseFlag, parseInterval, toSgtParts } from './carry.js';
-import { applyTomTomResponse, flagOffRoute, tomtomUrl } from './tomtom.js';
+import { LINE_COLUMNS, applyTomTomResponse, flagOffRoute, tomtomLineColumns, tomtomUrl } from './tomtom.js';
 import { routesFor } from './routes.js';
-import { ZONE_COLUMNS } from './zones.js';
 
 const MAPS_KEY = process.env.GOOGLE_MAPS_API_KEY;
 const TOMTOM_KEY = process.env.TOMTOM_API_KEY;
@@ -118,7 +117,14 @@ async function fetchTomTomRoute(route, observedAt) {
   try {
     const res = await fetch(tomtomUrl(route, TOMTOM_KEY), { signal: AbortSignal.timeout(10000) });
     const body = await res.json().catch(() => null);
-    return flagOffRoute(applyTomTomResponse(row, res.status, body, route), route.tomtom_expected_m);
+    const out = flagOffRoute(applyTomTomResponse(row, res.status, body), route.tomtom_expected_m);
+    // 1.6.0 columns (route line, raw reply). A failure here must not lose the reading.
+    try {
+      Object.assign(out, tomtomLineColumns(res.status, body, route));
+    } catch (err) {
+      console.error(`[tomtom] line split failed for ${route.route_id}:`, String(err?.message || err));
+    }
+    return out;
   } catch (err) {
     // The key is in the URL; keep it out of BigQuery and the logs.
     row.error_message = String(err?.message || err).split(TOMTOM_KEY).join('***').slice(0, 1000);
@@ -147,8 +153,8 @@ const PROVIDERS = [
     routes: routesFor('tomtom'),
     table: TOMTOM_BQ_TABLE,
     snapshotObject: TOMTOM_SNAPSHOT_OBJECT,
-    // Added in 1.6.0. If the table does not have them yet, the rows are inserted without them.
-    optionalColumns: ZONE_COLUMNS,
+    // Added in 1.6.0: left out of carried-forward copies, and dropped (with a warning) if the table lacks them.
+    lineColumns: LINE_COLUMNS,
   },
 ];
 
@@ -200,14 +206,15 @@ async function writeSnapshot(observedAt, routes, table, snapshotObject) {
 }
 
 // Insert rows; if BigQuery rejects them only because the table lacks columns in `optionalColumns`
-// ("no such field"), insert them again without those columns, so a schema step done late loses no rows.
+// ("no such field"), insert them again without those columns, so a schema step done late loses no readings.
+// insertAll writes nothing when a row is rejected, so the retry cannot duplicate rows.
 async function insertRows(table, rows, optionalColumns, name) {
   try {
     await table.insert(rows);
   } catch (err) {
     const detail = err?.errors ? JSON.stringify(err.errors) : '';
     if (!optionalColumns?.length || !/no such field/i.test(detail)) throw err;
-    console.warn(`[${name}] table lacks the new columns, inserting without them:`, detail.slice(0, 500));
+    console.warn(`[${name}] table lacks the 1.6.0 columns, inserting without them:`, detail.slice(0, 500));
     const strip = (r) => Object.fromEntries(Object.entries(r).filter(([k]) => !optionalColumns.includes(k)));
     await table.insert(rows.map(strip));
   }
@@ -219,11 +226,11 @@ async function runProvider(p, observedAt) {
   if (!p.key) return { error: `${p.keyVar} not set` };
 
   const rows = await Promise.all(p.routes.map((r) => p.fetchRoute(r, observedAt)));
-  const carried = carryForward(rows, FETCH_INTERVAL_MIN);
+  const carried = carryForward(rows, FETCH_INTERVAL_MIN, p.lineColumns);
 
   const table = bigquery.dataset(BQ_DATASET).table(p.table);
   try {
-    await insertRows(table, [...rows, ...carried], p.optionalColumns, p.name);
+    await insertRows(table, [...rows, ...carried], p.lineColumns, p.name);
   } catch (err) {
     const detail = err?.errors
       ? JSON.stringify(err.errors).slice(0, 2000)
@@ -255,10 +262,14 @@ async function runProvider(p, observedAt) {
       distance_m: r.distance_m,
       duration_in_traffic_sec: r.duration_in_traffic_sec,
       speed_kmh: r.speed_kmh,
-      zone_status: r.zone_status,
-      queue_delay_sg_sec: r.queue_delay_sg_sec,
-      queue_delay_my_sec: r.queue_delay_my_sec,
     })),
+    ...(p.lineColumns ? { lines: rows.map((r) => ({
+      route_id: r.route_id,
+      zone_status: r.zone_status ?? null,
+      queues: r.traffic_sections?.length ?? null,
+      queue_delay_sg_sec: r.queue_delay_sg_sec ?? null,
+      queue_delay_my_sec: r.queue_delay_my_sec ?? null,
+    })) } : {}),
   };
 }
 

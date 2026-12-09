@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyTomTomResponse, flagOffRoute, tomtomUrl } from '../tomtom.js';
+import { LINE_COLUMNS, applyTomTomResponse, flagOffRoute, tomtomLineColumns, tomtomUrl } from '../tomtom.js';
+import { readFile } from 'node:fs/promises';
 import { parseFlag } from '../carry.js';
 import { ROUTES } from '../routes.js';
 
@@ -95,14 +96,16 @@ test('OK reply fills the same columns as a Distance Matrix row', () => {
   assert.equal(base.status, 'ERROR'); // input untouched
 });
 
-test('with a route, an OK reply also gets the line columns; without one, none', () => {
+test('a reply with a route also gives the 1.6.0 columns, matching the schema file', async () => {
   // jb_to_woodlands as configured: origin, its five markers in travel order, destination
   const r = ROUTES.find((x) => x.route_id === 'jb_to_woodlands');
   const order = ['my_checkpoint_start', 'my_checkpoint_end', 'border', 'sg_checkpoint_start', 'sg_checkpoint_end'];
   const pts = [r.origin, ...order.map((k) => r.markers[k]), r.destination].map((p) => ({ latitude: p.lat, longitude: p.lng }));
   const body = {
     routes: [{
-      summary: { lengthInMeters: 6600, travelTimeInSeconds: 1500, noTrafficTravelTimeInSeconds: 600 },
+      summary: { lengthInMeters: 6600, travelTimeInSeconds: 1500, noTrafficTravelTimeInSeconds: 600,
+        historicTrafficTravelTimeInSeconds: 900, liveTrafficIncidentsTravelTimeInSeconds: 1450,
+        trafficDelayInSeconds: 900, trafficLengthInMeters: 2100 },
       legs: [{ points: pts }],
       progress: [
         { pointIndex: 0, distanceInMeters: 0, travelTimeInSeconds: 0 },
@@ -111,19 +114,26 @@ test('with a route, an OK reply also gets the line columns; without one, none', 
       sections: [{ sectionType: 'TRAFFIC', startPointIndex: 0, endPointIndex: 1, delayInSeconds: 700 }],
     }],
   };
-  const out = applyTomTomResponse(base, 200, body, r);
-  assert.equal(out.status, 'OK');
-  assert.equal(out.duration_in_traffic_sec, 1500);
-  assert.equal(out.zone_status, 'OK');
-  const sum = out.my_road_m + out.my_checkpoint_m + out.link_m + out.sg_checkpoint_m + out.sg_road_m;
-  assert.ok(Math.abs(sum - 6600) <= 2); // each zone rounded to whole metres
-  assert.equal(out.queue_delay_my_sec, 700);
-  assert.equal(out.traffic_sections[0].head_zone, 'my_road');
-  assert.equal(out.traffic_sections[0].side, 'MY');
+  const main = applyTomTomResponse(base, 200, body);
+  assert.equal(main.status, 'OK');
+  assert.equal(main.zone_status, undefined); // the base parse is unchanged
 
-  const plain = applyTomTomResponse(base, 200, body);
-  assert.equal(plain.zone_status, undefined);
-  assert.equal(applyTomTomResponse(base, 403, null, r).zone_status, undefined);
+  const line = tomtomLineColumns(200, body, r);
+  assert.equal(line.historic_traffic_sec, 900);
+  assert.equal(line.traffic_length_m, 2100);
+  assert.equal(line.zone_status, 'OK');
+  const sum = line.my_road_m + line.my_checkpoint_m + line.link_m + line.sg_checkpoint_m + line.sg_road_m;
+  assert.ok(Math.abs(sum - 6600) <= 2); // each zone rounded to whole metres
+  assert.equal(line.queue_delay_my_sec, 700);
+  assert.equal(line.traffic_sections[0].side, 'MY');
+
+  const schema = JSON.parse(await readFile(new URL('../bq/travel_times_tomtom_line_columns.json', import.meta.url)));
+  assert.deepEqual(schema.map((c) => c.name), LINE_COLUMNS);
+  assert.deepEqual(Object.keys(line).sort(), [...LINE_COLUMNS].sort());
+
+  // No route, no columns.
+  assert.equal(tomtomLineColumns(403, body, r), null);
+  assert.equal(tomtomLineColumns(200, { routes: [] }, r), null);
 });
 
 test('HTTP error keeps the row with the status and message', () => {
