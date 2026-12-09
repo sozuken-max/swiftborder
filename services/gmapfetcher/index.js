@@ -4,7 +4,7 @@ import { BigQuery } from '@google-cloud/bigquery';
 import { Storage } from '@google-cloud/storage';
 import { fillMidpoints } from './snapshot.js';
 import { CARRY_TAG, carryForward, parseFlag, parseInterval, toSgtParts } from './carry.js';
-import { RAW_COLUMNS, applyTomTomResponse, flagOffRoute, tomtomRawColumns, tomtomUrl } from './tomtom.js';
+import { RAW_COLUMNS, applyTomTomResponse, flagOffRoute, tomtomDestination, tomtomRawColumns, tomtomUrl } from './tomtom.js';
 import { routesFor } from './routes.js';
 import { buildRouteMap, parseHours } from './routemap.js';
 
@@ -119,7 +119,9 @@ async function fetchRoute(route, observedAt) {
 }
 
 async function fetchTomTomRoute(route, observedAt) {
-  const row = { ...baseRow(route, observedAt), provider: 'tomtom' };
+  // dest_lat / dest_lng: the end TomTom was given, which can differ from Google's (routes.js tomtom_destination).
+  const end = tomtomDestination(route);
+  const row = { ...baseRow(route, observedAt), dest_lat: end.lat, dest_lng: end.lng, provider: 'tomtom' };
 
   try {
     const res = await fetch(tomtomUrl(route, TOMTOM_KEY), { signal: AbortSignal.timeout(10000) });
