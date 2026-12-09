@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MODELS, calibratedSec, calibratePoint, calibrateReading, coefficients, placeExtra } from '../calibration.js';
+import { MODELS, PLACEMENT, calibratedSec, calibratePoint, calibrateReading, coefficients, placeExtra } from '../calibration.js';
 import { routesFor } from '../routes.js';
 
 test('every TomTom route has a model covering all 24 hours, weekday and weekend', () => {
@@ -37,23 +37,24 @@ const METRES = 4000;
 const total = (segs) => segs.reduce((n, [a, b, kmh]) => n + ((b - a) * METRES) / (kmh / 3.6), 0);
 const ZONES = [{ from: 0.5, to: 0.6 }];
 
-test('placeExtra: the queue grows back from the checkpoint; the road behind keeps its speed', () => {
+test('placeExtra: the queue grows back from the checkpoint and slows; the road behind keeps its speed', () => {
   // 0-0.4 at 72 km/h, a 400 m queue at 6 km/h up to the checkpoint, the checkpoint, then 72 km/h.
   const segs = [[0, 0.4, 72], [0.4, 0.5, 6], [0.5, 0.6, 12], [0.6, 1, 72]];
   const out = placeExtra(segs, METRES, 300, ZONES);
   assert.ok(Math.abs(total(out) - (total(segs) + 300)) < 2, `${total(out)} vs ${total(segs) + 300}`);
-  // 300 s at 6 km/h instead of 72: (1/1.667 - 1/20) s/m -> 545 m more queue, from 0.4 back to about 0.264.
-  const q = out.filter(([, , kmh]) => kmh === 6);
-  assert.equal(q.length, 1);
-  assert.ok(Math.abs(q[0][0] - (0.4 - 545 / METRES)) < 0.002, JSON.stringify(out));
-  assert.equal(q[0][1], 0.5);
-  assert.deepEqual(out[0], [0, q[0][0], 72]); // behind the queue: TomTom's speed
+  // lengthShare of 300 s at 6 km/h instead of 72: 0.55 s/m more, so the queue starts this far back.
+  const grown = (300 * PLACEMENT.lengthShare) / (3.6 / 6 - 3.6 / 72);
+  const queue = out.filter(([a, b, kmh]) => kmh < 30 && b <= 0.5);
+  assert.ok(Math.abs(queue[0][0] - (0.4 - grown / METRES)) < 0.002, JSON.stringify(out));
+  assert.equal(queue[queue.length - 1][1], 0.5);
+  assert.ok(queue.every(([, , kmh]) => kmh < 6), 'the rest slows the queue');
+  assert.deepEqual(out[0], [0, queue[0][0], 72]); // behind the queue: TomTom's speed
   assert.deepEqual(out.slice(-2), [[0.5, 0.6, 12], [0.6, 1, 72]]); // checkpoint and road after: unchanged
 });
 
 test('placeExtra: a road all queue sends the rest into the checkpoint; no queue sends all of it there', () => {
   const full = placeExtra([[0, 0.5, 6], [0.5, 0.6, 12], [0.6, 1, 72]], METRES, 600, ZONES);
-  assert.deepEqual(full[0], [0, 0.5, 6]);
+  assert.ok(full[0][0] === 0 && full[0][1] === 0.5 && full[0][2] < 6, 'all queue already: it only slows');
   assert.ok(full[1][2] < 12 && full[2][2] === 72, JSON.stringify(full));
   assert.ok(Math.abs(total(full) - (total([[0, 0.5, 6], [0.5, 0.6, 12], [0.6, 1, 72]]) + 600)) < 2);
 
@@ -65,8 +66,10 @@ test('placeExtra: a road all queue sends the rest into the checkpoint; no queue 
 
 test('placeExtra: a queue already back to the start fills the checkpoint to 1 km/h, then slows the queue', () => {
   const segs = [[0, 0.5, 6], [0.5, 0.6, 12], [0.6, 1, 25]];
-  const out = placeExtra(segs, METRES, 1500, ZONES); // 400 m of checkpoint at 1 km/h holds 1,440 s, 120 s already
-  assert.ok(Math.abs(total(out) - (total(segs) + 1500)) < 2, JSON.stringify(out));
+  // The length part (0.7 x 2,000 s) cannot grow the queue; 400 m of checkpoint at 1 km/h holds 1,440 s, 120 s
+  // already, so 80 s spill over to the queue on top of its own 600.
+  const out = placeExtra(segs, METRES, 2000, ZONES);
+  assert.ok(Math.abs(total(out) - (total(segs) + 2000)) < 2, JSON.stringify(out));
   assert.deepEqual(out[1], [0.5, 0.6, 1]);
   assert.ok(out[0][2] < 6, 'the queue takes the rest');
   assert.deepEqual(out[2], [0.6, 1, 25], 'the road after the checkpoint is not a queue');
@@ -77,7 +80,7 @@ test('placeExtra: two checkpoints share the time by their queue time; no checkpo
   const segs = [[0, 0.25, 60], [0.25, 0.3, 5], [0.3, 0.35, 10], [0.35, 0.7, 60], [0.7, 0.8, 5], [0.8, 0.85, 10], [0.85, 1, 60]];
   const out = placeExtra(segs, METRES, 400, zones);
   assert.ok(Math.abs(total(out) - (total(segs) + 400)) < 2);
-  const queueLen = (from, to) => out.filter(([a, b, k]) => k === 5 && a >= from && b <= to).reduce((n, [a, b]) => n + b - a, 0);
+  const queueLen = (from, to) => out.filter(([a, b, k]) => k < 30 && a >= from && b <= to).reduce((n, [a, b]) => n + b - a, 0);
   // The second queue is twice as long, so it grows by about twice as much.
   const g1 = queueLen(0, 0.3) - 0.05;
   const g2 = queueLen(0.35, 0.8) - 0.1;

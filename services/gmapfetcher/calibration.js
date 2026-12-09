@@ -91,7 +91,11 @@ const round4 = (v) => Math.round(v * 10000) / 10000; // shares, as routemap.js (
 //   queueKmh     the speed a grown queue is drawn at: TomTom's own queue speed on that road (its length over its
 //                time), kept within [min, max]
 //   checkpointMinKmh  the slowest a checkpoint is drawn (the website treats anything under 0.5 km/h as 0.5)
-export const PLACEMENT = { slowKmh: 30, minQueueSec: 60, queueKmh: { min: 4, max: 15 }, checkpointMinKmh: 1 };
+//   lengthShare  of a road's extra time, the part that makes its queue longer; the rest makes the whole queue
+//                slower. 0.7 put the SG -> JB queue's tail where Google Maps' traffic layer ended it at about
+//                22:00 SGT on 2026-12-09 (about 1.5 km back from the checkpoint; all into length gave 1.9 km,
+//                0.6 gave 1.4). One view, read by eye: a display choice, not a fit.
+export const PLACEMENT = { slowKmh: 30, minQueueSec: 60, queueKmh: { min: 4, max: 15 }, checkpointMinKmh: 1, lengthShare: 0.7 };
 
 const secOf = (metres, kmh) => metres / (Math.max(kmh, 0.5) / 3.6);
 
@@ -108,10 +112,10 @@ function splitAt(segs, x) {
 // The calibrated time minus TomTom's, `extra` seconds, placed on `segs` (shares of `metres`), checkpoints at
 // `zones` ({ from, to } shares, in route order). The route keeps its length, so time can only be added as speed:
 //   1. Each road into a checkpoint with a queue (at least minQueueSec under slowKmh) takes a share of the extra
-//      time in proportion to its queue time. Its queue grows back from the checkpoint: stretch by stretch,
-//      walking away from the checkpoint, anything faster than the queue speed is set to it, until its share is
-//      used. Queues grow at their tail, so this is where the time TomTom misses most likely is (the queue past
-//      a fixed route start, or traffic TomTom reads as moving). The road behind keeps TomTom's speed.
+//      time in proportion to its queue time. lengthShare of it grows the queue back from the checkpoint: stretch
+//      by stretch, walking away from the checkpoint, anything faster than the queue speed is set to it, until
+//      that part is used. The rest slows the whole queue, grown part included, evenly. So the extra time is both
+//      a longer queue and a slower one, as on Google's map. The road behind keeps TomTom's speed.
 //   2. What a road cannot hold (it is all queue back to the previous checkpoint or the route's start), and all
 //      of it when no road has a queue (e.g. at night), is time inside the checkpoints: booths TomTom has no road
 //      through. The checkpoint is drawn at one even speed, no slower than checkpointMinKmh.
@@ -148,7 +152,8 @@ export function placeExtra(segs, metres, extra, zones = []) {
 
   // 1. Grow each queue back from its checkpoint.
   for (const r of queued) {
-    let budget = (extra * r.queueSec) / total;
+    const share = (extra * r.queueSec) / total;
+    let budget = share * PLACEMENT.lengthShare;
     const vq = Math.min(PLACEMENT.queueKmh.max, Math.max(PLACEMENT.queueKmh.min, r.queueKmh));
     for (let i = out.length - 1; i >= 0 && budget > 0; i--) {
       const [a, b, kmh] = out[i];
@@ -165,6 +170,14 @@ export function placeExtra(segs, metres, extra, zones = []) {
       }
     }
     left.set(r.zone, left.get(r.zone) + budget);
+    // The rest of this road's share slows its whole queue (grown part included) evenly.
+    const slow = share * (1 - PLACEMENT.lengthShare);
+    const inQueue = ([a, b, kmh]) => a >= r.from && b <= r.to && kmh < PLACEMENT.slowKmh;
+    const qSec = out.filter(inQueue).reduce((n, [a, b, kmh]) => n + secOf((b - a) * metres, kmh), 0);
+    if (slow > 0 && qSec > 0) {
+      const f = qSec / (qSec + slow);
+      out = out.map((p) => (inQueue(p) ? [p[0], p[1], p[2] * f] : p));
+    }
   }
 
   // 2. Time inside the checkpoints: one even speed per checkpoint, no slower than checkpointMinKmh.

@@ -16,8 +16,8 @@
 // Data: route-map-tomtom.json, written by gmapfetcher every run (services/gmapfetcher/routemap.js): per route the
 // newest route line, its checkpoints as shares of the route, and every reading of the last ROUTE_MAP_HOURS.
 // Its times and speeds are already calibrated by the fetcher (services/gmapfetcher/calibration.js): TomTom's time
-// scaled toward checkpoint.sg's crossing times, the extra time drawn as a longer queue behind each checkpoint (or
-// as time inside it when there is no queue), so the stretches add up to the total. This file does no calibration
+// scaled toward checkpoint.sg's crossing times, the extra time drawn as a longer and slower queue behind each
+// checkpoint (or as time inside it when there is no queue), so the stretches add up to the total. This file does no calibration
 // of its own; it draws what the file holds. sec_raw is TomTom's own.
 // Base map: OpenFreeMap vector tiles (OpenStreetMap data, no key), drawn by MapLibre GL in a dark style of our own.
 // Loaded after app.js and uses its congestionLevel() for the minutes, so colours match the summary cards.
@@ -354,7 +354,7 @@
         range.setAttribute('aria-label', 'Reading time');
         const when = el('output', 'rm-when');
         controls.append(play, range, when);
-        const note = el('p', 'rm-note', `Colour is speed: green ${CFG.speedKmh.fast} km/h or more, yellow ${CFG.speedKmh.slow}-${CFG.speedKmh.fast}, orange ${CFG.speedKmh.crawl}-${CFG.speedKmh.slow}, red under ${CFG.speedKmh.crawl}, deep maroon under ${CFG.speedKmh.stopped}. On a road into a checkpoint anything not green is the queue: traffic under ${CFG.speedKmh.fast} km/h up to the checkpoint, coloured by its speed, with the road behind it green; one colour all along is "back to back". Each direction has two labels, one per checkpoint: the queue's length, speed and minutes, or in green, "No queue" and the road's length and minutes. Tap a label or a line for that leg's minutes over the last ${CFG.playbackHours} hours; tap a direction's banner to focus on it. Speeds from TomTom. Minutes are TomTom's scaled to match checkpoint.sg's crossing times; the extra minutes are drawn as a longer queue back from each checkpoint at the queue's own speed (inside the checkpoint when there is no queue), so the parts still add up. Base map from OpenStreetMap.`);
+        const note = el('p', 'rm-note', `Colour is speed: green ${CFG.speedKmh.fast} km/h or more, yellow ${CFG.speedKmh.slow}-${CFG.speedKmh.fast}, orange ${CFG.speedKmh.crawl}-${CFG.speedKmh.slow}, red under ${CFG.speedKmh.crawl}, deep maroon under ${CFG.speedKmh.stopped}. On a road into a checkpoint anything not green is the queue: traffic under ${CFG.speedKmh.fast} km/h up to the checkpoint, coloured by its speed, with the road behind it green; one colour all along is "back to back". Each direction has two labels, one per checkpoint: the queue's length, speed and minutes, or in green, "No queue" and the road's length and minutes. Tap a label or a line for that leg's minutes over the last ${CFG.playbackHours} hours; tap a direction's banner to focus on it. Speeds from TomTom. Minutes are TomTom's scaled to match checkpoint.sg's crossing times; the extra minutes make each checkpoint's queue longer and slower (or are time inside the checkpoint when there is no queue), so the parts still add up. Base map from OpenStreetMap.`);
         foot.append(legend, hint, controls, note);
         const msg = el('div', 'rm-msg');
         msg.hidden = true;

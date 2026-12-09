@@ -124,9 +124,11 @@ fails does not stop the other; the run then returns 500.
   chart for 8 days (Woodlands) and 3 days (Tuas), which is checkpoint.sg's estimate, not a measured crossing
   ([`eval/studies/tomtom_calibration.py`](../../eval/studies/tomtom_calibration.py); results in
   [`docs/findings.md`](../../docs/findings.md)). Distance is fixed, so the extra time has to be slower road.
-  `placeExtra` puts it where queues grow: each road into a checkpoint with a queue (a minute or more under
-  30 km/h) takes a share in proportion to its queue time, and its queue grows back from the checkpoint at
-  TomTom's own queue speed (4-15 km/h) while the road behind keeps TomTom's speed. What a road cannot hold, and
+  `placeExtra` puts it in the queues: each road into a checkpoint with a queue (a minute or more under
+  30 km/h) takes a share in proportion to its queue time. 70% of that share grows its queue back from the
+  checkpoint at TomTom's own queue speed (4-15 km/h) and 30% slows the whole queue, so the queue gets both
+  longer and slower; the road behind keeps TomTom's speed. 70/30 (`PLACEMENT.lengthShare`) put the SG -> JB
+  queue's tail where Google Maps' traffic layer ended it at 22:00 SGT on 2026-12-09, read by eye from one view. What a road cannot hold, and
   all of it when there is no queue, is time inside the checkpoints. The stretches add up to the calibrated
   total. A first version slowed every stretch by the same factor: the free-flowing road turned yellow while the
   queue stayed TomTom's short one, unlike Google's map of the same minute. Only the public JSON is calibrated:
