@@ -25,7 +25,7 @@ sits on the right carriageway, not a TomTom or Google reading.
 | `route_id` | Crossing | Direction | Providers | Start, end | OSRM length |
 | --- | --- | --- | --- | --- | --- |
 | `mandai_to_shell_jb` | Woodlands | `SG_TO_MY` | Google, TomTom | Mandai Rd, Shell after the JB checkpoint; TomTom pinned on the BKE just before the Woodlands Checkpoint, on a car lane inside it (1.7.1), and on the JB CIQ exit ramp, and from 1.7.1 ends on Jalan Lingkaran Dalam (188) about 100 m further on (`tomtom_destination`) | Google's end 7,343 m; TomTom's 7,194 m (OSRM, with or without the ramp pin) |
-| `jb_to_woodlands` | Woodlands | `MY_TO_SG` | Google, TomTom | JB approach, after Woodlands Checkpoint; TomTom pinned on the JB highway, the Causeway southbound and, from 1.7.1, a car lane inside the Woodlands Checkpoint (two from 1.7.2), and from 1.7.3 ends on the BKE about 550 m further on (`tomtom_destination`) | Google's end 6,655 m; TomTom's 7,203 m (OSRM, with all four pins) |
+| `jb_to_woodlands` | Woodlands | `MY_TO_SG` | Google, TomTom | JB approach, after Woodlands Checkpoint; TomTom pinned on the JB highway, the Causeway southbound and, from 1.7.1, a car lane inside the Woodlands Checkpoint (two from 1.7.2), and from 1.7.3 ends on the BKE about 550 m further on (`tomtom_destination`) | Google's end 6,655 m; TomTom's 7,207 m (OSRM, with all four pins) |
 | `tuas_sg_to_my` | Tuas | `SG_TO_MY` | TomTom | AYE westbound (1.328305, 103.657788) ~3.1 km before the Tuas Checkpoint fork, E3 just after Sultan Abu Bakar CIQ (Tanjung Kupang); pinned on the bridge's westbound side | 9,108 m with heading 313 |
 | `tuas_my_to_sg` | Tuas | `MY_TO_SG` | TomTom | E3 southbound ~3 km before Sultan Abu Bakar CIQ, AYE just after Tuas Checkpoint; pinned on the bridge's eastbound side | 9,370 m with heading 216 |
 
@@ -45,6 +45,8 @@ sits on the right carriageway, not a TomTom or Google reading.
   the towards-Singapore line passed its pin (which is where the zones split, before the booths) and then ran down
   the west side of the arrival car booths, about 40 m from them. `jb_to_woodlands` now also passes 1.4462,
   103.7697, the through lane in the middle of those booths. OSRM passes 0.6 m from it: 6,655 m against 6,653 m.
+  From 1.7.3 that pin is 1.4460876, 103.7698890, chosen on the map inside the car booths (OSRM 7.6 m from it,
+  7,207 m to the 1.7.3 end against 7,203 m).
 - **`jb_to_woodlands` end (1.7.3):** the original end (1.44014, 103.76843) is on the road out of one side of the
   checkpoint, so it decided which exit TomTom took. TomTom now ends on the BKE (1.43515, 103.76868), where the
   roads out of zones 1-2 and 3-4 have merged. Google keeps the old end, so `travel_times`, `v_bins_10min` and

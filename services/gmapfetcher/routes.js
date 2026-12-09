@@ -82,17 +82,19 @@ export const ROUTES = [
     // Then inside the Woodlands Checkpoint, a car lane (zone 3/4): without it TomTom's line ran 16 m away, through
     // lanes cars cannot use (bus lanes). OSRM passes 3.7 m from it and gives 6,653 m with it, 6,647 m without.
     // That pin is where the zones split, before the booths: at 17:00 SGT TomTom passed it (5 m) and then ran down
-    // the west side of the arrival car booths, about 40 m from them. So a fourth pin (1.7.2) on the through lane in
-    // the middle of the car booths. OSRM passes 0.6 m from it: 6,655 m with it, 6,653 m without.
+    // the west side of the arrival car booths, about 40 m from them. So a fourth pin inside the car booths: 1.7.2
+    // used 1.4462, 103.7697 (the through lane); 1.7.3 uses this point, chosen on the map. OSRM passes 7.6 m from it,
+    // 7,207 m to the BKE end against 7,203 m with the 1.7.2 pin.
     tomtom_via: [
       { lat: 1.4689664609453916, lng: 103.77081345248479 },
       { lat: 1.4529502731738182, lng: 103.769182734433 },
       { lat: 1.4486288948993824, lng: 103.77034581737969 },
-      { lat: 1.4462, lng: 103.7697 },
+      { lat: 1.4460875615904354, lng: 103.76988897141187 },
     ],
     // TomTom ends on the BKE (1.7.3), where the roads out of zones 1-2 and 3-4 have merged, so the end does not
-    // decide which way TomTom leaves the checkpoint. Google keeps `destination`. OSRM, with all four pins: 7,203 m
-    // to this end (3.8 m from it), 6,655 m to `destination`; so 6,610 + 548, an estimate until the first readings.
+    // decide which way TomTom leaves the checkpoint. Google keeps `destination`. OSRM, with all four pins: 7,207 m
+    // to this end (3.8 m from it), 6,655 m to `destination` with the 1.7.2 pins; so about 6,610 + 550, an estimate
+    // until the first readings.
     tomtom_destination: { lat: 1.4351544089735682, lng: 103.7686768064861 },
     tomtom_expected_m: 7160,
     checkpoints: [
