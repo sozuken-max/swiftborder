@@ -31,7 +31,8 @@
         // raising this needs that raised too.
         playbackHours: 3,
         refreshMs: 300000,          // the snapshot is rewritten every 20 min; check every 5
-        playStepMs: 900,
+        playStepMs: 1100,
+        animMs: 750,                // while playing, the lines move to the next reading over this long
         marginM: 300,               // the furthest view shows this much around the routes, and no more
         edgePadPx: 14,              // room between the routes and the header or footer
         sidePx: 16,
@@ -712,21 +713,90 @@
         const data = frameData(st, idx);
         const focus = shownFocus(st);
         st.map.setLayoutProperty('rm-sel', 'visibility', st.timer ? 'none' : 'visible');
-        const features = [];
-        st.routes.forEach((r, ri) => {
-            const dim = !!focus && focus !== r.direction;
-            r.sections.forEach((sec, si) => {
-                const now = data[ri].nows[si];
-                if (!now) return;
-                for (const p of now.parts) {
-                    features.push({ type: 'Feature', properties: { c: dim ? CFG.dimColour : partColour(p), o: dim ? 0.5 : 1, r: ri, s: si },
-                        geometry: { type: 'LineString', coordinates: slice(r, p.from, p.to) } });
-                }
-            });
-        });
-        st.map.getSource('route').setData({ type: 'FeatureCollection', features });
+        const target = lineModel(st, data, focus);
+        if (st.timer && st.shown && !reducedMotion()) animateLines(st, st.shown, target);
+        else { cancelAnimationFrame(st.anim); drawLines(st, target); }
         renderChips(st, data, focus);
         renderCard(st);
+    }
+
+    // ── Lines, and the move from one reading to the next ────────────────────
+    // A section drawn as where its queue starts (`q`, a share; its end when there is no queue), the colour behind
+    // the queue and the queue's colour. Sections without a queue are one colour, `move`.
+    function lineModel(st, data, focus) {
+        return st.routes.map((r, ri) => {
+            const dim = !!focus && focus !== r.direction;
+            return r.sections.map((sec, si) => {
+                const now = data[ri].nows[si];
+                if (!now) return null;
+                const queue = now.queue;
+                const moving = now.parts.find((p) => p.kind !== 'queue');
+                const colour = (p) => (dim ? CFG.dimColour : partColour(p));
+                return { q: queue ? queue.from : sec.to, move: moving ? colour(moving) : null, queue: queue ? colour(queue) : null, o: dim ? 0.5 : 1 };
+            });
+        });
+    }
+    function drawLines(st, model) {
+        st.shown = model;
+        const features = [];
+        st.routes.forEach((r, ri) => r.sections.forEach((sec, si) => {
+            const m = model[ri]?.[si];
+            if (!m) return;
+            const add = (from, to, c) => {
+                if (to - from > 1e-6 && c) features.push({ type: 'Feature', properties: { c, o: m.o, r: ri, s: si }, geometry: { type: 'LineString', coordinates: slice(r, from, to) } });
+            };
+            add(sec.from, m.q, m.move);
+            add(m.q, sec.to, m.queue);
+        }));
+        st.map.getSource('route').setData({ type: 'FeatureCollection', features });
+    }
+    // Playing: over CFG.animMs each queue's start slides to where it is in the next reading (a new queue grows
+    // back from its checkpoint, a clearing one shrinks into it) and colours blend through the speed scale's hues,
+    // so green turns red by way of yellow and orange. The numbers on the labels and the card change at once.
+    const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    function animateLines(st, from, to) {
+        cancelAnimationFrame(st.anim);
+        const start = performance.now();
+        const ease = (t) => (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2);
+        const step = (now) => {
+            const t = Math.min(1, (now - start) / CFG.animMs);
+            const e = ease(t);
+            drawLines(st, to.map((sections, ri) => sections.map((b, si) => {
+                const a = from[ri]?.[si];
+                if (!a || !b) return b;
+                return {
+                    q: a.q + (b.q - a.q) * e,
+                    move: mixColour(a.move || b.move, b.move || a.move, e),
+                    queue: mixColour(a.queue || b.queue, b.queue || a.queue, e),
+                    o: a.o + (b.o - a.o) * e,
+                };
+            })));
+            if (t < 1) st.anim = requestAnimationFrame(step);
+        };
+        st.anim = requestAnimationFrame(step);
+    }
+    // Blend two hex colours in HSL, the short way round the hue circle: green to red passes yellow and orange.
+    function mixColour(a, b, t) {
+        if (!a || !b || a === b || t <= 0) return a || b;
+        if (t >= 1) return b;
+        const A = hsl(a), B = hsl(b);
+        let dh = B[0] - A[0];
+        if (dh > 180) dh -= 360;
+        if (dh < -180) dh += 360;
+        return hex((A[0] + dh * t + 360) % 360, A[1] + (B[1] - A[1]) * t, A[2] + (B[2] - A[2]) * t);
+    }
+    function hsl(c) {
+        const [r, g, b] = [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16) / 255);
+        const max = Math.max(r, g, b), min = Math.min(r, g, b), l = (max + min) / 2, d = max - min;
+        if (!d) return [0, 0, l];
+        const s = d / (1 - Math.abs(2 * l - 1));
+        const h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+        return [(h * 60 + 360) % 360, s, l];
+    }
+    function hex(h, s, l) {
+        const c = (1 - Math.abs(2 * l - 1)) * s, x = c * (1 - Math.abs(((h / 60) % 2) - 1)), m = l - c / 2;
+        const [r, g, b] = h < 60 ? [c, x, 0] : h < 120 ? [x, c, 0] : h < 180 ? [0, c, x] : h < 240 ? [0, x, c] : h < 300 ? [x, 0, c] : [c, 0, x];
+        return `#${[r, g, b].map((v) => Math.round((v + m) * 255).toString(16).padStart(2, '0')).join('')}`;
     }
 
     // ── Leg labels ──────────────────────────────────────────────────────────
