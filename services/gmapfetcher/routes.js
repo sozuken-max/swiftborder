@@ -13,6 +13,9 @@
 // A pin on the other carriageway forces a U-turn: with the two Tuas pins swapped OSRM gave about 20 km instead
 // of 9.1-9.4 km. The Causeway carriageways are only about 23 m apart, so its pins are on TomTom's own points.
 //
+// `tomtom_destination`, where set, is TomTom's end instead of `destination`; Google keeps `destination`, so the
+// forecast label does not move. Used where `destination` sits on a slip road TomTom can only reach by looping round.
+//
 // `tomtom_expected_m` is the route's normal length. A TomTom reading more than OFF_ROUTE_TOLERANCE away from it
 // is stored as OFF_ROUTE, not OK (see tomtom.js flagOffRoute), so a detour or U-turn never passes as a crossing
 // time.
@@ -28,17 +31,28 @@ export const ROUTES = [
     providers: ['gmaps', 'tomtom'],
     origin: { lat: 1.4122921412065066, lng: 103.77127314705015 },
     destination: { lat: 1.4706219584484974, lng: 103.76692293761168 },
+    // `destination` is on the slip road that joins Jalan Lingkaran Dalam (188) from Jalan Storey, not on 188.
+    // TomTom reached it from behind two ways on 2026-12-09: up 188, left and back along the slip road (6,980 m),
+    // or back down from the CIQ through Bukit Chagar to Jalan Storey (7,764 m; also 7,063 m once). TomTom ends
+    // on 188 northbound a little further on instead, past where the slip road joins (1.9 m from 188, 14.9 m from
+    // the southbound side). OSRM: merge onto 188 and arrive, no hook. Google keeps `destination`.
+    tomtom_destination: { lat: 1.4712265381197875, lng: 103.76628277676849 },
     // BKE northbound, just before the Woodlands Checkpoint entrance, so TomTom cannot leave the expressway and
     // come back on smaller roads. OSRM snaps it to the BKE 5 m away and gives 7,343 m with or without it (no U-turn).
     // Then the Causeway, northbound carriageway (2.4 m from TomTom's route, 23 m from the southbound one).
     // With both pins TomTom gave 7,001 m on 2026-12-09, on the same line as without the Causeway pin.
+    // Then the ramp from the JB CIQ exit up to 188, about 100 m past where the Bukit Chagar way turns off, so
+    // TomTom cannot take it. Every road within 25 m runs north-west like the ramp (OpenStreetMap); OSRM snaps it
+    // onto the ramp (0 m) and gives the same 7,194 m to `tomtom_destination` with or without it.
     tomtom_via: [
       { lat: 1.4349125529072522, lng: 103.76844827048414 },
       { lat: 1.451364118554016, lng: 103.76948013758636 },
+      { lat: 1.469025, lng: 103.768185 },
     ],
-    // Before the pin TomTom read 7,001-8,610 m on 2026-12-07. The route measures congestion on these roads, not
-    // the fastest path, so the 15% band stays: readings past 8,027 m (such as 8,589 and 8,610) are OFF_ROUTE.
-    tomtom_expected_m: 6980,
+    // Before the BKE pin TomTom read 7,001-8,610 m on 2026-12-07. The route measures congestion on these roads,
+    // not the fastest path, so the 15% band stays. 6,830 m is an estimate: TomTom's 6,980 m less the 149 m OSRM
+    // saves with `tomtom_destination` (7,343 to 7,194 m). Replace it with the first readings at the new end.
+    tomtom_expected_m: 6830,
     // Where a car enters and leaves each checkpoint going this way (OpenStreetMap, 2026-12-09; see the README).
     // Only the website's route map reads them, to compare speeds inside a checkpoint with a checkpoint's crawl.
     checkpoints: [

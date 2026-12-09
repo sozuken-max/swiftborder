@@ -24,7 +24,7 @@ sits on the right carriageway, not a TomTom or Google reading.
 
 | `route_id` | Crossing | Direction | Providers | Start, end | OSRM length |
 | --- | --- | --- | --- | --- | --- |
-| `mandai_to_shell_jb` | Woodlands | `SG_TO_MY` | Google, TomTom | Mandai Rd, Shell after the JB checkpoint; TomTom pinned on the BKE just before the Woodlands Checkpoint | 7,343 m (OSRM, with or without the pin) |
+| `mandai_to_shell_jb` | Woodlands | `SG_TO_MY` | Google, TomTom | Mandai Rd, Shell after the JB checkpoint; TomTom pinned on the BKE just before the Woodlands Checkpoint and on the JB CIQ exit ramp, and from 1.7.1 ends on Jalan Lingkaran Dalam (188) about 100 m further on (`tomtom_destination`) | Google's end 7,343 m; TomTom's 7,194 m (OSRM, with or without the ramp pin) |
 | `jb_to_woodlands` | Woodlands | `MY_TO_SG` | Google, TomTom | JB approach, after Woodlands Checkpoint | see TomTom notes |
 | `tuas_sg_to_my` | Tuas | `SG_TO_MY` | TomTom | AYE westbound (1.328305, 103.657788) ~3.1 km before the Tuas Checkpoint fork, E3 just after Sultan Abu Bakar CIQ (Tanjung Kupang); pinned on the bridge's westbound side | 9,108 m with heading 313 |
 | `tuas_my_to_sg` | Tuas | `MY_TO_SG` | TomTom | E3 southbound ~3 km before Sultan Abu Bakar CIQ, AYE just after Tuas Checkpoint; pinned on the bridge's eastbound side | 9,370 m with heading 216 |
@@ -35,6 +35,14 @@ sits on the right carriageway, not a TomTom or Google reading.
 - **TomTom budget:** 4 calls a run. Every 20 minutes that is 288 a day, about 8,900 in a 31-day month,
   under half of a 20,000-a-month quota. Every 10 minutes would be about 17,900 (89%); keep TomTom at 20.
   Manual test calls count against the same quota.
+- **`mandai_to_shell_jb` end (1.7.1):** the original end (1.47062, 103.76692) is on the slip road that joins 188
+  from Jalan Storey, not on 188. TomTom could reach it only from behind: up 188, left and back along the slip
+  road (6,980 m), or back down from the CIQ through Bukit Chagar (7,764 m), and switched between the two
+  within two hours on 2026-12-09, which also drew a hook at the end of the route map. TomTom now ends on 188
+  northbound past that junction (1.47123, 103.76628) and passes a pin on the CIQ exit ramp up to 188
+  (1.469025, 103.768185), past the Bukit Chagar turn. Google keeps the original end, so the forecast label is
+  unchanged; TomTom rows record their own end in `dest_lat` / `dest_lng`. `tomtom_expected_m` 6,830 is an
+  estimate until the first readings.
 - **Tuas start points:** the first `tuas_sg_to_my` origin (1.32855, 103.65802, in 1.5.0) lay nearer the
   city-bound AYE. TomTom looped via Tuas Circus on every run on 2026-12-07 despite `vehicleHeading` 313
   (10,751-10,998 m, all `OFF_ROUTE`; OSRM's loop is 10,946 m). From 1.5.1 the origin is 38 m away on the

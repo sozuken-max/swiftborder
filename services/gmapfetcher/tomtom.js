@@ -15,9 +15,12 @@ export const OFF_ROUTE_TOLERANCE = 0.15;
 // `route.tomtom_heading` (degrees from north) sets which way the car faces at the origin, so TomTom
 // snaps to the same carriageway as Google instead of starting the wrong way.
 // `route.tomtom_via` pins go between origin and destination; the summary covers the whole route.
+// `route.tomtom_destination`, where set, replaces `route.destination` for TomTom only (see routes.js).
+export const tomtomDestination = (route) => route.tomtom_destination || route.destination;
+
 export function tomtomUrl(route, key) {
   const loc = (p) => `${p.lat},${p.lng}`;
-  const locations = [route.origin, ...(route.tomtom_via || []), route.destination].map(loc).join(':');
+  const locations = [route.origin, ...(route.tomtom_via || []), tomtomDestination(route)].map(loc).join(':');
   const params = new URLSearchParams({
     key,
     traffic: 'true',
