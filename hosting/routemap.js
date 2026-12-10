@@ -1,7 +1,8 @@
 // Live route maps on the summary view: one tile per crossing (Woodlands, Tuas), each showing both directions
-// coloured by TomTom's live speed. A tile is a still, locked map; clicking it ("#map/woodlands", "#map/tuas")
-// expands it to the full window, where it can be zoomed and panned (never outside its routes) and the last few
-// hours played back.
+// coloured by TomTom's live speed. A tile is a still, locked map of the crossing's core (its checkpoints and the
+// road just before them); clicking it ("#map/woodlands", "#map/tuas") expands it to the full window, where it can
+// be zoomed and panned (out to the whole routes, never past them), switched to the other crossing in one tap, and
+// the last few hours played back. A metric scale bar follows the zoom on both.
 //
 // The line is TomTom's: each stretch between two of its speed changes in its own speed colour, so a queue that
 // crawls at the checkpoint and moves faster further back reads that way, as on Google's map. Three tidy-ups, the
@@ -47,6 +48,12 @@
         playStepMs: 1100,           // with the system's reduce-motion setting: one reading per step, no blending
         clockStepMin: 5,            // the playback clock counts in steps of this many minutes
         marginM: 300,               // the furthest view shows this much around the routes, and no more
+        // The first view (the tile, and the open map until zoomed) is the crossing's core: on each direction, from
+        // this far before its first checkpoint's entrance to its last checkpoint's exit, plus coreMarginM. The open
+        // map zooms out to the whole routes.
+        coreBackM: 600,
+        coreMarginM: 100,
+        scaleMaxPx: 120,            // the scale bar's longest length
         edgePadPx: 14,              // room between the routes and the header or footer
         sidePx: 16,
         maxZoom: 18,
@@ -81,8 +88,8 @@
     };
 
     const CROSSINGS = {
-        woodlands: { name: 'Woodlands Causeway', routes: ['mandai_to_shell_jb', 'jb_to_woodlands'] },
-        tuas: { name: 'Tuas Second Link', routes: ['tuas_sg_to_my', 'tuas_my_to_sg'] },
+        woodlands: { name: 'Woodlands Causeway', short: 'Woodlands', routes: ['mandai_to_shell_jb', 'jb_to_woodlands'] },
+        tuas: { name: 'Tuas Second Link', short: 'Tuas', routes: ['tuas_sg_to_my', 'tuas_my_to_sg'] },
     };
     // Colours match --dir-sg / --dir-jb in style.css and DIRECTIONS in app.js. `side` is the side of the screen a
     // direction's leg labels always sit on (-1 left, 1 right), whatever the line does: traffic keeps left and Johor
@@ -176,6 +183,11 @@
             top: m.top + st.tile.querySelector('.rm-head').offsetHeight - 8,
             bottom: m.bottom - st.tile.querySelector('.rm-foot').offsetHeight - (st.open ? 0 : 12) };
     }
+    // The scale bar's box, kept clear by the banners and labels (none until the map has one).
+    const scaleRect = (st) => {
+        const r = st.mapEl.querySelector('.maplibregl-ctrl-scale')?.getBoundingClientRect();
+        return r && r.width ? [r] : [];
+    };
     const inside = (r, a) => r.left >= a.left && r.right <= a.right && r.top >= a.top && r.bottom <= a.bottom;
     const overlaps = (r, list) => list.some((o) => r.left < o.right && r.right > o.left && r.top < o.bottom && r.bottom > o.top);
 
@@ -357,7 +369,19 @@
         close.type = 'button';
         close.setAttribute('aria-label', 'Close map');
         close.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
-        head.append(title, close);
+        // On the open map: go straight to the other crossing, without closing first.
+        const sw = el('div', 'rm-switch');
+        sw.setAttribute('role', 'group');
+        sw.setAttribute('aria-label', 'Crossing');
+        for (const [k, c] of Object.entries(CROSSINGS)) {
+            const b = el('button', 'rm-switch-btn', c.short);
+            b.type = 'button';
+            b.setAttribute('aria-pressed', String(k === key));
+            b.setAttribute('aria-label', `${c.name} map`);
+            b.addEventListener('click', (e) => { e.stopPropagation(); switchTo(st, k); });
+            sw.append(b);
+        }
+        head.append(title, sw, close);
 
         const foot = el('div', 'rm-foot');
         const legend = el('div', 'rm-legend');
@@ -444,6 +468,7 @@
         st.range.disabled = st.frames.length < 2;
         st.play.disabled = st.frames.length < 2;
         st.box = routeBox(routes);
+        st.core = coreBox(routes);
         if (st.map) {
             drawBanners(st);
             lock(st);
@@ -482,6 +507,9 @@
         map.touchZoomRotate.disableRotation();
         map.keyboard.disableRotation();
         map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: 'Traffic: TomTom' }), 'bottom-right');
+        // A metric scale bar (500 m, 1 km, 2 km ...) that follows the zoom, so a queue's length can be checked by eye.
+        // Its corner is moved above the footer on the right in style.css.
+        map.addControl(new maplibregl.ScaleControl({ maxWidth: CFG.scaleMaxPx, unit: 'metric' }), 'bottom-left');
         // Start folded to the (i) button, so the credits never cover the legend; a tap unfolds them.
         map.once('idle', () => st.mapEl.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show'));
         st.map = map;
@@ -534,52 +562,78 @@
         if (!on && m.hasControl(st.nav)) m.removeControl(st.nav);
     }
 
-    // Both routes' lines plus a margin, as [[west, south], [east, north]].
-    function routeBox(routes) {
+    // Lines ([lng, lat] points) plus a margin in metres, as [[west, south], [east, north]].
+    function boxOf(lines, marginM) {
         let s = 90, n = -90, w = 180, e = -180;
-        for (const r of routes) for (const [lat, lng] of r.shape) {
+        for (const line of lines) for (const [lng, lat] of line) {
             s = Math.min(s, lat); n = Math.max(n, lat); w = Math.min(w, lng); e = Math.max(e, lng);
         }
-        const dLat = CFG.marginM / 111320;
+        const dLat = marginM / 111320;
         const dLng = dLat / Math.cos((((s + n) / 2) * Math.PI) / 180);
         return [[w - dLng, s - dLat], [e + dLng, n + dLat]];
+    }
+    // Both routes' whole lines plus marginM: the furthest the map zooms out.
+    const routeBox = (routes) => boxOf(routes.map((r) => slice(r, 0, 1)), CFG.marginM);
+    // The crossing's core: each route from CFG.coreBackM before its first checkpoint to its last checkpoint's exit.
+    function coreBox(routes) {
+        return boxOf(routes.map((r) => {
+            const z = r.zones || [];
+            if (!z.length) return slice(r, 0, 1);
+            const from = Math.min(...z.map((x) => x.from));
+            const to = Math.max(...z.map((x) => x.to));
+            return slice(r, Math.max(0, from - CFG.coreBackM / r.len), to);
+        }), CFG.coreMarginM);
     }
     const boxCentre = (b) => [(b[0][0] + b[1][0]) / 2, (b[0][1] + b[1][1]) / 2];
 
     // Keep the map on the routes. The furthest zoom out fits both routes (plus marginM) between the header and
-    // the footer; panning stops at the edges of that view. Recomputed whenever the map
-    // changes size (tile <-> full window), since the overlays and the window's shape change too.
-    function lock(st) {
+    // the footer; panning stops at the edges of that view. The tile, and the open map when it opens, show the
+    // crossing's core (coreBox) the same way. Recomputed whenever the map changes size (tile <-> full window),
+    // since the overlays and the window's shape change too; the open map keeps the viewer's view unless `fit`.
+    function lock(st, fit) {
         const map = st.map;
         if (!map || !st.box) return;
         const W = st.mapEl.clientWidth;
         const H = st.mapEl.clientHeight;
         if (!W || !H) return;
+        const head = st.tile.querySelector('.rm-head');
+        const foot = st.tile.querySelector('.rm-foot');
         const pad = {
-            t: st.tile.querySelector('.rm-head').offsetHeight + CFG.edgePadPx,
-            b: st.tile.querySelector('.rm-foot').offsetHeight + CFG.edgePadPx,
+            t: head.offsetHeight + CFG.edgePadPx,
+            b: foot.offsetHeight + CFG.edgePadPx,
             l: CFG.sidePx,
             r: CFG.sidePx,
         };
-        st.tile.style.setProperty('--rm-head', `${st.tile.querySelector('.rm-head').offsetHeight - 20}px`); // zoom buttons sit under the header
+        st.tile.style.setProperty('--rm-head', `${head.offsetHeight - 20}px`); // zoom buttons sit under the header
+        // The scale bar sits just above the footer's content (the open footer's top is a see-through fade).
+        const tops = [...foot.children].filter((c) => c.offsetParent).map((c) => c.getBoundingClientRect().top);
+        if (tops.length) st.tile.style.setProperty('--rm-foot', `${Math.round(st.mapEl.getBoundingClientRect().bottom - Math.min(...tops)) + 6}px`);
         const MC = maplibregl.MercatorCoordinate;
-        const sw = MC.fromLngLat(st.box[0]);
-        const ne = MC.fromLngLat(st.box[1]);
-        const w = ne.x - sw.x;
-        const h = sw.y - ne.y; // mercator y grows southwards
         const innerW = Math.max(W - pad.l - pad.r, W / 3);
         const innerH = Math.max(H - pad.t - pad.b, H / 3);
-        const zoom = Math.min(CFG.maxZoom, Math.log2(Math.min(innerW / w, innerH / h) / 512));
-        const scale = 512 * 2 ** zoom; // pixels per mercator unit
-        // The view at that zoom, placed so the routes sit in the middle of the space between the overlays.
-        const cx = (sw.x + ne.x) / 2 + (pad.r - pad.l) / 2 / scale;
-        const cy = (sw.y + ne.y) / 2 + (pad.b - pad.t) / 2 / scale;
-        const a = new MC(cx - W / 2 / scale, cy + H / 2 / scale).toLngLat();
-        const b = new MC(cx + W / 2 / scale, cy - H / 2 / scale).toLngLat();
+        // A box at the zoom that fits it between the overlays, placed so it sits in the middle of that space.
+        const view = (box, minZoom = -Infinity) => {
+            const sw = MC.fromLngLat(box[0]);
+            const ne = MC.fromLngLat(box[1]);
+            const w = ne.x - sw.x;
+            const h = sw.y - ne.y; // mercator y grows southwards
+            const zoom = Math.max(minZoom, Math.min(CFG.maxZoom, Math.log2(Math.min(innerW / w, innerH / h) / 512)));
+            const scale = 512 * 2 ** zoom; // pixels per mercator unit
+            const cx = (sw.x + ne.x) / 2 + (pad.r - pad.l) / 2 / scale;
+            const cy = (sw.y + ne.y) / 2 + (pad.b - pad.t) / 2 / scale;
+            return { zoom, cx, cy, scale };
+        };
+        const all = view(st.box);
+        const a = new MC(all.cx - W / 2 / all.scale, all.cy + H / 2 / all.scale).toLngLat();
+        const b = new MC(all.cx + W / 2 / all.scale, all.cy - H / 2 / all.scale).toLngLat();
         map.setMaxBounds(null);
-        map.setMinZoom(zoom);
+        map.setMinZoom(all.zoom);
         map.setMaxBounds([[a.lng, a.lat], [b.lng, b.lat]]);
-        if (!st.open) map.jumpTo({ center: new MC(cx, cy).toLngLat(), zoom });
+        if (!st.open || fit || !st.viewSet) {
+            const core = view(st.core || st.box, all.zoom);
+            map.jumpTo({ center: new MC(core.cx, core.cy).toLngLat(), zoom: core.zoom });
+            st.viewSet = true;
+        }
         placeBanners(st);
         placeChips(st);
     }
@@ -618,11 +672,13 @@
     function placeBanners(st) {
         if (!st.banners.length) return;
         const area = clearArea(st);
-        const placed = [];
+        const placed = scaleRect(st);
+        // The preferred shares first, then every 5% along the line, for a view cropped to the crossing's core.
+        const tries = [...CFG.bannerAt, ...Array.from({ length: 19 }, (_, i) => (i + 1) / 20)];
         for (const b of st.banners) {
             const size = [b.btn.offsetWidth, b.btn.offsetHeight];
             let pick = null;
-            for (const f of CFG.bannerAt) {
+            for (const f of tries) {
                 const at = besideLine(b.route, f, 10, size);
                 b.marker.setOffset(at.offset).setLngLat(pointAt(b.route, f));
                 const rect = b.btn.getBoundingClientRect();
@@ -1014,7 +1070,7 @@
             const pts = (r.shape || []).map(([lat, lng]) => at([lng, lat]));
             for (let k = 1; k < pts.length; k++) segs.push([pts[k - 1], pts[k]]);
         }
-        const taken = st.banners.map((b) => b.btn.getBoundingClientRect());
+        const taken = [...st.banners.map((b) => b.btn.getBoundingClientRect()), ...scaleRect(st)];
         const spill = (r) => Math.max(0, area.left - r.left) + Math.max(0, r.right - area.right)
             + Math.max(0, area.top - r.top) + Math.max(0, r.bottom - area.bottom);
         // How deep a label sits in the banners and placed labels: the lesser of each overlap's width and height.
@@ -1285,8 +1341,18 @@
         st.tile.removeAttribute('role');
         st.tile.setAttribute('aria-modal', 'true');
         document.body.classList.add('rm-lock');
-        if (st.map) { st.map.resize(); lock(st); setInteractive(st, true); showFrame(st, st.idx); }
-        st.tile.querySelector('.rm-close').focus();
+        if (st.map) { st.map.resize(); lock(st, true); setInteractive(st, true); showFrame(st, st.idx); }
+        (st.focusSwitch ? st.tile.querySelector('.rm-switch-btn[aria-pressed="true"]') : st.tile.querySelector('.rm-close')).focus();
+        st.focusSwitch = false;
+    }
+
+    // From one open map to the other in one step: the hash is replaced, not pushed, so Back and the close button
+    // still return to the summary.
+    function switchTo(st, key) {
+        if (!st.open || key === st.key || !tiles[key]) return;
+        tiles[key].pushed = st.pushed;
+        tiles[key].focusSwitch = true;
+        location.replace(`#map/${key}`);
     }
 
     function closeMap(st) {
@@ -1314,10 +1380,9 @@
 
     function syncHash() {
         const m = /^#map\/(woodlands|tuas)$/.exec(location.hash);
-        for (const st of Object.values(tiles)) {
-            if (m && m[1] === st.key) openMap(st);
-            else if (st.open) closeMap(st);
-        }
+        // Close before open, so a switch leaves the page locked for the map now open.
+        for (const st of Object.values(tiles)) if (st.open && !(m && m[1] === st.key)) closeMap(st);
+        if (m && tiles[m[1]]) openMap(tiles[m[1]]);
     }
 
     // ── Start ───────────────────────────────────────────────────────────────

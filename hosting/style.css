@@ -2172,6 +2172,53 @@ body.rm-lock { overflow: hidden; }
 .rm-tile .maplibregl-ctrl-attrib { background: #0d1115cc; color: var(--text-muted); font-size: 0.65rem; }
 .rm-tile .maplibregl-ctrl-attrib a { color: #b9c4ce; }
 
+/* Scale bar (MapLibre ScaleControl): on the right, just above the footer's content (--rm-foot, set in routemap.js) */
+.rm-tile .maplibregl-ctrl-bottom-left {
+    left: auto;
+    right: 0.7rem;
+    bottom: var(--rm-foot, 3rem);
+    pointer-events: none;
+}
+.rm-tile .maplibregl-ctrl-bottom-left .maplibregl-ctrl { margin: 0; float: right; }
+.rm-tile .maplibregl-ctrl-scale {
+    background: #0d1115cc;
+    border: 2px solid #c9d2da;
+    border-top: 0;
+    color: #e9eef3;
+    font-family: var(--font-body);
+    font-size: 0.7rem;
+    font-weight: 600;
+    line-height: 1.5;
+    text-align: right;
+}
+
+/* Crossing switch: on the open map only, beside the title */
+.rm-switch {
+    display: none;
+    flex: none;
+    padding: 3px;
+    background: #0d1115e6;
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    border-radius: 999px;
+    pointer-events: auto;
+}
+.rm-open .rm-switch { display: inline-flex; }
+.rm-switch-btn {
+    min-height: 36px;
+    padding: 0 0.95rem;
+    background: transparent;
+    border: 0;
+    border-radius: 999px;
+    color: var(--text-muted);
+    font-family: var(--font-body);
+    font-size: 0.85rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+.rm-switch-btn:hover { color: var(--text-white); }
+.rm-switch-btn[aria-pressed="true"] { background: var(--primary); color: #0b0e11; cursor: default; }
+.rm-switch-btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+
 @media (max-width: 760px) {
     .rm-grid { grid-template-columns: minmax(0, 1fr); }
     .rm-tile, .rm-spacer { height: 340px; }
