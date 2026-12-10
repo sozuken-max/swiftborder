@@ -2,6 +2,11 @@
 
 Repo and deploy changes that are not worth repeating in long-lived READMEs. For what is live in GCP, query project `swiftborder` and refresh [docs/inventory.md](docs/inventory.md).
 
+## 2026-12-11 (route maps: one label per direction, simpler card)
+
+- `hosting/routemap.js`, `hosting/style.css`: the open map's four leg labels (SG clearance, MY clearance per direction) are one label per direction, on the road between its checkpoints: a row per clearance in the order driven, each with a dot in its queue's speed colour, its queue ("Queue 0.4 km", "No queue", "Back to back ...") and the leg's minutes. The two rows add up to the direction's banner (checked on the live file: Woodlands 11 + 11 = 22 and 6 + 10 = 16; Tuas 5 + 6 = 11 and 5 + 8 = 13). The queue's speed in km/h is no longer on the label.
+- The card (tap a label or a line) is per direction: its name, then per clearance its queue and minutes over one solid bar per reading for the last 3 h, both clearances on one scale; a tap on a bar still shows the map then. The stacked queue / moving / checkpoint / road-after bars, their key, the notes ("... of the queue is inside the checkpoint", "Also slow ...", back to back) and the footnote are gone. Selecting outlines the whole direction.
+
 ## 2026-12-11 (route maps: your location)
 
 - `hosting/routemap.js`, `hosting/style.css`: the open map has a location button, bottom right above the scale, and no other new panel. Off, it is a "My location" pill. A tap asks the browser for permission once, then flies to a dot at the GPS position (cyan in a white ring, a shaded accuracy circle, a cone the way it heads from 5 km/h) and follows it, gliding from fix to fix; the button turns solid. Dragging the map stops following (outlined button: tap to recentre); a tap while following turns location off. The button names what it is doing in a word or two: "Locating…", "Location blocked" (permission refused), "34.2 km away" when the fix is off the map (tap: off), or "Tuas · 300 m" when the other crossing is within 5 km and nearer (tap: switch to it, following). Location carries over a switch of crossing and stops when the map closes. While following, the screen is kept on where the browser allows it (Screen Wake Lock).

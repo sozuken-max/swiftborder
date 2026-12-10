@@ -1982,37 +1982,36 @@ body.modal-open { overflow: hidden; }
 .rm-tile:not(.rm-open) .rm-banner { padding: 0.12rem 0.5rem 0.16rem 0.4rem; gap: 0.25rem; }
 .rm-tile:not(.rm-open) .rm-banner-num { font-size: 0.95rem; }
 
-/* Leg labels on the open map: two per direction, the queue into each checkpoint. Fixed in place and one width
-   for every frame (set in routemap.js), so playback changes the numbers only. A tap opens the leg's card. */
+/* Direction labels on the open map: one per direction, a row per clearance in the order driven
+   (dot in the queue's speed colour, country, queue, minutes). Fixed in place and one width over playback. */
 .rm-chip {
     display: none;
-    padding: 0.28rem 0.6rem 0.32rem;
+    grid-template-columns: auto auto auto;
+    column-gap: 0.55rem;
+    row-gap: 0.12rem;
+    align-items: baseline;
+    padding: 0.32rem 0.65rem 0.38rem;
     background: rgba(13, 17, 21, 0.9);
-    border: 1.5px solid var(--q, rgba(255, 255, 255, 0.22));
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-left: 3px solid var(--d);
     border-radius: 8px;
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
     color: var(--text-white);
     font-family: var(--font-body);
-    font-size: 0.8rem;
-    font-weight: 700;
+    font-size: 0.78rem;
+    font-weight: 600;
     font-variant-numeric: tabular-nums;
-    line-height: 1.2;
+    line-height: 1.25;
     text-align: left;
     white-space: nowrap;
     cursor: pointer;
 }
-.rm-chip > span { display: block; }
-/* Header: which direction, and which country's checkpoint the queue is for */
-.rm-chip-head {
-    margin-bottom: 0.1rem;
-    color: var(--d);
-    font-size: 0.66rem;
-    font-weight: 600;
-    letter-spacing: 0.01em;
-}
-.rm-chip-sub { color: var(--text-muted); font-size: 0.74rem; font-weight: 600; }
+.rm-chip-head { grid-column: 1 / -1; color: var(--d); font-size: 0.68rem; font-weight: 600; }
+.rm-chip-tag { color: var(--text-muted); font-size: 0.68rem; font-weight: 700; letter-spacing: 0.04em; }
+.rm-chip-tag::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 0.35rem; border-radius: 50%; background: var(--q); vertical-align: 1px; }
+.rm-chip-t { font-weight: 700; text-align: right; }
 
-.rm-open .rm-chip { display: block; }
+.rm-open .rm-chip { display: grid; }
 .rm-open.rm-far .rm-chip { display: none; } /* zoomed out past the routes for the user's location */
 .rm-chip:hover { background: rgba(22, 28, 34, 0.96); }
 .rm-chip:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
@@ -2040,10 +2039,8 @@ body.modal-open { overflow: hidden; }
 }
 
 .rm-leg[hidden] { display: none; }
-.rm-leg-head { display: flex; align-items: flex-start; gap: 0.5rem; }
-.rm-leg-title { flex: 1; min-width: 0; }
-.rm-leg-title strong { display: block; color: var(--text-white); font-size: 0.86rem; }
-.rm-leg-title span { display: block; color: var(--text-muted); font-size: 0.72rem; }
+.rm-leg-head { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.15rem; }
+.rm-leg-title { flex: 1; min-width: 0; color: var(--c); font-size: 0.86rem; }
 
 .rm-leg-close {
     flex: none;
@@ -2064,36 +2061,14 @@ body.modal-open { overflow: hidden; }
 .rm-leg-close:focus-visible { outline: 2px solid var(--primary); }
 .rm-leg-close svg { width: 18px; height: 18px; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; fill: none; }
 
-.rm-leg-q {
-    display: inline-block;
-    margin-top: 0.5rem;
-    padding: 0.28rem 0.65rem;
-    border: 1.5px solid var(--q, rgba(255, 255, 255, 0.22));
-    border-radius: 8px;
-    color: var(--text-white);
-    font-size: 0.95rem;
-    font-weight: 700;
-    font-variant-numeric: tabular-nums;
-}
+/* A clearance: name with its queue's dot, queue, minutes; then its bars */
+.rm-leg-row { display: flex; align-items: baseline; gap: 0.6rem; margin-top: 0.45rem; }
+.rm-leg-name { color: var(--text-white); font-weight: 700; font-size: 0.8rem; }
+.rm-leg-name::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 0.4rem; border-radius: 50%; background: var(--q); vertical-align: 0; }
+.rm-leg-qtext { flex: 1; color: var(--text-muted); font-size: 0.76rem; }
+.rm-leg-min { color: var(--text-white); font-size: 0.86rem; }
 
-.rm-leg-keys {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 0.2rem 0.75rem;
-    margin-top: 0.5rem;
-    color: var(--text-muted);
-    font-size: 0.75rem;
-    font-variant-numeric: tabular-nums;
-}
-
-.rm-leg-keys b { color: var(--text-white); font-weight: 600; }
-.rm-leg-keys .rm-leg-total { flex-basis: 100%; font-size: 0.82rem; }
-.rm-leg-keys i { display: inline-block; width: 9px; height: 9px; margin-right: 0.3rem; border-radius: 2px; vertical-align: -1px; }
-.rm-leg-note, .rm-leg-foot { margin-top: 0.35rem; color: var(--text-muted); font-size: 0.72rem; }
-.rm-leg-foot { margin-top: 0.15rem; font-size: 0.68rem; }
-
-.rm-chart { display: block; width: 100%; height: auto; margin-top: 0.45rem; }
+.rm-chart { display: block; width: 100%; height: auto; margin-top: 0.2rem; }
 .rm-chart text { fill: #8d99a6; font-size: 9px; font-family: var(--font-body); }
 .rm-chart .rm-grid { stroke: rgba(255, 255, 255, 0.07); }
 .rm-chart .rm-base { stroke: rgba(255, 255, 255, 0.25); }
