@@ -53,10 +53,11 @@
         // map zooms out to the whole routes.
         coreBackM: 600,
         coreMarginM: 100,
-        // Your location: the zoom it flies to, how near the other crossing must be to be offered, the speed from which
-        // the heading is shown (and how long it is kept once slower), the accuracy above which the dot is greyed, the
-        // glide per fix.
-        locate: { zoom: 15, nearM: 5000, headingKmh: 5, headingKeepMs: 60000, roughM: 150, glideMs: 900 },
+        // Your location: the zoom it flies to on the routes; how near the crossing the map widens to take the user
+        // in, and the margin round them then; how near the other crossing must be to be offered; the speed from
+        // which the heading is shown (and how long it is kept once slower); the accuracy above which the dot is
+        // greyed; the glide per fix.
+        locate: { zoom: 15, widenM: 25000, widenPadM: 1500, nearM: 5000, headingKmh: 5, headingKeepMs: 60000, roughM: 150, glideMs: 900 },
         scaleMaxPx: 120,            // the scale bar's longest length; it is 1, 2 or 5 x 10^n metres, so never under 48 px
         edgePadPx: 14,              // room between the routes and the header or footer
         sidePx: 16,
@@ -557,6 +558,9 @@
             showFrame(st, st.idx);
         });
         map.on('move', () => updateScale(st));
+        // Zoomed out past the routes' own limit (widened for the user's location), the queue labels have no room:
+        // hidden, with the banners kept, until the map is back in.
+        map.on('zoom', () => st.tile.classList.toggle('rm-far', map.getZoom() < (st.routesZoom ?? -Infinity) - 0.25));
         map.on('dragstart', () => { if (loc.st === st && loc.follow) setFollow(st, false); });
         map.on('load', () => { if (loc.on && loc.st === st && st.open) showFix(st); });
         map.on('zoomend', () => placeChips(st));
@@ -677,7 +681,9 @@
             const cy = (sw.y + ne.y) / 2 + (pad.b - pad.t) / 2 / scale;
             return { zoom, cx, cy, scale };
         };
-        const all = view(st.box);
+        st.pad = pad;
+        st.routesZoom = view(st.box).zoom; // the furthest out without the user's location
+        const all = view(st.wide || st.box); // widened to take in the user's location (widen)
         const a = new MC(all.cx - W / 2 / all.scale, all.cy + H / 2 / all.scale).toLngLat();
         const b = new MC(all.cx + W / 2 / all.scale, all.cy - H / 2 / all.scale).toLngLat();
         map.setMaxBounds(null);
@@ -1376,6 +1382,9 @@
     // is nearer (tap: show it). The position stays in this page: nothing is sent or stored but an on/off choice in
     // localStorage, so a later visit shows the dot again (without moving the map) when the browser still allows
     // it. Location stops when the map closes; it carries over a switch of crossing.
+    // Approaching: within CFG.locate.widenM of the crossing (and not nearer the other one), the map's zoom-out limit
+    // and pan bounds widen to take the user in, and following keeps both the user and the crossing's core in frame
+    // until the user reaches the routes; from there it centres on them. Location off puts the bounds back.
     const LOC_KEY = 'rm-location';
     const geoOk = () => !!(window.isSecureContext && navigator.geolocation);
     const loc = { on: false, follow: false, wantFly: false, watch: null, fix: null, shown: null, anim: null, wake: null,
@@ -1460,14 +1469,20 @@
         node.classList.toggle('rm-me--rough', fix.acc > CFG.locate.roughM);
         if (fix.heading != null) node.style.setProperty('--h', `${Math.round(fix.heading)}deg`);
         const to = [fix.lng, fix.lat];
+        widen(st);
         const here = inView(st);
         const smooth = !reducedMotion() && !!loc.shown;
-        glide(st, to, smooth ? CFG.locate.glideMs : 0);
+        const ms = smooth ? CFG.locate.glideMs : 0;
+        glide(st, to, ms);
         if (here && loc.wantFly) {
             loc.wantFly = false;
             flyToMe(st, true);
         } else if (here && loc.follow) {
-            st.map.easeTo({ center: to, duration: smooth ? CFG.locate.glideMs : 0, easing: (t) => t });
+            const cam = approach(st);
+            if (cam) st.map.easeTo({ ...cam, duration: ms, easing: (t) => t });
+            else if (loc.framed) st.map.easeTo({ center: to, zoom: Math.max(st.map.getZoom(), CFG.locate.zoom), duration: smooth ? 1200 : 0 });
+            else st.map.easeTo({ center: to, duration: ms, easing: (t) => t });
+            loc.framed = !!cam;
         } else if (!here) {
             if (loc.follow || loc.wantFly) { loc.follow = false; loc.wantFly = false; keepAwake(); }
         }
@@ -1477,6 +1492,12 @@
     function flyToMe(st, first) {
         const fix = loc.fix;
         if (!fix) return;
+        const cam = approach(st);
+        loc.framed = !!cam;
+        if (cam) {
+            if (reducedMotion()) st.map.jumpTo(cam); else st.map.flyTo({ ...cam, duration: 1200, essential: true });
+            return;
+        }
         const zoom = Math.max(st.map.getZoom(), first ? CFG.locate.zoom : CFG.locate.zoom - 1);
         if (reducedMotion()) st.map.jumpTo({ center: [fix.lng, fix.lat], zoom });
         else st.map.flyTo({ center: [fix.lng, fix.lat], zoom, duration: 1200, essential: true });
@@ -1512,6 +1533,37 @@
         st.me?.remove();
         st.me = null;
         if (st.ready) st.map.getSource('me')?.setData(empty());
+        if (st.wide) { st.wide = null; st.wideAt = null; lock(st); }
+    }
+
+    const inBox = (b, [lng, lat]) => lng >= b[0][0] && lng <= b[1][0] && lat >= b[0][1] && lat <= b[1][1];
+
+    // The map's bounds with the user in them, when location is on and the user is within CFG.locate.widenM of this
+    // crossing and not nearer the other one; else the routes' own. Re-locked when the user has moved 1 km since.
+    function widen(st) {
+        const fix = loc.fix;
+        const want = !!(fix && loc.on && loc.st === st && st.routes.length
+            && crossingDistance(st.key, fix) <= CFG.locate.widenM && !nearer(st));
+        if (!want) {
+            if (st.wide) { st.wide = null; st.wideAt = null; lock(st); }
+            return;
+        }
+        const p = [fix.lng, fix.lat];
+        if (st.wide && st.wideAt && metres([p[1], p[0]], [st.wideAt[1], st.wideAt[0]]) < 1000) return;
+        st.wideAt = p;
+        st.wide = boxOf([...st.routes.map((r) => slice(r, 0, 1)), [p]], CFG.locate.widenPadM);
+        lock(st);
+    }
+
+    // Following off the routes: a camera with the user and the crossing's core both in view, clear of the header,
+    // the footer and the button stack; null once the user is on the routes (then the camera centres on them).
+    function approach(st) {
+        const fix = loc.fix;
+        const p = [fix.lng, fix.lat];
+        if (!st.core || !st.pad || inBox(st.box, p)) return null;
+        const b = boxOf([[p], st.core], 150);
+        const stack = st.tile.querySelector('.rm-br')?.offsetWidth || 0;
+        return st.map.cameraForBounds(b, { padding: { top: st.pad.t, bottom: st.pad.b, left: st.pad.l + 24, right: st.pad.r + Math.min(stack, 80) } }) || null;
     }
 
     function setFollow(st, on) {

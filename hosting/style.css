@@ -2013,6 +2013,7 @@ body.modal-open { overflow: hidden; }
 .rm-chip-sub { color: var(--text-muted); font-size: 0.74rem; font-weight: 600; }
 
 .rm-open .rm-chip { display: block; }
+.rm-open.rm-far .rm-chip { display: none; } /* zoomed out past the routes for the user's location */
 .rm-chip:hover { background: rgba(22, 28, 34, 0.96); }
 .rm-chip:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .rm-chip--none { color: var(--text-muted); font-weight: 600; } /* no reading */
