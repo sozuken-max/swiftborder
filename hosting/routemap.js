@@ -2,15 +2,15 @@
 // coloured by TomTom's live speed. A tile is a still, locked map of the crossing's core (its checkpoints and the
 // road just before them); clicking it ("#map/woodlands", "#map/tuas") expands it to the full window, where it can
 // be zoomed and panned (out to the whole routes, never past them), switched to the other crossing in one tap, and
-// the last few hours played back. A metric scale bar follows the zoom on both.
+// the last few hours played back. A metric scale bar (updateScale) follows the zoom on both.
 //
 // The line is TomTom's: each stretch between two of its speed changes in its own speed colour, so a queue that
 // crawls at the checkpoint and moves faster further back reads that way, as on Google's map. Three tidy-ups, the
 // queue rule's step 1 (runsOf): stretches under minM are folded into their longer neighbour; a short moving gap
 // between two slow stretches takes the colour of the faster of the two (at the checkpoints the motorcycle lane
 // moves beside a still car queue and can make TomTom's speed over it look open); neighbours in the same colour are
-// joined. A queue gets a light edge along its length. A banner on each line names its direction and trip time;
-// clicking one on the open map greys out the other direction.
+// joined. The queue is the slow (non-green) line reaching a checkpoint, so it needs no mark of its own. A banner
+// on each line names its direction and trip time; clicking one on the open map greys out the other direction.
 //
 // Each direction reads as two legs: from the start to the first checkpoint's exit, then on to the end. Each leg
 // has one label beside its checkpoint's entrance (its queue: length, speed, minutes in it), and tapping the label
@@ -53,7 +53,7 @@
         // map zooms out to the whole routes.
         coreBackM: 600,
         coreMarginM: 100,
-        scaleMaxPx: 120,            // the scale bar's longest length
+        scaleMaxPx: 120,            // the scale bar's longest length; it is 1, 2 or 5 x 10^n metres, so never under 48 px
         edgePadPx: 14,              // room between the routes and the header or footer
         sidePx: 16,
         maxZoom: 18,
@@ -62,7 +62,6 @@
         // `fast` is the queue rule's slowKmh: nothing the fetcher calls queue is drawn green.
         colours: { fast: '#22c98a', slow: '#f3c445', crawl: '#f0643a', jam: '#d01c36', stopped: '#7a0a1c' },
         speedKmh: { fast: 30, slow: 20, crawl: 10, stopped: 3 },
-        queueEdge: '#e9eef3',       // a queue's casing: a light edge along it, in place of the dark one
         bannerAt: [0.15, 0.25, 0.08, 0.35, 0.45, 0.55], // shares of the route tried for its banner, first that fits
         chipBackM: [0, 250, 500, 800, 1200, 1700], // a leg's label sits beside its checkpoint's entrance, or this far back
         // ... and this far off it: x away from the line on its side (negative: back over the point, for a label
@@ -185,7 +184,7 @@
     }
     // The scale bar's box, kept clear by the banners and labels (none until the map has one).
     const scaleRect = (st) => {
-        const r = st.mapEl.querySelector('.maplibregl-ctrl-scale')?.getBoundingClientRect();
+        const r = st.scale.el.hidden ? null : st.scale.el.getBoundingClientRect();
         return r && r.width ? [r] : [];
     };
     const inside = (r, a) => r.left >= a.left && r.right <= a.right && r.top >= a.top && r.bottom <= a.bottom;
@@ -386,14 +385,12 @@
         const foot = el('div', 'rm-foot');
         const legend = el('div', 'rm-legend');
         const T = CFG.speedKmh;
-        legend.setAttribute('aria-label', 'Colour is speed; a light edge marks a queue');
+        legend.setAttribute('aria-label', 'Colour is speed');
         for (const [k, text] of [['fast', `${T.fast}+`], ['slow', `${T.slow}–${T.fast}`], ['crawl', `${T.crawl}–${T.slow}`], ['jam', `<${T.crawl} km/h`]]) {
             const i = el('i');
             i.style.background = CFG.colours[k];
             legend.append(i, el('span', null, text));
         }
-        const qi = el('i', 'rm-legend-q');
-        legend.append(qi, el('span', null, 'queue'));
         const hint = el('span', 'rm-hint', 'Tap to explore');
         const controls = el('div', 'rm-controls');
         const play = el('button', 'rm-play', 'Play');
@@ -406,18 +403,29 @@
         const when = el('output', 'rm-when');
         controls.append(play, range, when);
         foot.append(legend, hint, controls);
+        // The scale bar: a ruler in two halves under "0", the half way mark and the whole length with its unit.
+        const scale = el('div', 'rm-scale');
+        scale.setAttribute('role', 'img');
+        scale.hidden = true;
+        const nums = el('div', 'rm-scale-nums');
+        const half = el('span', 'rm-scale-mid');
+        const whole = el('span', 'rm-scale-end');
+        nums.append(el('span', null, '0'), half, whole);
+        const bar = el('div', 'rm-scale-bar');
+        bar.append(el('i'), el('i'));
+        scale.append(nums, bar);
         const msg = el('div', 'rm-msg');
         msg.hidden = true;
         const card = el('div', 'rm-leg');
         card.setAttribute('role', 'region');
         card.hidden = true;
 
-        tile.append(mapEl, head, foot, card, msg);
+        tile.append(mapEl, head, foot, scale, card, msg);
         host.append(tile);
 
         const st = { key, tile, mapEl, asof: title.querySelector('.rm-asof'), play, range, when, msg, map: null,
             routes: [], frames: [], idx: 0, open: false, timer: null, banners: [], chips: [], cache: [], focus: null,
-            sel: null, card, box: null };
+            sel: null, card, box: null, scale: { el: scale, half, whole, m: 0 } };
         tiles[key] = st;
 
         tile.addEventListener('click', (e) => {
@@ -507,9 +515,6 @@
         map.touchZoomRotate.disableRotation();
         map.keyboard.disableRotation();
         map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: 'Traffic: TomTom' }), 'bottom-right');
-        // A metric scale bar (500 m, 1 km, 2 km ...) that follows the zoom, so a queue's length can be checked by eye.
-        // Its corner is moved above the footer on the right in style.css.
-        map.addControl(new maplibregl.ScaleControl({ maxWidth: CFG.scaleMaxPx, unit: 'metric' }), 'bottom-left');
         // Start folded to the (i) button, so the credits never cover the legend; a tap unfolds them.
         map.once('idle', () => st.mapEl.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show'));
         st.map = map;
@@ -527,13 +532,14 @@
             // stay visible. Hidden while playing.
             const halo = ['interpolate', ['exponential', 1.5], ['zoom'], 10, 18, 13, 22, 15, 28, 18, 40];
             map.addLayer({ id: 'rm-sel', type: 'line', source: 'sel', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#ffffff', 'line-opacity': 0.75, 'line-blur': 4, 'line-width': halo, 'line-offset': offset } }, firstLabel);
-            map.addLayer({ id: 'rm-case', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': ['case', ['get', 'q'], CFG.queueEdge, '#05080b'], 'line-width': casing, 'line-offset': offset, 'line-opacity': ['get', 'o'] } }, firstLabel);
+            map.addLayer({ id: 'rm-case', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#05080b', 'line-width': casing, 'line-offset': offset, 'line-opacity': ['get', 'o'] } }, firstLabel);
             map.addLayer({ id: 'rm-line', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': ['get', 'c'], 'line-width': width, 'line-offset': offset, 'line-opacity': ['get', 'o'] } }, firstLabel);
             st.ready = true;
             drawBanners(st);
             lock(st);
             showFrame(st, st.idx);
         });
+        map.on('move', () => updateScale(st));
         map.on('zoomend', () => placeChips(st));
         // A tap on a line opens its leg's card; a tap off the lines closes it. A few pixels' slack for fingers.
         map.on('click', (e) => {
@@ -551,6 +557,30 @@
     }
 
     const empty = () => ({ type: 'FeatureCollection', features: [] });
+
+    // The scale bar at the map's middle: the longest 1, 2 or 5 x 10^n metres that fits CFG.scaleMaxPx.
+    function updateScale(st) {
+        const map = st.map;
+        const H = st.mapEl.clientHeight;
+        if (!map || !H) return;
+        const a = map.unproject([0, H / 2]);
+        const b = map.unproject([100, H / 2]);
+        const perPx = metres([a.lat, a.lng], [b.lat, b.lng]) / 100;
+        if (!(perPx > 0)) return;
+        const most = CFG.scaleMaxPx * perPx;
+        const p = 10 ** Math.floor(Math.log10(most));
+        const m = [5, 2, 1].map((k) => k * p).find((v) => v <= most) || p;
+        const sc = st.scale;
+        sc.el.style.setProperty('--w', `${(m / perPx).toFixed(1)}px`);
+        sc.el.hidden = false;
+        if (m === sc.m) return;
+        sc.m = m;
+        const km = m >= 1000;
+        const num = (v) => String(km ? +(v / 1000).toFixed(2) : v);
+        sc.half.textContent = num(m / 2);
+        sc.whole.textContent = `${num(m)} ${km ? 'km' : 'm'}`;
+        sc.el.setAttribute('aria-label', `Scale: the bar is ${num(m)} ${km ? (m === 1000 ? 'kilometre' : 'kilometres') : 'metres'}`);
+    }
 
     function setInteractive(st, on) {
         const m = st.map;
@@ -634,6 +664,7 @@
             map.jumpTo({ center: new MC(core.cx, core.cy).toLngLat(), zoom: core.zoom });
             st.viewSet = true;
         }
+        updateScale(st);
         placeBanners(st);
         placeChips(st);
     }
@@ -871,9 +902,9 @@
     // reading's line is stretched piecewise between the leg's start, the queue's tail, its front and the leg's end,
     // onto where those ends are at `f` (slideRuns). So the red runs back up the road as a queue builds and drains
     // back into the checkpoint as it clears, its colours moving with it. Then the line is cut at every change of
-    // colour in either stretched reading, every leg end and every queue end; each piece takes the two readings'
-    // colours at its middle, blended round the hue circle (green turns red by way of yellow and orange). Pieces with
-    // the same colour, leg and queue edge are joined.
+    // colour in either stretched reading and every leg end; each piece takes the two readings' colours at its
+    // middle, blended round the hue circle (green turns red by way of yellow and orange). Pieces with the same
+    // colour and leg are joined.
     function queueEnds(qa, qb, cpName) {
         const a = qa.find((q) => q.cp === cpName);
         const b = qb.find((q) => q.cp === cpName);
@@ -915,19 +946,6 @@
         }
         return out;
     }
-    function queuesBetween(qa, qb, f) {
-        const out = [];
-        for (const cpName of new Set([...qa, ...qb].map((q) => q.cp))) {
-            const a = qa.find((q) => q.cp === cpName);
-            const b = qb.find((q) => q.cp === cpName);
-            const A = a || { from: b.to, to: b.to };
-            const B = b || { from: a.to, to: a.to };
-            const from = A.from + (B.from - A.from) * f;
-            const to = A.to + (B.to - A.to) * f;
-            if (to - from > 1e-6) out.push([from, to]);
-        }
-        return out;
-    }
     function drawLines(st, A, B, f, focus) {
         const features = [];
         st.routes.forEach((r, ri) => {
@@ -935,17 +953,15 @@
             if (!(a?.runs || []).length && !(b?.runs || []).length) return;
             const t = f <= 0 || !(b?.runs || []).length ? 0 : f >= 1 || !(a?.runs || []).length ? 1 : f;
             const qa = a?.queues || [], qb = b?.queues || [];
-            const queues = queuesBetween(qa, qb, t);
             const runsA = t > 0 && t < 1 ? slideRuns(a.runs, r, qa, qb, t, 'A') : a?.runs || [];
             const runsB = t > 0 && t < 1 ? slideRuns(b.runs, r, qa, qb, t, 'B') : b?.runs || [];
             const cuts = new Set([0, 1]);
             for (const [x, y] of [...runsA, ...runsB]) { cuts.add(x); cuts.add(y); }
             for (const leg of r.legs) { cuts.add(leg.from); cuts.add(leg.to); }
-            for (const [x, y] of queues) { cuts.add(x); cuts.add(y); }
             const xs = [...cuts].filter((x) => x >= 0 && x <= 1).sort((p, q) => p - q);
             const dim = !!focus && focus !== r.direction;
             let cur = null;
-            const flush = () => { if (cur) features.push({ type: 'Feature', properties: { c: cur.c, o: 1, r: ri, l: cur.l, q: cur.q }, geometry: { type: 'LineString', coordinates: slice(r, cur.from, cur.to) } }); };
+            const flush = () => { if (cur) features.push({ type: 'Feature', properties: { c: cur.c, o: 1, r: ri, l: cur.l }, geometry: { type: 'LineString', coordinates: slice(r, cur.from, cur.to) } }); };
             for (let k = 1; k < xs.length; k++) {
                 const x0 = xs[k - 1], x1 = xs[k];
                 if (x1 - x0 < 1e-6) continue;
@@ -955,9 +971,8 @@
                 if (!c) { flush(); cur = null; continue; }
                 if (dim) c = desaturate(c);
                 const l = legAt(r, m);
-                const q = !dim && queues.some(([u, v]) => m >= u && m < v);
-                if (cur && cur.c === c && cur.l === l && cur.q === q && Math.abs(cur.to - x0) < 1e-6) cur.to = x1;
-                else { flush(); cur = { from: x0, to: x1, c, l, q }; }
+                if (cur && cur.c === c && cur.l === l && Math.abs(cur.to - x0) < 1e-6) cur.to = x1;
+                else { flush(); cur = { from: x0, to: x1, c, l }; }
             }
             flush();
         });
