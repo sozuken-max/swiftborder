@@ -63,9 +63,10 @@
         bannerAt: [0.15, 0.25, 0.08, 0.35, 0.45, 0.55], // shares of the route tried for its banner, first that fits
         chipBackM: [0, 250, 500, 800, 1200, 1700], // a leg's label sits beside its checkpoint's entrance, or this far back
         barColours: { moving: '#46525e', cp: '#8794a1', after: '#313b45' }, // the leg card's bars, after the queue
-        // The other direction while one is in focus: its colours keep this share of their saturation and are drawn
-        // at this opacity, so it reads as set aside, not gone. Banners and labels match in style.css.
-        dim: { saturation: 0.4, opacity: 0.7 },
+        // The other direction while one is in focus: its colours keep these shares of their saturation and
+        // lightness, so it reads as set aside, not gone. Drawn solid: the round line ends overlap at each change of
+        // colour, and a see-through line would show a bead there. Banners and labels match in style.css.
+        dim: { saturation: 0.4, lightness: 0.75 },
         readingMaxAgeMin: 30,       // a frame shows a route's newest reading up to this old
     };
 
@@ -483,7 +484,7 @@
             const halo = ['interpolate', ['exponential', 1.5], ['zoom'], 10, 18, 13, 22, 15, 28, 18, 40];
             map.addLayer({ id: 'rm-sel', type: 'line', source: 'sel', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#ffffff', 'line-opacity': 0.75, 'line-blur': 4, 'line-width': halo, 'line-offset': offset } }, firstLabel);
             map.addLayer({ id: 'rm-case', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#05080b', 'line-width': casing, 'line-offset': offset, 'line-opacity': ['get', 'o'] } }, firstLabel);
-            map.addLayer({ id: 'rm-line', type: 'line', source: 'route', layout: { 'line-join': 'round' }, paint: { 'line-color': ['get', 'c'], 'line-width': width, 'line-offset': offset, 'line-opacity': ['get', 'o'] } }, firstLabel);
+            map.addLayer({ id: 'rm-line', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': ['get', 'c'], 'line-width': width, 'line-offset': offset, 'line-opacity': ['get', 'o'] } }, firstLabel);
             st.ready = true;
             drawBanners(st);
             lock(st);
@@ -770,7 +771,7 @@
                 const queue = now.queue;
                 const moving = now.parts.find((p) => p.kind !== 'queue');
                 const colour = (p) => (dim ? desaturate(partColour(p)) : partColour(p));
-                return { q: queue ? queue.from : sec.to, move: moving ? colour(moving) : null, queue: queue ? colour(queue) : null, o: dim ? CFG.dim.opacity : 1 };
+                return { q: queue ? queue.from : sec.to, move: moving ? colour(moving) : null, queue: queue ? colour(queue) : null, o: 1 };
             });
         });
     }
@@ -818,7 +819,7 @@
     }
     function desaturate(c) {
         const [h, s, l] = hsl(c);
-        return hex(h, s * CFG.dim.saturation, l);
+        return hex(h, s * CFG.dim.saturation, l * CFG.dim.lightness);
     }
     function hsl(c) {
         const [r, g, b] = [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16) / 255);
