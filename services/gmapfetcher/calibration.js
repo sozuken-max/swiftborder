@@ -15,7 +15,7 @@
 // 21.5 min, never on clear traffic, and SG -> JB was a flat x 1.88: at 00:20 SGT on 10 Dec it turned TomTom's
 // 29.5 min into 55 min, and an empty road came out at about 30. See docs/findings.md 14. Refit with the script
 // (it keeps the clear readings) and fill MODELS before turning it back on. Since 1.9.0 the route map's queues are
-// TomTom's jams (routemap.js queuesOf), which placeExtra does not move: a refit has to grow those too, or the
+// TomTom's jams (routemap.js queuesAndSlowdowns), which placeExtra does not move: a refit has to grow those too, or the
 // labels and the line disagree.
 //
 // Rules for every caller:

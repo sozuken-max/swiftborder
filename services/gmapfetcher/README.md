@@ -165,24 +165,34 @@ the run's JSON reports `route_map_readings` and `route_map_error`. Same bucket a
 | `routes.<route_id>.readings[]` | One per run, oldest first: `t` (SGT minute), `sec` (calibrated), `sec_raw` (TomTom's), `free_sec`, `typical_sec` (TomTom's typical time, raw), `distance_m`, `segs`, `jams`, `queues` and `slow` |
 | `segs` | `[from, to, speed_kmh]` between consecutive `progress` entries, positions as shares of TomTom's distance; calibrated: the extra time is a longer queue behind each checkpoint (`placeExtra`), so a stretch can be split where its queue now ends |
 | `jams` | `[from, to, delay_sec, speed_kmh, magnitude]` for `JAM` and `ROAD_CLOSURE` sections, shares of that reading's line; TomTom's, not calibrated |
-| `queues` (1.9.0) | `{ cp, from, to, back }` per checkpoint with a queue, from TomTom's `jams` (`queuesOf`, below) |
-| `slow` (1.9.0) | `[from, to]`: TomTom's jams that are not a queue (`slowdownsOf`), pieces of 100 m or more |
-| `queue_rule` | The rule's distances (`QUEUE_RULE`: `nearM` 150, `minM` 100) |
+| `queues` (1.9.0) | `{ cp, from, to, back }` per checkpoint with a queue (`queuesAndSlowdowns`, below) |
+| `slow` (1.9.0) | `[from, to]`: TomTom's jam runs that are not a queue (same rule) |
+| `queue_rule` | The rule's two numbers (`QUEUE_RULE`: `slowKmh` 30, `minM` 100), which the website also uses |
 | `calibration` | The model's id and what it applies to ([`calibration.js`](calibration.js)) |
 
-**Queues (1.9.0).** Each direction reads as legs: from the start to the first checkpoint's exit, then on to the
-next checkpoint's exit. A checkpoint's queue is TomTom's own jam: `JAM` and `ROAD_CLOSURE` sections that overlap
-or touch are one run (TomTom sends some overlapping), and a gap between two jams is kept as TomTom sends it, however
-short. The run that ends inside the checkpoint, or at most 150 m before its entrance, is its queue, cut to its leg:
-it counts through the booths, and a jam that runs on past the exit belongs to the next leg. With two such runs the
-longer is the queue. A queue under 100 m once cut is not called one. `back` is set when its tail is within 150 m of
-the leg's start (the route's start: it may be longer than shown; the first checkpoint's exit: back to back). TomTom's
-jam magnitude is kept in `jams` but not used: TomTom does not document how it is set, and on 2026-12-10 it did not
-follow speed or delay (744 m at 2 km/h with 954 s delay was "minor"). This replaces the website's own rule (traffic
-under 30 km/h walking back from the checkpoint), which called slow-moving Causeway traffic with no TomTom jam a
-2.2 km back-to-back queue, showed a fixed 142 m queue at Tuas Checkpoint in every reading, and merged a stopped jam
-at the checkpoint with a separate slowdown 0.5 km behind it. A display rule on TomTom's data, not a measured queue.
-Calibration (off) leaves `queues` as they are; a refit has to grow them too.
+**Queues (1.9.0; one rule since 1.9.1).** `queuesAndSlowdowns` in [`routemap.js`](routemap.js), with two numbers
+(`QUEUE_RULE`): `slowKmh` 30, slow road (TomTom's own speed over it, from `segs`, under this; the website's green
+line), and `minM` 100, under which anything counts for nothing on its own (a jam, a gap, a stretch of the website's
+line, its notes). Per leg (start to the first checkpoint's exit, on to the next exit, then the road after):
+
+1. TomTom's `JAM` and `ROAD_CLOSURE` sections cut to the leg; pieces closer than `minM` are one; pieces shorter
+   than `minM`, or not slow by TomTom's own speed (it calls 34 km/h on the AYE a jam), are dropped.
+2. Neighbouring pieces are one run unless the road between holds a moving stretch (`slowKmh` or faster) of `minM`
+   or more: that is, unless the website's line would show green there.
+3. The checkpoint counts as a jam (TomTom has no road through its booths): the leg's last run is its queue if it
+   ends inside the checkpoint or joins the entrance by step 2 (it then runs to the entrance). So a queue counts
+   through the booths, and a jam running on past the exit is the next leg's.
+4. `back`: the queue's tail is within `minM` of the leg's start, and then runs to it (the route's start: it may be longer than shown; the
+   previous checkpoint's exit: back to back).
+5. Every other run is in `slow`.
+
+Why step 2: TomTom's jam list breaks where its incident records meet, not where traffic moves. At 20:00 SGT on
+2026-12-10, To Johor into Woodlands had jams of 2.6 km, 306 m and 461 m with gaps of 470 m at 7-20 km/h and 57 m at
+3 km/h; keeping the gaps (1.9.0) showed "Queue 0.5 km" while the cameras showed 3-4 km. With step 2 it is 3.9 km,
+back to the route's start; from 18:00 to 20:00 it reads 3.6-3.9 km where 1.9.0 read 0.1-1.2. A gap where traffic
+moves stays one (16:00 SGT: 587 m at 36 km/h). TomTom's jam magnitude is kept in `jams` but not used: TomTom does not
+document it, and on 2026-12-10 it did not follow speed or delay. A display rule on TomTom's data, not a measured
+queue. Calibration (off) leaves `queues` as they are; a refit has to grow them too.
 
 Positions are shares of the route, not point indexes or metres, because TomTom's line changes slightly between
 replies; a share puts every reading on the newest line. The file is derived for display only: BigQuery still keeps

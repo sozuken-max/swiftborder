@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { QUEUE_RULE, buildRouteMap, compactReading, cumulative, jamRuns, nearestShare, parseHours, queuesOf, slowdownsOf } from '../routemap.js';
+import { QUEUE_RULE, buildRouteMap, compactReading, cumulative, jamRuns, joins, nearestShare, parseHours, queuesAndSlowdowns, speedOver } from '../routemap.js';
 import { routesFor } from '../routes.js';
 import { CALIBRATION_ID, calibratedSec, calibrateReading } from '../calibration.js';
 
@@ -89,62 +89,72 @@ test('buildRouteMap: newest line per route, checkpoints as zones, every TomTom r
   assert.equal(map.calibration.id, CALIBRATION_ID);
 });
 
-test('jamRuns: overlapping and touching jams are one run; a gap is kept as TomTom sends it', () => {
-  assert.deepEqual(jamRuns([[0.683, 0.775, 191], [0.573, 0.714, 784]]), [[0.573, 0.775]]); // overlap (Causeway, 12:40)
-  assert.deepEqual(jamRuns([[0.154, 0.367], [0.367, 0.548]]), [[0.154, 0.548]]); // touching
-  assert.deepEqual(jamRuns([[0.14, 0.367], [0.445, 0.548]]), [[0.14, 0.367], [0.445, 0.548]]); // 500 m gap kept
-  assert.deepEqual(jamRuns([[0.5, 0.5]]), []); // zero length
-  assert.deepEqual(jamRuns(null), []);
-});
-
-// Two checkpoints on a 10 km route: shares are tenths of a metre x 10,000.
+// A 10 km route with two checkpoints. Legs: 0-0.55, 0.55-0.9, then the road after, 0.9-1.
 const Z = [{ name: 'CP1', from: 0.5, to: 0.55 }, { name: 'CP2', from: 0.85, to: 0.9 }];
 const M = 10000;
+const crawl = [[0, 1, 5]]; // every stretch slow
+const qs = (jams, segs = crawl) => queuesAndSlowdowns(jams, Z, M, segs);
 
-test('queuesOf: a jam into a checkpoint counts through the booths, cut at the exit', () => {
-  // 15:20 SGT To Johor: a far slowdown, a gap, then the jam through Woodlands Checkpoint.
-  const q = queuesOf([[0.14, 0.367], [0.445, 0.548]], Z, M);
-  assert.deepEqual(q, [{ cp: 'CP1', from: 0.445, to: 0.548, back: false }]);
-  // A jam running on past the exit is cut there; the rest is the next leg's.
-  const q2 = queuesOf([[0.45, 0.6]], Z, M);
-  assert.deepEqual(q2, [{ cp: 'CP1', from: 0.45, to: 0.55, back: false }]);
+test('QUEUE_RULE: two numbers, the green line and the shortest thing that counts', () => {
+  assert.deepEqual(QUEUE_RULE, { slowKmh: 30, minM: 100 });
 });
 
-test('queuesOf: a jam ending within nearM before the entrance feeds the checkpoint; further back it does not', () => {
-  const justShort = 0.85 - 100 / M;
-  assert.deepEqual(queuesOf([[0.7, justShort]], Z, M), [{ cp: 'CP2', from: 0.7, to: justShort, back: false }]);
-  assert.deepEqual(queuesOf([[0.7, 0.85 - (QUEUE_RULE.nearM + 50) / M]], Z, M), []);
+test('speedOver and joins: length over time; a gap joins unless it holds 100 m or more of moving road', () => {
+  const segs = [[0, 0.1, 10], [0.1, 0.2, 40]];
+  assert.equal(Math.round(speedOver(segs, 0, 0.2)), 16); // 2 km in 0.125 h
+  assert.equal(speedOver(segs, 0.5, 0.6), null);
+  assert.equal(joins(segs, 0.05, 0.1, M), true); // all slow
+  assert.equal(joins(segs, 0.05, 0.15, M), false); // 500 m at 40 km/h
+  assert.equal(joins([[0, 0.1, 10], [0.1, 0.105, 46], [0.105, 0.2, 10]], 0.05, 0.15, M), true); // 50 m at 46: a blip
+  assert.equal(joins(segs, 0.15, 0.159, M), true); // 90 m: touches, whatever the speed
+  assert.equal(joins([], 0.3, 0.4, M), false); // no speeds: no join
 });
 
-test('queuesOf: the next leg starts at the first exit; a sliver under minM is not a queue', () => {
-  // Starts 50 m before CP1's exit and runs back to back to CP2 (To Singapore, 13:00 SGT).
-  const q = queuesOf([[0.545, 0.86]], Z, M);
-  assert.deepEqual(q, [{ cp: 'CP2', from: 0.55, to: 0.86, back: true }]);
+test('jamRuns: touching jams are one; short or fast jams count for nothing; slow gaps join, moving ones do not', () => {
+  assert.deepEqual(jamRuns([[0.683, 0.775], [0.573, 0.714]], 0, 1, M, crawl), [[0.573, 0.775]]); // overlap
+  const blip = [[0, 0.2, 5], [0.2, 0.205, 60], [0.205, 1, 5]];
+  assert.deepEqual(jamRuns([[0.1, 0.2], [0.205, 0.3]], 0, 1, M, blip), [[0.1, 0.3]]); // 50 m apart: touch
+  assert.deepEqual(jamRuns([[0.1, 0.105]], 0, 1, M, crawl), []); // 50 m jam
+  assert.deepEqual(jamRuns([[0.1, 0.2]], 0, 1, M, [[0, 1, 34]]), []); // TomTom's 34 km/h "jam"
+  // 20:00 SGT To Johor: slow gaps between three jams make one run.
+  assert.deepEqual(jamRuns([[0.0, 0.36], [0.43, 0.476], [0.484, 0.548]], 0, 0.55, M, crawl), [[0, 0.548]]);
+  // 16:00 SGT: 587 m at 36 km/h between two jams keeps them apart.
+  const moving = [[0, 0.14, 10], [0.14, 0.2, 36], [0.2, 1, 3]];
+  assert.deepEqual(jamRuns([[0.05, 0.14], [0.2, 0.3]], 0, 1, M, moving), [[0.05, 0.14], [0.2, 0.3]]);
+  // Cut to the span.
+  assert.deepEqual(jamRuns([[0.5, 0.7]], 0.55, 0.9, M, crawl), [[0.55, 0.7]]);
 });
 
-test('queuesOf: with two runs at one checkpoint the longer is the queue; back flags a tail at the route start', () => {
-  const q = queuesOf([[0.01, 0.49], [0.51, 0.53]], Z, M); // tail 100 m from the start
-  assert.deepEqual(q, [{ cp: 'CP1', from: 0.01, to: 0.49, back: true }]);
-  assert.equal(queuesOf([[0.02, 0.49]], Z, M)[0].back, false); // 200 m
-  assert.deepEqual(queuesOf([[0.2, 0.3]], Z, M), []);
-  assert.deepEqual(queuesOf([[0.4, 0.5]], [], M), []);
-  assert.deepEqual(queuesOf([[0.4, 0.5]], Z, 0), []);
+test('queuesAndSlowdowns: the checkpoint counts as a jam; the queue counts through the booths, cut at its exit', () => {
+  assert.deepEqual(qs([[0.45, 0.6]]), {
+    queues: [{ cp: 'CP1', from: 0.45, to: 0.55, back: false }, { cp: 'CP2', from: 0.55, to: 0.85, back: true }],
+    slow: [],
+  }); // the next leg's piece joins CP2 over slow road: back to back
+  // A jam stopping short of the checkpoint with slow road to it runs to the entrance.
+  assert.deepEqual(qs([[0.3, 0.45]]).queues, [{ cp: 'CP1', from: 0.3, to: 0.5, back: false }]);
+  // With moving road up to the checkpoint it is a slowdown, not a queue.
+  const open = [[0, 0.45, 5], [0.45, 0.5, 50], [0.5, 1, 5]];
+  assert.deepEqual(qs([[0.3, 0.45]], open), { queues: [], slow: [[0.3, 0.45]] });
 });
 
-test('buildRouteMap: every reading carries its queues, left as TomTom\'s by calibration', () => {
+test('queuesAndSlowdowns: only the leg\'s last run can be its queue; a tail touching the start is back', () => {
+  const segs = [[0, 0.2, 5], [0.2, 0.3, 60], [0.3, 1, 5]];
+  const r = qs([[0.005, 0.2], [0.3, 0.52]], segs);
+  assert.deepEqual(r.queues, [{ cp: 'CP1', from: 0.3, to: 0.52, back: false }]);
+  assert.deepEqual(r.slow, [[0.005, 0.2]]);
+  assert.deepEqual(qs([[0.005, 0.52]]).queues[0], { cp: 'CP1', from: 0, to: 0.52, back: true }); // 50 m: runs to the start
+  assert.equal(qs([[0.02, 0.52]]).queues[0].back, false); // 200 m
+  assert.deepEqual(qs([[0.92, 0.98]]), { queues: [], slow: [[0.92, 0.98]] }); // after the last checkpoint
+  assert.deepEqual(queuesAndSlowdowns([[0.4, 0.5]], Z, 0, crawl), { queues: [], slow: [] });
+  assert.deepEqual(queuesAndSlowdowns([[0.4, 0.5]], [], M, crawl), { queues: [], slow: [[0.4, 0.5]] });
+});
+
+test('buildRouteMap: every reading carries its queues and slowdowns from TomTom\'s own speeds', () => {
   const map = buildRouteMap({ rows: [row()], routes: routesFor('tomtom'), hours: 3, updatedAtSgt: '2026-12-09T18:41:00' });
   const w = map.routes.mandai_to_shell_jb;
   const r = w.readings[0];
-  assert.deepEqual(r.queues, queuesOf(r.jams, w.zones, r.distance_m));
-  assert.deepEqual(r.slow, slowdownsOf(r.jams, r.queues, r.distance_m));
+  const want = queuesAndSlowdowns(r.jams, w.zones, r.distance_m, compactReading(row()).segs);
+  assert.deepEqual(r.queues, want.queues);
+  assert.deepEqual(r.slow, want.slow);
   assert.deepEqual(map.queue_rule, QUEUE_RULE);
-  assert.ok(Array.isArray(map.routes.tuas_sg_to_my.readings));
-});
-
-test('slowdownsOf: jams outside the queues, pieces under minM dropped', () => {
-  const jams = [[0.14, 0.367], [0.445, 0.6]];
-  const q = queuesOf(jams, Z, M); // CP1: 0.445-0.55
-  assert.deepEqual(slowdownsOf(jams, q, M), [[0.14, 0.367], [0.55, 0.6]]); // the far jam, and the part past the exit
-  assert.deepEqual(slowdownsOf([[0.445, 0.555]], q, M), []); // 50 m past the exit: under minM
-  assert.deepEqual(slowdownsOf(jams, [], 0), []);
 });
