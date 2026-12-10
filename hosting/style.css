@@ -1968,9 +1968,10 @@ body.modal-open { overflow: hidden; }
 .rm-banner svg { align-self: center; width: 14px; height: 14px; fill: var(--c); flex: none; }
 .rm-banner-dir { font-size: 0.75rem; font-weight: 600; color: var(--c); }
 .rm-banner-num { font-family: var(--font-heading); font-size: 1.1rem; font-weight: 700; }
-.rm-banner-num.lv-normal { color: var(--lv-normal); }
-.rm-banner-num.lv-warning { color: var(--lv-warning); }
-.rm-banner-num.lv-danger { color: var(--lv-danger); }
+/* Minutes in the summary's levels: a banner's trip, and each clearance against half the thresholds (routemap.js) */
+.rm-banner-num.lv-normal, .rm-chip-t.lv-normal, .rm-leg-min.lv-normal { color: var(--lv-normal); }
+.rm-banner-num.lv-warning, .rm-chip-t.lv-warning, .rm-leg-min.lv-warning { color: var(--lv-warning); }
+.rm-banner-num.lv-danger, .rm-chip-t.lv-danger, .rm-leg-min.lv-danger { color: var(--lv-danger); }
 .rm-banner-unit { font-size: 0.72rem; color: var(--text-muted); }
 .rm-open .rm-banner { cursor: pointer; }
 .rm-open .rm-banner:hover { background: rgba(13, 17, 21, 0.78); }
@@ -1982,37 +1983,36 @@ body.modal-open { overflow: hidden; }
 .rm-tile:not(.rm-open) .rm-banner { padding: 0.12rem 0.5rem 0.16rem 0.4rem; gap: 0.25rem; }
 .rm-tile:not(.rm-open) .rm-banner-num { font-size: 0.95rem; }
 
-/* Leg labels on the open map: two per direction, the queue into each checkpoint. Fixed in place and one width
-   for every frame (set in routemap.js), so playback changes the numbers only. A tap opens the leg's card. */
+/* Direction labels on the open map: one per direction, a row per clearance in the order driven
+   (country, queue, minutes), in neutral text: colour on the map means speed, shown by the line itself. Fixed in place and one width over playback. */
 .rm-chip {
     display: none;
-    padding: 0.28rem 0.6rem 0.32rem;
+    grid-template-columns: auto auto auto;
+    column-gap: 0.55rem;
+    row-gap: 0.12rem;
+    align-items: baseline;
+    padding: 0.32rem 0.65rem 0.38rem;
     background: rgba(13, 17, 21, 0.9);
-    border: 1.5px solid var(--q, rgba(255, 255, 255, 0.22));
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-left: 3px solid var(--d);
     border-radius: 8px;
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
     color: var(--text-white);
     font-family: var(--font-body);
-    font-size: 0.8rem;
-    font-weight: 700;
+    font-size: 0.78rem;
+    font-weight: 600;
     font-variant-numeric: tabular-nums;
-    line-height: 1.2;
+    line-height: 1.25;
     text-align: left;
     white-space: nowrap;
     cursor: pointer;
 }
-.rm-chip > span { display: block; }
-/* Header: which direction, and which country's checkpoint the queue is for */
-.rm-chip-head {
-    margin-bottom: 0.1rem;
-    color: var(--d);
-    font-size: 0.66rem;
-    font-weight: 600;
-    letter-spacing: 0.01em;
-}
-.rm-chip-sub { color: var(--text-muted); font-size: 0.74rem; font-weight: 600; }
+.rm-chip-head { grid-column: 1 / -1; color: var(--d); font-size: 0.68rem; font-weight: 600; }
+.rm-chip-tag { color: var(--text-muted); font-size: 0.68rem; font-weight: 700; letter-spacing: 0.04em; }
+.rm-chip-t { font-weight: 700; text-align: right; }
 
-.rm-open .rm-chip { display: block; }
+.rm-open .rm-chip { display: grid; }
+.rm-open.rm-far .rm-chip { display: none; } /* zoomed out past the routes for the user's location */
 .rm-chip:hover { background: rgba(22, 28, 34, 0.96); }
 .rm-chip:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .rm-chip--none { color: var(--text-muted); font-weight: 600; } /* no reading */
@@ -2039,10 +2039,8 @@ body.modal-open { overflow: hidden; }
 }
 
 .rm-leg[hidden] { display: none; }
-.rm-leg-head { display: flex; align-items: flex-start; gap: 0.5rem; }
-.rm-leg-title { flex: 1; min-width: 0; }
-.rm-leg-title strong { display: block; color: var(--text-white); font-size: 0.86rem; }
-.rm-leg-title span { display: block; color: var(--text-muted); font-size: 0.72rem; }
+.rm-leg-head { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.15rem; }
+.rm-leg-title { flex: 1; min-width: 0; color: var(--c); font-size: 0.86rem; }
 
 .rm-leg-close {
     flex: none;
@@ -2063,36 +2061,13 @@ body.modal-open { overflow: hidden; }
 .rm-leg-close:focus-visible { outline: 2px solid var(--primary); }
 .rm-leg-close svg { width: 18px; height: 18px; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; fill: none; }
 
-.rm-leg-q {
-    display: inline-block;
-    margin-top: 0.5rem;
-    padding: 0.28rem 0.65rem;
-    border: 1.5px solid var(--q, rgba(255, 255, 255, 0.22));
-    border-radius: 8px;
-    color: var(--text-white);
-    font-size: 0.95rem;
-    font-weight: 700;
-    font-variant-numeric: tabular-nums;
-}
+/* A clearance: name, queue, minutes; then its bars */
+.rm-leg-row { display: flex; align-items: baseline; gap: 0.6rem; margin-top: 0.45rem; }
+.rm-leg-name { color: var(--text-white); font-weight: 700; font-size: 0.8rem; }
+.rm-leg-qtext { flex: 1; color: var(--text-muted); font-size: 0.76rem; }
+.rm-leg-min { color: var(--text-white); font-size: 0.86rem; }
 
-.rm-leg-keys {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 0.2rem 0.75rem;
-    margin-top: 0.5rem;
-    color: var(--text-muted);
-    font-size: 0.75rem;
-    font-variant-numeric: tabular-nums;
-}
-
-.rm-leg-keys b { color: var(--text-white); font-weight: 600; }
-.rm-leg-keys .rm-leg-total { flex-basis: 100%; font-size: 0.82rem; }
-.rm-leg-keys i { display: inline-block; width: 9px; height: 9px; margin-right: 0.3rem; border-radius: 2px; vertical-align: -1px; }
-.rm-leg-note, .rm-leg-foot { margin-top: 0.35rem; color: var(--text-muted); font-size: 0.72rem; }
-.rm-leg-foot { margin-top: 0.15rem; font-size: 0.68rem; }
-
-.rm-chart { display: block; width: 100%; height: auto; margin-top: 0.45rem; }
+.rm-chart { display: block; width: 100%; height: auto; margin-top: 0.2rem; }
 .rm-chart text { fill: #8d99a6; font-size: 9px; font-family: var(--font-body); }
 .rm-chart .rm-grid { stroke: rgba(255, 255, 255, 0.07); }
 .rm-chart .rm-base { stroke: rgba(255, 255, 255, 0.25); }
@@ -2170,13 +2145,21 @@ body.rm-lock { overflow: hidden; }
 .rm-tile .maplibregl-ctrl-attrib { background: #0d1115cc; color: var(--text-muted); font-size: 0.65rem; }
 .rm-tile .maplibregl-ctrl-attrib a { color: #b9c4ce; }
 
-/* Scale bar (updateScale in routemap.js): a glass pill on the right, just above the footer's content (--rm-foot).
+/* Scale bar (updateScale in routemap.js): a glass pill in .rm-br, just above the footer's content (--rm-foot).
    The ruler is --w wide: a solid half and an open half, under 0, the half way mark and the length. */
-.rm-scale {
+/* Bottom right, above the footer: the location button over the scale bar */
+.rm-br {
     position: absolute;
     right: 0.7rem;
     bottom: var(--rm-foot, 3rem);
     z-index: 2;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 0.55rem;
+    pointer-events: none;
+}
+.rm-scale {
     padding: 0.3rem 0.6rem 0.45rem;
     background: rgba(13, 17, 21, 0.72);
     -webkit-backdrop-filter: blur(6px);
@@ -2216,6 +2199,72 @@ body.rm-lock { overflow: hidden; }
 .rm-scale-bar i { flex: 1; }
 .rm-scale-bar i:first-child { background: #e9eef3; }
 .rm-scale-bar i:last-child { background: rgba(233, 238, 243, 0.12); }
+
+/* Your location (routemap.js "Your location"). The button: a pill with a word or two ("My location", "Locating…",
+   "3.2 km away") or a round icon: outlined while free (tap to recentre), solid cyan while following. */
+.rm-loc {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.45rem;
+    height: 44px;
+    min-width: 44px;
+    padding: 0 1rem 0 0.8rem;
+    background: rgba(13, 17, 21, 0.85);
+    -webkit-backdrop-filter: blur(6px);
+    backdrop-filter: blur(6px);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 999px;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+    color: var(--text-white);
+    font-family: var(--font-body);
+    font-size: 0.85rem;
+    font-weight: 600;
+    cursor: pointer;
+    pointer-events: auto;
+    transition: background-color 0.2s, border-color 0.2s, color 0.2s, padding 0.2s;
+}
+.rm-loc[hidden], .rm-tile:not(.rm-open) .rm-loc { display: none; }
+.rm-loc:hover { border-color: rgba(0, 242, 254, 0.5); }
+.rm-loc:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.rm-loc svg { flex: none; width: 18px; height: 18px; fill: none; stroke: var(--primary); stroke-width: 2; stroke-linejoin: round; }
+.rm-loc:not(.rm-loc--text) { padding: 0; }
+.rm-loc:not(.rm-loc--text) span { display: none; }
+.rm-loc[data-state="blocked"] svg { stroke: var(--lv-danger, #f0643a); }
+.rm-loc[data-state="busy"] svg { animation: rm-loc-busy 1.1s ease-in-out infinite; }
+.rm-loc[data-state="away"] svg { stroke: var(--text-muted); }
+.rm-loc[data-state="free"] { border-color: rgba(0, 242, 254, 0.6); }
+.rm-loc[data-state="follow"] { background: var(--primary); border-color: var(--primary); }
+.rm-loc[data-state="follow"] svg { fill: #0b0e11; stroke: #0b0e11; }
+@keyframes rm-loc-busy { 50% { opacity: 0.25; } }
+
+/* The dot: cyan in a white ring with a slow pulse; a cone the way it heads once moving; grey when the fix is rough */
+.rm-me { position: relative; width: 22px; height: 22px; pointer-events: none; }
+.rm-me i { position: absolute; border-radius: 50%; }
+.rm-me-dot { inset: 2px; background: var(--primary); border: 3px solid #fff; box-shadow: 0 1px 6px rgba(0, 0, 0, 0.55); box-sizing: border-box; }
+.rm-me-pulse { inset: 0; background: rgba(0, 242, 254, 0.4); animation: rm-me-pulse 2.2s ease-out infinite; }
+.rm-me-cone {
+    display: none;
+    left: 50%;
+    top: 50%;
+    width: 64px;
+    height: 64px;
+    margin: -32px 0 0 -32px;
+    background: conic-gradient(from -28deg, rgba(0, 242, 254, 0.55) 0deg 56deg, transparent 56deg);
+    -webkit-mask-image: radial-gradient(circle, #000 18%, transparent 68%);
+    mask-image: radial-gradient(circle, #000 18%, transparent 68%);
+    transform: rotate(var(--h, 0deg));
+    transition: transform 0.6s ease;
+}
+.rm-me--heading .rm-me-cone { display: block; }
+.rm-me--rough .rm-me-dot { background: #8d99a6; }
+.rm-me--rough .rm-me-pulse { display: none; }
+@keyframes rm-me-pulse { from { transform: scale(1); opacity: 0.85; } to { transform: scale(3.2); opacity: 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+    .rm-me-pulse, .rm-loc[data-state="busy"] svg { animation: none; }
+    .rm-me-pulse { opacity: 0; }
+}
 
 /* Crossing switch: on the open map only, beside the title */
 .rm-switch {

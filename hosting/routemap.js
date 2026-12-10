@@ -12,9 +12,9 @@
 // joined. The queue is the slow (non-green) line reaching a checkpoint, so it needs no mark of its own. A banner
 // on each line names its direction and trip time; clicking one on the open map greys out the other direction.
 //
-// Each direction reads as two legs: from the start to the first checkpoint's exit, then on to the end. Each leg
-// has one label beside its checkpoint's entrance (its queue: length, speed, minutes in it), and tapping the label
-// or the line opens a card with the leg's minutes now and one bar per reading over the window.
+// Each direction reads as two legs, one per clearance: from the start to the first checkpoint's exit, then on to
+// the end. Each direction has one label between its checkpoints, a row per clearance (its queue and the leg's
+// minutes), and tapping the label or the line opens a card with each clearance's minutes over the window.
 //
 // Queues are not worked out here. The fetcher (services/gmapfetcher/routemap.js queuesAndSlowdowns) takes them
 // from TomTom's speeds by one rule, sent as the snapshot's `queue_rule`: slowKmh (slow road; the same number as
@@ -53,6 +53,11 @@
         // map zooms out to the whole routes.
         coreBackM: 600,
         coreMarginM: 100,
+        // Your location: the zoom it flies to on the routes; how near the crossing the map widens to take the user
+        // in, and the margin round them then; how near the other crossing must be to be offered; the speed from
+        // which the heading is shown (and how long it is kept once slower); the accuracy above which the dot is
+        // greyed; the glide per fix.
+        locate: { zoom: 15, widenM: 25000, widenPadM: 1500, nearM: 5000, headingKmh: 5, headingKeepMs: 60000, roughM: 150, glideMs: 900 },
         scaleMaxPx: 120,            // the scale bar's longest length; it is 1, 2 or 5 x 10^n metres, so never under 48 px
         edgePadPx: 14,              // room between the routes and the header or footer
         sidePx: 16,
@@ -63,13 +68,12 @@
         colours: { fast: '#22c98a', slow: '#f3c445', crawl: '#f0643a', jam: '#d01c36', stopped: '#7a0a1c' },
         speedKmh: { fast: 30, slow: 20, crawl: 10, stopped: 3 },
         bannerAt: [0.15, 0.25, 0.08, 0.35, 0.45, 0.55], // shares of the route tried for its banner, first that fits
-        chipBackM: [0, 250, 500, 800, 1200, 1700], // a leg's label sits beside its checkpoint's entrance, or this far back
+        chipBackM: [0, 250, 500, 800, 1200, 1700], // a direction's label sits beside the road between its checkpoints, or this far back
         // ... and this far off it: x away from the line on its side (negative: back over the point, for a label
         // moved up or down past the line), y down.
         chipOffsetPx: { x: [-80, -40, 0, 14, 30, 50, 75, 105, 140], y: [0, -24, 24, -48, 48, -80, 80, -120, 120, -170, 170] },
         chipLineGapPx: 10,          // clear space between a label and the edge of any route line
         chipSideM: 400,             // a label's side of its line is judged by the line's direction over this either side
-        barColours: { moving: '#46525e', cp: '#8794a1', after: '#313b45' }, // the leg card's bars, after the queue
         // The other direction while one is in focus: its colours keep these shares of their saturation and
         // lightness, so it reads as set aside, not gone. Drawn solid: the round line ends overlap at each change of
         // colour, and a see-through line would show a bead there. Banners and labels match in style.css.
@@ -182,10 +186,9 @@
             top: m.top + st.tile.querySelector('.rm-head').offsetHeight - 8,
             bottom: m.bottom - st.tile.querySelector('.rm-foot').offsetHeight - (st.open ? 0 : 12) };
     }
-    // The scale bar's box, kept clear by the banners and labels (none until the map has one).
+    // The scale bar's and the location button's boxes, kept clear by the banners and labels (none while hidden).
     const scaleRect = (st) => {
-        const r = st.scale.el.hidden ? null : st.scale.el.getBoundingClientRect();
-        return r && r.width ? [r] : [];
+        return [st.scale.el, st.locBtn].map((n) => n.getBoundingClientRect()).filter((r) => r.width);
     };
     const inside = (r, a) => r.left >= a.left && r.right <= a.right && r.top >= a.top && r.bottom <= a.bottom;
     const overlaps = (r, list) => list.some((o) => r.left < o.right && r.right > o.left && r.top < o.bottom && r.bottom > o.top);
@@ -277,8 +280,6 @@
         const C = CFG.colours, T = CFG.speedKmh;
         return kmh >= T.fast ? C.fast : kmh >= T.slow ? C.slow : kmh >= T.crawl ? C.crawl : kmh >= T.stopped ? C.jam : C.stopped;
     }
-    // A queue's colour for its label and bar: its average speed, on the same scale as the line.
-    const queueColour = (q) => speedColour(q.kmh);
     const kmText = (m) => `${(m / 1000).toFixed(1)} km`;
 
     // ── Base map style (dark, OpenMapTiles schema) ─────────────────────────
@@ -414,18 +415,26 @@
         const bar = el('div', 'rm-scale-bar');
         bar.append(el('i'), el('i'));
         scale.append(nums, bar);
+        // Bottom right, above the footer: the location button over the scale bar.
+        const br = el('div', 'rm-br');
+        const locBtn = el('button', 'rm-loc');
+        locBtn.type = 'button';
+        locBtn.dataset.state = 'off';
+        locBtn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 3.5 3.6 10.7l7.1 2.6 2.6 7.1z"/></svg><span aria-live="polite">My location</span>';
+        locBtn.hidden = !geoOk();
+        br.append(locBtn, scale);
         const msg = el('div', 'rm-msg');
         msg.hidden = true;
         const card = el('div', 'rm-leg');
         card.setAttribute('role', 'region');
         card.hidden = true;
 
-        tile.append(mapEl, head, foot, scale, card, msg);
+        tile.append(mapEl, head, foot, br, card, msg);
         host.append(tile);
 
         const st = { key, tile, mapEl, asof: title.querySelector('.rm-asof'), play, range, when, msg, map: null,
             routes: [], frames: [], idx: 0, open: false, timer: null, banners: [], chips: [], cache: [], focus: null,
-            sel: null, card, box: null, scale: { el: scale, half, whole, m: 0 } };
+            sel: null, card, box: null, scale: { el: scale, half, whole, m: 0 }, locBtn, me: null };
         tiles[key] = st;
 
         tile.addEventListener('click', (e) => {
@@ -436,6 +445,7 @@
         });
         close.addEventListener('click', (e) => { e.stopPropagation(); closeMap(st); });
         play.addEventListener('click', () => togglePlay(st));
+        locBtn.addEventListener('click', (e) => { e.stopPropagation(); locClick(st); });
         range.addEventListener('input', () => { stopPlay(st, false); showAt(st, +range.value, true); });
         return st;
     }
@@ -465,10 +475,9 @@
         st.routes = routes;
         st.frames = framesFor(routes);
         st.cache = [];
-        if (st.sel && !routes[st.sel.ri]?.legs?.[st.sel.li]) st.sel = null;
+        if (st.sel && !routes[st.sel.ri]) st.sel = null;
         if (st.sel && st.map) {
-            const leg = routes[st.sel.ri].legs[st.sel.li];
-            st.map.getSource('sel')?.setData({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: slice(routes[st.sel.ri], leg.from, leg.to) } });
+            st.map.getSource('sel')?.setData({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: slice(routes[st.sel.ri], 0, 1) } });
         }
         st.idx = atNewest || !shown ? st.frames.length - 1 : Math.max(0, st.frames.findIndex((f) => f.t >= shown));
         st.mins = st.frames.map((f) => (parseT(f.t) - parseT(st.frames[0].t)) / 60000);
@@ -482,6 +491,7 @@
             lock(st);
         }
         showFrame(st, st.idx);
+        if (loc.on && loc.st === st && st.open) renderLoc(st);
     }
 
     // ── Map ─────────────────────────────────────────────────────────────────
@@ -534,22 +544,29 @@
             map.addLayer({ id: 'rm-sel', type: 'line', source: 'sel', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#ffffff', 'line-opacity': 0.75, 'line-blur': 4, 'line-width': halo, 'line-offset': offset } }, firstLabel);
             map.addLayer({ id: 'rm-case', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#05080b', 'line-width': casing, 'line-offset': offset, 'line-opacity': ['get', 'o'] } }, firstLabel);
             map.addLayer({ id: 'rm-line', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': ['get', 'c'], 'line-width': width, 'line-offset': offset, 'line-opacity': ['get', 'o'] } }, firstLabel);
+            // Your location's accuracy: a faint disc under the routes.
+            map.addSource('me', { type: 'geojson', data: empty() });
+            map.addLayer({ id: 'rm-me-acc', type: 'fill', source: 'me', paint: { 'fill-color': '#00f2fe', 'fill-opacity': 0.1 } }, 'rm-sel');
+            map.addLayer({ id: 'rm-me-edge', type: 'line', source: 'me', paint: { 'line-color': '#00f2fe', 'line-opacity': 0.35, 'line-width': 1 } }, 'rm-sel');
             st.ready = true;
             drawBanners(st);
             lock(st);
             showFrame(st, st.idx);
         });
         map.on('move', () => updateScale(st));
+        // Zoomed out past the routes' own limit (widened for the user's location), the queue labels have no room:
+        // hidden, with the banners kept, until the map is back in.
+        map.on('zoom', () => st.tile.classList.toggle('rm-far', map.getZoom() < (st.routesZoom ?? -Infinity) - 0.25));
+        map.on('dragstart', () => { if (loc.st === st && loc.follow) setFollow(st, false); });
+        map.on('load', () => { if (loc.on && loc.st === st && st.open) showFix(st); });
         map.on('zoomend', () => placeChips(st));
-        // A tap on a line opens its leg's card; a tap off the lines closes it. A few pixels' slack for fingers.
+        // A tap on a line opens its direction's card; a tap off the lines closes it. A few pixels' slack for fingers.
         map.on('click', (e) => {
             if (!st.open) return;
             const { x, y } = e.point;
             const f = map.queryRenderedFeatures([[x - 8, y - 8], [x + 8, y + 8]], { layers: ['rm-line'] })[0];
             if (!f) return closeCard(st);
-            const r = st.routes[f.properties.r];
-            const li = f.properties.l;
-            if (r && r.legs[li]) openCard(st, f.properties.r, li);
+            if (st.routes[f.properties.r]) openCard(st, f.properties.r);
         });
         map.on('mouseenter', 'rm-line', () => { if (st.open) map.getCanvas().style.cursor = 'pointer'; });
         map.on('mouseleave', 'rm-line', () => { map.getCanvas().style.cursor = ''; });
@@ -573,13 +590,18 @@
         const sc = st.scale;
         sc.el.style.setProperty('--w', `${(m / perPx).toFixed(1)}px`);
         sc.el.hidden = false;
-        if (m === sc.m) return;
-        sc.m = m;
-        const km = m >= 1000;
-        const num = (v) => String(km ? +(v / 1000).toFixed(2) : v);
-        sc.half.textContent = num(m / 2);
-        sc.whole.textContent = `${num(m)} ${km ? 'km' : 'm'}`;
-        sc.el.setAttribute('aria-label', `Scale: the bar is ${num(m)} ${km ? (m === 1000 ? 'kilometre' : 'kilometres') : 'metres'}`);
+        if (m !== sc.m) {
+            sc.m = m;
+            const km = m >= 1000;
+            const num = (v) => String(km ? +(v / 1000).toFixed(2) : v);
+            sc.half.textContent = num(m / 2);
+            sc.whole.textContent = `${num(m)} ${km ? 'km' : 'm'}`;
+            sc.el.setAttribute('aria-label', `Scale: the bar is ${num(m)} ${km ? (m === 1000 ? 'kilometre' : 'kilometres') : 'metres'}`);
+        }
+        // The half way mark only where it clears the length beside it (a short bar on a narrow screen).
+        sc.half.style.visibility = '';
+        const h = sc.half.getBoundingClientRect(), w = sc.whole.getBoundingClientRect();
+        if (h.width && w.width && h.right > w.left - 6) sc.half.style.visibility = 'hidden';
     }
 
     function setInteractive(st, on) {
@@ -653,7 +675,9 @@
             const cy = (sw.y + ne.y) / 2 + (pad.b - pad.t) / 2 / scale;
             return { zoom, cx, cy, scale };
         };
-        const all = view(st.box);
+        st.pad = pad;
+        st.routesZoom = view(st.box).zoom; // the furthest out without the user's location
+        const all = view(st.wide || st.box); // widened to take in the user's location (widen)
         const a = new MC(all.cx - W / 2 / all.scale, all.cy + H / 2 / all.scale).toLngLat();
         const b = new MC(all.cx + W / 2 / all.scale, all.cy - H / 2 / all.scale).toLngLat();
         map.setMaxBounds(null);
@@ -833,29 +857,25 @@
     }
 
     const minsText = (min, sec) => (min > 0 ? `${min} min` : sec > 0 ? '<1 min' : '0 min');
-    // A leg's label: its queue's length, speed and minutes in it; with no queue, the length of the road into the
-    // checkpoint and its minutes (no speed: a slow patch can put its average under the green line).
-    const queueWord = (L, li) => (L.back && li ? 'Back to back' : 'Queue');
-    function queueText(L, li) {
-        if (!L) return 'No reading';
-        if (!L.known) return 'Queue not in this reading';
-        if (!L.queue) return L.road ? `No queue · ${kmText(L.road.len)} · ${minsText(L.movMin, L.movSec)}` : 'No queue';
-        return `${queueWord(L, li)} ${kmText(L.queue.len)} · ${Math.round(L.queue.kmh)} km/h · ${minsText(L.qMin, L.qSec)}`;
+    const legSec = (L) => L.qSec + L.movSec + L.cpSec + L.afterSec;
+    // One clearance on a direction's label and card: its queue in a word or two, and the leg's minutes (start of the
+    // line to the first checkpoint's exit, then on to the end), which add up to the banner's trip time.
+    function clearanceText(L, li) {
+        if (!L) return ['No reading', '—'];
+        const min = minsText(L.min, legSec(L));
+        if (!L.known) return ['Queue not in reading', min];
+        if (!L.queue) return ['No queue', min];
+        return [`${L.back && li ? 'Back to back' : 'Queue'} ${kmText(L.queue.len)}`, min];
     }
-    // The same on a label, over two lines under its header: what the queue is and how long, then its speed and
-    // minutes (with no queue, the road's length and minutes).
-    function chipLines(L, li) {
-        if (!L) return ['No reading', ''];
-        if (!L.known) return ['Queue not in', 'this reading'];
-        if (!L.queue) return ['No queue', L.road ? `${kmText(L.road.len)} · ${minsText(L.movMin, L.movSec)}` : ''];
-        return [`${queueWord(L, li)} ${kmText(L.queue.len)}`, `${Math.round(L.queue.kmh)} km/h · ${minsText(L.qMin, L.qSec)}`];
-    }
+    // A clearance's minutes in the banners' colours (app.js congestionLevel), against half their thresholds: a trip
+    // has two clearances, so doubling the one compares it with the whole trip's scale.
+    const clearanceLevel = (L) => (L ? level(L.min * 2) : 'nodata');
+    // "SG clearance", "MY clearance"; the checkpoint's own name where its country is not known.
+    const clearanceName = (leg) => (CHECKPOINT_COUNTRY[leg.cp.name] ? `${CHECKPOINT_COUNTRY[leg.cp.name]} clearance` : leg.cp.name);
     const focusOf = (st) => (st.sel ? st.sel.dir : st.focus);
-    // While playing, an open card neither outlines its leg nor greys the other direction, so the whole map plays;
+    // While playing, an open card neither outlines its direction nor greys the other one, so the whole map plays;
     // a direction focused with its banner stays focused.
     const shownFocus = (st) => (st.timer ? st.focus : focusOf(st));
-    // A label's border: the queue's speed colour, green with no queue (good news), plain with no reading.
-    const chipColour = (L) => (!L || !L.known ? '' : L.queue ? queueColour(L.queue) : CFG.colours.fast);
 
     // ── One frame ───────────────────────────────────────────────────────────
     function showFrame(st, idx) {
@@ -1007,26 +1027,38 @@
         return `#${[r, g, b].map((v) => Math.round((v + m) * 255).toString(16).padStart(2, '0')).join('')}`;
     }
 
-    // ── Leg labels ──────────────────────────────────────────────────────────
+    // ── Direction labels ────────────────────────────────────────────────────
+    // One label per direction on the open map, on the road between its two checkpoints (the Causeway, the Second
+    // Link): a row per clearance in the order driven ("SG  Queue 0.4 km  11 min", then "MY ..."). No speed colour
+    // (the line beside it shows that); the minutes take the banners' colours (clearanceLevel). Tap: the card.
     function drawChips(st) {
         for (const c of st.chips) c.marker.remove();
         st.chips = [];
-        st.routes.forEach((r, ri) => r.legs.forEach((leg, li) => {
-            if (!leg.cp) return; // a leg without a checkpoint has no queue to show
+        st.routes.forEach((r, ri) => {
+            const legs = r.legs.map((leg, li) => ({ leg, li })).filter((x) => x.leg.cp);
+            if (!legs.length) return;
+            const d = DIRS[r.direction] || DIRS.SG_TO_MY;
             const btn = el('button', 'rm-chip');
             btn.type = 'button';
-            btn.style.setProperty('--d', DIRS[r.direction]?.color || '#fff');
-            const main = el('span', 'rm-chip-main');
-            const sub = el('span', 'rm-chip-sub');
-            btn.append(el('span', 'rm-chip-head', `${DIRS[r.direction]?.label || ''} · ${leg.head}`), main, sub);
+            btn.style.setProperty('--d', d.color);
+            btn.append(el('span', 'rm-chip-head', d.label));
+            const rows = legs.map(({ leg, li }) => {
+                const tag = el('span', 'rm-chip-tag', CHECKPOINT_COUNTRY[leg.cp.name] || leg.cp.name);
+                const q = el('span', 'rm-chip-q');
+                const t = el('span', 'rm-chip-t');
+                btn.append(tag, q, t);
+                return { leg, li, tag, q, t };
+            });
             btn.addEventListener('click', (e) => {
                 e.stopPropagation();
                 if (!st.open) return;
-                if (st.sel && st.sel.ri === ri && st.sel.li === li) closeCard(st); else openCard(st, ri, li);
+                if (st.sel && st.sel.ri === ri) closeCard(st); else openCard(st, ri);
             });
-            const marker = new maplibregl.Marker({ element: btn, anchor: 'center' }).setLngLat(pointAt(r, leg.anchor)).addTo(st.map);
-            st.chips.push({ btn, main, sub, marker, ri, li, route: r, leg, dir: r.direction });
-        }));
+            const cps = legs.map((x) => x.leg.cp);
+            const at = cps.length > 1 ? (cps[0].to + cps[1].from) / 2 : cps[0].from;
+            const marker = new maplibregl.Marker({ element: btn, anchor: 'center' }).setLngLat(pointAt(r, at)).addTo(st.map);
+            st.chips.push({ btn, rows, marker, ri, route: r, dir: r.direction, at, from: 0 });
+        });
     }
 
     // A zoom-dependent line paint value at zoom z: linear between the stops of an ['interpolate', ...] list.
@@ -1062,11 +1094,11 @@
     }
 
     // Open map only, on a fitted or zoomed view, never per frame. Each label sits on its direction's side of the
-    // screen (DIRS.side), pinned by its edge nearest the line, beside its checkpoint's entrance or up to
-    // CFG.chipBackM further back along its line, and up to CFG.chipOffsetPx away from that point. It is placed
+    // screen (DIRS.side), pinned by its edge nearest the line, beside the middle of the road between its checkpoints
+    // or up to CFG.chipBackM further back along its line, and up to CFG.chipOffsetPx away from that point. It is placed
     // clear of every route line on the map (both directions: the drawn width, its offset from the road's centre
     // and CFG.chipLineGapPx more), of the banners, the other labels, the header and footer and the map's edges:
-    // the clear place nearest its checkpoint's entrance; failing that, where it spills and overlaps least. Its
+    // the clear place nearest that point; failing that, where it spills and overlaps least. Its
     // size is its longest text in the window. It never swaps sides, so To Johor's labels are always on one side
     // and To Singapore's on the other. Playback then changes its words, never its place: a longer text grows away
     // from the line.
@@ -1096,13 +1128,14 @@
         for (const dx of CFG.chipOffsetPx.x) for (const dy of CFG.chipOffsetPx.y) offsets.push([dx, dy]);
         offsets.sort((p, q) => Math.hypot(...p) - Math.hypot(...q));
         for (const c of st.chips) {
-            const shown = [c.main.textContent, c.sub.textContent];
-            const widest = ['', ''];
-            for (let i = 0; i < st.frames.length; i++) {
-                chipLines(frameData(st, i)[c.ri].legs[c.li], c.li).forEach((t, k) => { if (t.length > widest[k].length) widest[k] = t; });
+            const shown = c.rows.map((x) => [x.q.textContent, x.t.textContent]);
+            for (const x of c.rows) {
+                const widest = ['', ''];
+                for (let i = 0; i < st.frames.length; i++) {
+                    clearanceText(frameData(st, i)[c.ri].legs[x.li], x.li).forEach((t, k) => { if (t.length > widest[k].length) widest[k] = t; });
+                }
+                [x.q.textContent, x.t.textContent] = widest;
             }
-            c.main.textContent = widest[0];
-            c.sub.textContent = widest[1] || '\u00a0';
             const side = DIRS[c.dir]?.side || -1;
             const anchor = side < 0 ? 'right' : 'left';
             if (c.anchor !== anchor) {
@@ -1110,15 +1143,15 @@
                 c.marker = new maplibregl.Marker({ element: c.btn, anchor });
                 c.anchor = anchor;
             }
-            c.marker.setLngLat(pointAt(c.route, c.leg.anchor)).addTo(st.map);
+            c.marker.setLngLat(pointAt(c.route, c.at)).addTo(st.map);
             const w = c.btn.offsetWidth;
             const h = c.btn.offsetHeight;
-            const home = at(pointAt(c.route, c.leg.anchor));
+            const home = at(pointAt(c.route, c.at));
             // Every place: each share back along the line, each offset from it; cost first, then distance from the
             // checkpoint's entrance.
             let best = null;
             for (const m of CFG.chipBackM) {
-                const f = Math.max(c.leg.from, c.leg.anchor - m / c.route.len);
+                const f = Math.max(c.from, c.at - m / c.route.len);
                 const p = at(pointAt(c.route, f));
                 // Its side of its own line there: every corner on the same side of the line's direction (over
                 // CFG.chipSideM either side, so a checkpoint's loop does not turn it) as a point
@@ -1143,39 +1176,44 @@
             }
             if (!best) { // nowhere on its side (a line doubling back on itself): beside the entrance
                 const x = home.x + side * 14;
-                best = { f: c.leg.anchor, ox: side * 14, dy: 0, rect: { left: side < 0 ? x - w : x, right: side < 0 ? x : x + w, top: home.y - h / 2, bottom: home.y + h / 2 } };
+                best = { f: c.at, ox: side * 14, dy: 0, rect: { left: side < 0 ? x - w : x, right: side < 0 ? x : x + w, top: home.y - h / 2, bottom: home.y + h / 2 } };
             }
             c.marker.setOffset([best.ox, best.dy]).setLngLat(pointAt(c.route, best.f));
             taken.push(best.rect);
-            [c.main.textContent, c.sub.textContent] = shown;
+            c.rows.forEach((x, k) => { [x.q.textContent, x.t.textContent] = shown[k]; });
         }
     }
 
     function renderChips(st, data, focus) {
         for (const c of st.chips) {
-            const L = data[c.ri].legs[c.li];
-            const [main, sub] = chipLines(L, c.li);
-            c.main.textContent = main;
-            c.sub.textContent = sub || '\u00a0';
-            c.btn.style.setProperty('--q', chipColour(L));
-            c.btn.classList.toggle('rm-chip--none', !L);
+            const said = [];
+            for (const x of c.rows) {
+                const L = data[c.ri].legs[x.li];
+                const [q, t] = clearanceText(L, x.li);
+                x.q.textContent = q;
+                x.t.textContent = t;
+                x.t.className = `rm-chip-t lv-${clearanceLevel(L)}`;
+                x.q.classList.toggle('rm-chip--none', !L);
+                said.push(`${clearanceName(x.leg)}: ${q}, ${t}`);
+            }
             c.btn.classList.toggle('rm-chip--off', !!focus && focus !== c.dir);
-            const on = !!st.sel && st.sel.ri === c.ri && st.sel.li === c.li;
+            const on = !!st.sel && st.sel.ri === c.ri;
             c.btn.classList.toggle('rm-chip--on', on);
             c.btn.setAttribute('aria-expanded', String(on));
-            c.btn.setAttribute('aria-label', `${DIRS[c.dir]?.label || ''}, ${c.leg.head}: ${queueText(L, c.li)}. Show minutes over time.`);
+            c.btn.setAttribute('aria-label', `${DIRS[c.dir]?.label || ''}. ${said.join('. ')}. Show minutes over time.`);
         }
     }
 
-    // ── Leg card ────────────────────────────────────────────────────────────
-    // Tap a label or the line: the leg is outlined, the other direction greyed, and a card docked above the
-    // footer gives the leg's minutes now (queue, checkpoint, road) and one bar per reading over the window.
-    function openCard(st, ri, li) {
+    // ── Direction card ──────────────────────────────────────────────────────
+    // Tap a label or the line: its direction is outlined, the other greyed, and a card docked above the footer gives
+    // each clearance in the order driven: its queue and minutes now, and one solid bar per reading over the window,
+    // both clearances on one scale.
+    function openCard(st, ri) {
         const r = st.routes[ri];
-        if (!r || !r.legs[li]) return;
-        st.sel = { ri, li, dir: r.direction };
+        if (!r) return;
+        st.sel = { ri, dir: r.direction };
         st.focus = null;
-        st.map.getSource('sel').setData({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: slice(r, r.legs[li].from, r.legs[li].to) } });
+        st.map.getSource('sel').setData({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: slice(r, 0, 1) } });
         showFrame(st, st.idx);
     }
     function closeCard(st) {
@@ -1190,64 +1228,41 @@
         st.tile.classList.toggle('rm-legopen', !!st.sel && st.open);
         if (!st.sel || !st.open) { card.hidden = true; return; }
         card.style.bottom = `${st.tile.querySelector('.rm-foot').offsetHeight + 8}px`; // above the footer, which is shorter with a card open on phones
-        const { ri, li } = st.sel;
+        const { ri } = st.sel;
         const r = st.routes[ri];
-        const leg = r.legs[li];
         const d = DIRS[r.direction] || DIRS.SG_TO_MY;
-        const L = frameData(st, st.idx)[ri].legs[li];
         card.hidden = false;
         card.style.setProperty('--c', d.color);
-        card.setAttribute('aria-label', `${d.label}, ${leg.title}`);
+        card.setAttribute('aria-label', `${d.label}, minutes through each clearance`);
 
         const head = el('div', 'rm-leg-head');
-        const title = el('div', 'rm-leg-title');
-        title.append(el('strong', null, `${d.label} · ${leg.title}`), el('span', null, leg.sub));
+        const title = el('strong', 'rm-leg-title', d.label);
         const x = el('button', 'rm-leg-close');
         x.type = 'button';
         x.setAttribute('aria-label', 'Close');
         x.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
         x.addEventListener('click', () => closeCard(st));
         head.append(title, x);
-        const q = el('p', `rm-leg-q${L ? '' : ' rm-chip--none'}`, queueText(L, li));
-        q.style.setProperty('--q', chipColour(L));
-        card.replaceChildren(head, q);
-        if (!L) return;
+        card.replaceChildren(head);
 
-        const keys = el('p', 'rm-leg-keys');
-        keys.append(el('b', 'rm-leg-total', `${minsText(L.min, L.qSec + L.movSec + L.cpSec + L.afterSec)} for this leg`));
-        const key = (colour, name, min, sec) => {
-            const k = el('span');
-            const i = el('i');
-            i.style.background = colour;
-            k.append(i, `${name} `, el('b', null, minsText(min, sec)));
-            keys.append(k);
-        };
-        if (L.queue) key(queueColour(L.queue), 'Queue', L.qMin, L.qSec);
-        if (L.movSec) key(CFG.barColours.moving, 'Moving', L.movMin, L.movSec);
-        if (L.cpSec) key(CFG.barColours.cp, 'Checkpoint', L.cpMin, L.cpSec);
-        if (L.afterSec) key(CFG.barColours.after, 'Road after', L.afterMin, L.afterSec);
-        card.append(keys);
-        if (L.queue && L.inCpM >= rule().minM) {
-            card.append(el('p', 'rm-leg-note', `${kmText(L.inCpM)} of the queue is inside the checkpoint: the slow line runs on through the booths.`));
-        }
-        for (const x of L.slow) {
-            card.append(el('p', 'rm-leg-note', `Also slow: ${kmText(x.len)} at ${Math.round(x.kmh)} km/h, ${x.where}. It is not counted as this queue.`));
-        }
-        if (L.back) {
-            card.append(el('p', 'rm-leg-note', li
-                ? 'The queue fills the road back to the first checkpoint, so a wait there is likely tail-back from this one.'
-                : 'The queue reaches the start of the line, so it may be longer than shown.'));
-        }
-        if (st.frames.length > 1) {
-            card.append(legChart(st, ri, li));
-            card.append(el('p', 'rm-leg-foot', `Minutes for this leg at each reading, last ${CFG.playbackHours} h. Tap a bar to see the map then.`));
-        }
+        const legs = r.legs.map((leg, li) => ({ leg, li })).filter((v) => v.leg.cp);
+        const series = legs.map(({ li }) => st.frames.map((_, i) => frameData(st, i)[ri].legs[li]));
+        const most = Math.max(5, ...series.flat().map((L) => (L ? legSec(L) / 60 : 0)));
+        legs.forEach(({ leg, li }, k) => {
+            const L = frameData(st, st.idx)[ri].legs[li];
+            const [q, t] = clearanceText(L, li);
+            const row = el('div', 'rm-leg-row');
+            const name = el('span', 'rm-leg-name', clearanceName(leg));
+            row.append(name, el('span', `rm-leg-qtext${L ? '' : ' rm-chip--none'}`, q), el('b', `rm-leg-min lv-${clearanceLevel(L)}`, t));
+            card.append(row);
+            if (st.frames.length > 1) card.append(legChart(st, series[k], li, most, d.color));
+        });
     }
 
-    // One stacked bar per reading (no in-between values made up): queue at the base in its speed colour, then the
-    // moving road behind it, the checkpoint and the road after, in the order of the card's keys. The bar on the map now is bright, the rest faded. Built with DOM calls, so no data
-    // is parsed as markup.
-    function legChart(st, ri, li) {
+    // One solid bar per reading (no in-between values made up): the clearance's minutes, the bar on the map now
+    // bright and the rest faded, hours along the bottom. `most` is the larger clearance's top, so both share a scale.
+    // Built with DOM calls, so no data is parsed as markup. A tap on a bar shows the map at that reading.
+    function legChart(st, data, li, most, colour) {
         const NS = 'http://www.w3.org/2000/svg';
         const make = (tag, attrs, text) => {
             const n = document.createElementNS(NS, tag);
@@ -1255,15 +1270,12 @@
             if (text != null) n.textContent = text;
             return n;
         };
-        const W = 320, H = 136, L0 = 24, B = 18, T = 18;
-        const data = st.frames.map((_, i) => frameData(st, i)[ri].legs[li]);
-        const most = Math.max(5, ...data.map((x) => (x ? (x.qSec + x.movSec + x.cpSec + x.afterSec) / 60 : 0)));
-        const step = [5, 10, 15, 20, 30, 60].find((s) => most / s <= 3) || 120;
+        const W = 320, H = 92, L0 = 22, B = 16, T = 14;
+        const step = [5, 10, 15, 20, 30, 60].find((v) => most / v <= 2) || 120;
         const top = Math.ceil(most / step) * step;
         const y = (m) => T + (H - T - B) * (1 - m / top);
         const svg = make('svg', { class: 'rm-chart', viewBox: `0 0 ${W} ${H}`, role: 'img' });
-        svg.setAttribute('aria-label', `Minutes for this leg at each reading over the last ${CFG.playbackHours} hours`);
-        svg.append(make('text', { x: L0 - 5, y: 7, 'text-anchor': 'end' }, 'min'));
+        svg.setAttribute('aria-label', `Minutes at each reading over the last ${CFG.playbackHours} hours`);
         for (let v = 0; v <= top; v += step) {
             svg.append(make('line', { x1: L0, x2: W, y1: y(v), y2: y(v), class: v ? 'rm-grid' : 'rm-base' }));
             svg.append(make('text', { x: L0 - 5, y: y(v) + 3, 'text-anchor': 'end' }, String(v)));
@@ -1276,24 +1288,18 @@
             const bx = L0 + slot * i + (slot - bw) / 2;
             g.append(make('rect', { x: L0 + slot * i, y: 0, width: slot, height: H, fill: 'transparent' }));
             const t = st.frames[i].t;
-            g.append(make('title', {}, x ? `${clockOf(t)}: ${minsText(x.min, 1)}, ${queueText(x, li)}` : `${clockOf(t)}: no reading`));
+            g.append(make('title', {}, x ? `${clockOf(t)}: ${clearanceText(x, li).join(', ')}` : `${clockOf(t)}: no reading`));
             if (x) {
-                let base = 0;
-                const B = CFG.barColours;
-                for (const [sec, colour] of [[x.qSec, x.queue ? queueColour(x.queue) : null], [x.movSec, B.moving], [x.cpSec, B.cp], [x.afterSec, B.after]]) {
-                    if (!sec || !colour) continue;
-                    const m = sec / 60;
-                    g.append(make('rect', { x: bx, y: y(base + m), width: bw, height: Math.max(0.5, y(base) - y(base + m)), fill: colour }));
-                    base += m;
-                }
-                if (i === st.idx) g.append(make('text', { x: bx + bw / 2, y: y(base) - 3, 'text-anchor': 'middle', class: 'rm-val' }, String(x.min)));
+                const m = legSec(x) / 60;
+                g.append(make('rect', { x: bx, y: y(m), width: bw, height: Math.max(0.5, y(0) - y(m)), rx: 2, fill: colour }));
+                if (i === st.idx) g.append(make('text', { x: bx + bw / 2, y: y(m) - 3, 'text-anchor': 'middle', class: 'rm-val' }, String(x.min)));
             } else {
                 g.append(make('line', { x1: bx, x2: bx + bw, y1: y(0) - 1, y2: y(0) - 1, class: 'rm-gap' }));
             }
             const [hh, mm] = t.slice(11, 16).split(':').map(Number);
             if (mm < 20 && hh !== lastHour) {
                 lastHour = hh;
-                g.append(make('text', { x: bx + bw / 2, y: H - 4, 'text-anchor': 'middle' }, `${hh % 12 || 12} ${hh < 12 ? 'am' : 'pm'}`));
+                g.append(make('text', { x: bx + bw / 2, y: H - 3, 'text-anchor': 'middle' }, `${hh % 12 || 12} ${hh < 12 ? 'am' : 'pm'}`));
             }
             svg.append(g);
         });
@@ -1342,6 +1348,275 @@
         if (settle) showFrame(st, st.idx); else showAt(st, st.T, true);
     }
 
+    // ── Your location ───────────────────────────────────────────────────────
+    // One button on the open map, bottom right above the scale, and a dot; no other panel. Off: a "My location"
+    // pill. Tapped: the browser asks once for permission, then the map flies to a dot at the user's GPS position and
+    // follows it (solid button). Dragging the map stops following (outlined button: tap to recentre); tapping while
+    // following turns location off. The dot glides from fix to fix, with its accuracy as a shaded circle and a cone
+    // the way it is heading once moving. The button says what it is doing in a word or two: "Locating…", how far
+    // away the crossing is when the user is off the map (tap: turn off), or the other crossing's name when that one
+    // is nearer (tap: show it). The position stays in this page: nothing is sent or stored but an on/off choice in
+    // localStorage, so a later visit shows the dot again (without moving the map) when the browser still allows
+    // it. Location stops when the map closes; it carries over a switch of crossing.
+    // Approaching: within CFG.locate.widenM of the crossing (and not nearer the other one), the map's zoom-out limit
+    // and pan bounds widen to take the user in, and following keeps both the user and the crossing's core in frame
+    // until the user reaches the routes; from there it centres on them. Location off puts the bounds back.
+    const LOC_KEY = 'rm-location';
+    const geoOk = () => !!(window.isSecureContext && navigator.geolocation);
+    const loc = { on: false, follow: false, wantFly: false, watch: null, fix: null, shown: null, anim: null, wake: null,
+        st: null, blocked: false };
+    const store = (v, k = '') => { try { localStorage.setItem(LOC_KEY + k, v); } catch (_) { /* private mode */ } };
+    const stored = (k = '') => { try { return localStorage.getItem(LOC_KEY + k); } catch (_) { return null; } };
+    const distText = (m) => (m < 1000 ? `${Math.max(50, Math.round(m / 50) * 50)} m` : kmText(m));
+
+    function locClick(st) {
+        if (!loc.on) return startLocate(st, true);
+        if (!loc.fix) return; // still finding it
+        if (!inView(st)) {
+            const near = nearer(st);
+            if (near) { loc.follow = true; loc.wantFly = true; return switchTo(st, near.key); }
+            return stopLocate(true);
+        }
+        if (loc.follow) return stopLocate(true);
+        setFollow(st, true);
+        flyToMe(st, false);
+    }
+
+    function startLocate(st, follow) {
+        if (!geoOk() || loc.on) return;
+        loc.on = true;
+        loc.follow = follow;
+        loc.wantFly = follow;
+        loc.st = st;
+        loc.blocked = false;
+        loc.watch = navigator.geolocation.watchPosition(onFix, onFixError, { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
+        if (follow) store('on');
+        keepAwake();
+        renderLoc(st);
+    }
+
+    function stopLocate(byUser) {
+        if (loc.watch != null) navigator.geolocation.clearWatch(loc.watch);
+        cancelAnimationFrame(loc.anim);
+        Object.assign(loc, { on: false, follow: false, wantFly: false, watch: null, fix: null, shown: null });
+        if (byUser) store('off');
+        keepAwake();
+        for (const st of Object.values(tiles)) { detachMe(st); renderLoc(st); }
+    }
+
+    function onFix(pos) {
+        const c = pos.coords;
+        const prev = loc.fix;
+        const moving = c.heading != null && !Number.isNaN(c.heading) && (c.speed || 0) * 3.6 >= CFG.locate.headingKmh;
+        const heading = moving ? c.heading : prev && Date.now() - prev.t < CFG.locate.headingKeepMs ? prev.heading : null;
+        loc.fix = { lng: c.longitude, lat: c.latitude, acc: c.accuracy || 0, heading, t: Date.now() };
+        const st = loc.st;
+        if (st && st.open) showFix(st);
+    }
+
+    function onFixError(err) {
+        const st = loc.st;
+        if (err.code !== 1) return; // no fix yet or a timeout: the watch keeps trying, the button keeps "Locating…"
+        // Permission denied: the button says so for a while, then goes back to off.
+        stopLocate(false);
+        store('off');
+        loc.blocked = true;
+        if (st) renderLoc(st);
+        setTimeout(() => { loc.blocked = false; if (st) renderLoc(st); }, 6000);
+    }
+
+    const inView = (st) => {
+        const b = st.map?.getMaxBounds();
+        return !!(loc.fix && b && b.contains([loc.fix.lng, loc.fix.lat]));
+    };
+
+    // Put the newest fix on this map: glide the dot, follow with the camera, refresh the button and the panel.
+    function showFix(st) {
+        const fix = loc.fix;
+        if (!fix || !st.map) return;
+        if (!st.me) {
+            const node = el('div', 'rm-me');
+            node.append(el('i', 'rm-me-cone'), el('i', 'rm-me-pulse'), el('i', 'rm-me-dot'));
+            st.me = new maplibregl.Marker({ element: node, anchor: 'center' }).setLngLat([fix.lng, fix.lat]).addTo(st.map);
+            loc.shown = null;
+        }
+        const node = st.me.getElement();
+        node.classList.toggle('rm-me--heading', fix.heading != null);
+        node.classList.toggle('rm-me--rough', fix.acc > CFG.locate.roughM);
+        if (fix.heading != null) node.style.setProperty('--h', `${Math.round(fix.heading)}deg`);
+        const to = [fix.lng, fix.lat];
+        widen(st);
+        const here = inView(st);
+        const smooth = !reducedMotion() && !!loc.shown;
+        const ms = smooth ? CFG.locate.glideMs : 0;
+        glide(st, to, ms);
+        if (here && loc.wantFly) {
+            loc.wantFly = false;
+            flyToMe(st, true);
+        } else if (here && loc.follow) {
+            const cam = approach(st);
+            if (cam) st.map.easeTo({ ...cam, duration: ms, easing: (t) => t });
+            else if (loc.framed) st.map.easeTo({ center: to, zoom: Math.max(st.map.getZoom(), CFG.locate.zoom), duration: smooth ? 1200 : 0 });
+            else st.map.easeTo({ center: to, duration: ms, easing: (t) => t });
+            loc.framed = !!cam;
+        } else if (!here) {
+            if (loc.follow || loc.wantFly) { loc.follow = false; loc.wantFly = false; keepAwake(); }
+        }
+        renderLoc(st);
+    }
+
+    function flyToMe(st, first) {
+        const fix = loc.fix;
+        if (!fix) return;
+        const cam = approach(st);
+        loc.framed = !!cam;
+        if (cam) {
+            if (reducedMotion()) st.map.jumpTo(cam); else st.map.flyTo({ ...cam, duration: 1200, essential: true });
+            return;
+        }
+        const zoom = Math.max(st.map.getZoom(), first ? CFG.locate.zoom : CFG.locate.zoom - 1);
+        if (reducedMotion()) st.map.jumpTo({ center: [fix.lng, fix.lat], zoom });
+        else st.map.flyTo({ center: [fix.lng, fix.lat], zoom, duration: 1200, essential: true });
+    }
+
+    // Move the dot (and its accuracy circle) from where it is drawn to `to` over `ms`, in step with the camera.
+    function glide(st, to, ms) {
+        cancelAnimationFrame(loc.anim);
+        const from = loc.shown || to;
+        const t0 = performance.now();
+        const step = (now) => {
+            const k = ms ? Math.min(1, (now - t0) / ms) : 1;
+            loc.shown = [from[0] + (to[0] - from[0]) * k, from[1] + (to[1] - from[1]) * k];
+            st.me?.setLngLat(loc.shown);
+            if (st.ready) st.map.getSource('me')?.setData(circle(loc.shown, loc.fix?.acc || 0));
+            if (k < 1) loc.anim = requestAnimationFrame(step);
+        };
+        step(t0);
+    }
+
+    function circle([lng, lat], m) {
+        if (!m) return empty();
+        const kx = 111320 * Math.cos((lat * Math.PI) / 180), ky = 110540;
+        const ring = [];
+        for (let i = 0; i <= 48; i++) {
+            const a = (i / 48) * 2 * Math.PI;
+            ring.push([lng + (m * Math.cos(a)) / kx, lat + (m * Math.sin(a)) / ky]);
+        }
+        return { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [ring] } };
+    }
+
+    function detachMe(st) {
+        st.me?.remove();
+        st.me = null;
+        if (st.ready) st.map.getSource('me')?.setData(empty());
+        if (st.wide) { st.wide = null; st.wideAt = null; lock(st); }
+    }
+
+    const inBox = (b, [lng, lat]) => lng >= b[0][0] && lng <= b[1][0] && lat >= b[0][1] && lat <= b[1][1];
+
+    // The map's bounds with the user in them, when location is on and the user is within CFG.locate.widenM of this
+    // crossing and not nearer the other one; else the routes' own. Re-locked when the user has moved 1 km since.
+    function widen(st) {
+        const fix = loc.fix;
+        const want = !!(fix && loc.on && loc.st === st && st.routes.length
+            && crossingDistance(st.key, fix) <= CFG.locate.widenM && !nearer(st));
+        if (!want) {
+            if (st.wide) { st.wide = null; st.wideAt = null; lock(st); }
+            return;
+        }
+        const p = [fix.lng, fix.lat];
+        if (st.wide && st.wideAt && metres([p[1], p[0]], [st.wideAt[1], st.wideAt[0]]) < 1000) return;
+        st.wideAt = p;
+        st.wide = boxOf([...st.routes.map((r) => slice(r, 0, 1)), [p]], CFG.locate.widenPadM);
+        lock(st);
+    }
+
+    // Following off the routes: a camera with the user and the crossing's core both in view, clear of the header,
+    // the footer and the button stack; null once the user is on the routes (then the camera centres on them).
+    function approach(st) {
+        const fix = loc.fix;
+        const p = [fix.lng, fix.lat];
+        if (!st.core || !st.pad || inBox(st.box, p)) return null;
+        const b = boxOf([[p], st.core], 150);
+        const stack = st.tile.querySelector('.rm-br')?.offsetWidth || 0;
+        return st.map.cameraForBounds(b, { padding: { top: st.pad.t, bottom: st.pad.b, left: st.pad.l + 24, right: st.pad.r + Math.min(stack, 80) } }) || null;
+    }
+
+    function setFollow(st, on) {
+        loc.follow = on;
+        keepAwake();
+        renderLoc(st);
+    }
+
+    // The button: off (a pill with its name), busy (finding a fix), away (the fix is off this map: how far, or the
+    // nearer crossing's name), free (tap to recentre) and follow. Its short text is announced when it changes.
+    function renderLoc(st) {
+        const b = st.locBtn;
+        const state = loc.blocked ? 'blocked' : !loc.on || loc.st !== st ? 'off' : !loc.fix ? 'busy' : !inView(st) ? 'away' : loc.follow ? 'follow' : 'free';
+        let text = { off: 'My location', busy: 'Locating…', blocked: 'Location blocked' }[state] || '';
+        let label = {
+            off: 'Show my location. It stays on this device.',
+            busy: 'Finding your location',
+            blocked: 'Location is blocked for this site. Allow it in your browser’s site settings, then tap again.',
+            free: 'Centre the map on me',
+            follow: 'Stop showing my location',
+        }[state];
+        if (state === 'away') {
+            const near = nearer(st);
+            const here = crossingDistance(st.key, loc.fix);
+            if (near) {
+                text = `${CROSSINGS[near.key].short} · ${distText(near.m)}`;
+                label = `You are ${distText(near.m)} from ${CROSSINGS[near.key].name}, nearer than this crossing. Show it.`;
+            } else {
+                text = Number.isFinite(here) ? `${distText(here)} away` : 'Off this map';
+                label = `You are ${Number.isFinite(here) ? `${distText(here)} from ${CROSSINGS[st.key].name}` : 'off this map'}. Your dot shows when you are on the map. Turn location off.`;
+            }
+        }
+        b.dataset.state = state;
+        b.classList.toggle('rm-loc--text', !!text);
+        if (b.lastChild.textContent !== text) b.lastChild.textContent = text;
+        b.setAttribute('aria-pressed', String(!['off', 'blocked'].includes(state)));
+        b.setAttribute('aria-label', label);
+        b.title = label;
+    }
+
+    // Screen kept on while following a drive, where the browser allows it.
+    async function keepAwake() {
+        const want = loc.on && loc.follow && document.visibilityState === 'visible';
+        try {
+            if (want && !loc.wake && navigator.wakeLock) {
+                loc.wake = await navigator.wakeLock.request('screen');
+                loc.wake.addEventListener('release', () => { loc.wake = null; });
+            } else if (!want && loc.wake) {
+                await loc.wake.release();
+                loc.wake = null;
+            }
+        } catch (_) { /* refused (battery saver, iframe): the screen sleeps as usual */ }
+    }
+
+    // How far the fix is from a crossing: to the nearest middle of any of its checkpoints.
+    function crossingDistance(key, fix) {
+        let best = Infinity;
+        for (const id of CROSSINGS[key].routes) {
+            const r = snapshot?.routes?.[id];
+            if (!r?.len) continue;
+            for (const z of r.zones || []) {
+                const [lng, lat] = pointAt(r, (z.from + z.to) / 2);
+                best = Math.min(best, metres([fix.lat, fix.lng], [lat, lng]));
+            }
+        }
+        return best;
+    }
+
+    // The other crossing, when the fix is within CFG.locate.nearM of it and clearly nearer to it than to this one.
+    function nearer(st) {
+        if (!loc.fix) return null;
+        const here = crossingDistance(st.key, loc.fix);
+        const key = Object.keys(CROSSINGS).find((k) => k !== st.key);
+        const m = key ? crossingDistance(key, loc.fix) : Infinity;
+        return m <= CFG.locate.nearM && m < here * 0.7 ? { key, m } : null;
+    }
+
     // ── Expand and close ────────────────────────────────────────────────────
     // The open tile moves to <body>: a card's backdrop-filter would otherwise trap a fixed-position child.
     function openMap(st) {
@@ -1359,6 +1634,17 @@
         if (st.map) { st.map.resize(); lock(st, true); setInteractive(st, true); showFrame(st, st.idx); }
         (st.focusSwitch ? st.tile.querySelector('.rm-switch-btn[aria-pressed="true"]') : st.tile.querySelector('.rm-close')).focus();
         st.focusSwitch = false;
+        if (loc.on) {
+            loc.st = st;
+            loc.shown = null;
+            if (loc.fix) showFix(st);
+        } else if (geoOk() && stored() === 'on' && navigator.permissions) {
+            // Turned on before and still allowed: show the dot again, without moving the map.
+            navigator.permissions.query({ name: 'geolocation' })
+                .then((p) => { if (p.state === 'granted' && st.open && !loc.on) startLocate(st, false); })
+                .catch(() => {});
+        }
+        renderLoc(st);
     }
 
     // From one open map to the other in one step: the hash is replaced, not pushed, so Back and the close button
@@ -1389,6 +1675,7 @@
         st.sel = null;
         st.map?.getSource('sel')?.setData(empty());
         st.focus = null;
+        detachMe(st);
         if (st.map) { setInteractive(st, false); st.map.resize(); showFrame(st, st.frames.length - 1); lock(st); }
         st.tile.focus({ preventScroll: true });
     }
@@ -1398,6 +1685,7 @@
         // Close before open, so a switch leaves the page locked for the map now open.
         for (const st of Object.values(tiles)) if (st.open && !(m && m[1] === st.key)) closeMap(st);
         if (m && tiles[m[1]]) openMap(tiles[m[1]]);
+        else if (loc.on) stopLocate(false); // no map open: stop the GPS
     }
 
     // ── Start ───────────────────────────────────────────────────────────────
@@ -1424,6 +1712,7 @@
         setInterval(loadSnapshot, CFG.refreshMs);
 
         window.addEventListener('hashchange', syncHash);
+        document.addEventListener('visibilitychange', keepAwake);
         document.addEventListener('click', (e) => {
             const t = e.target.closest('.rm-tile');
             if (t && !t.classList.contains('rm-open')) tiles[t.dataset.crossing].pushed = true;
