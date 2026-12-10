@@ -209,7 +209,7 @@
     const secOf = (reading, metresLong, from, to) => partOf(reading, metresLong, from, to)?.sec || 0;
 
     // The fetcher's queue rule (gmapfetcher QUEUE_RULE), with its values as a fallback for an older file.
-    const rule = () => ({ slowKmh: 30, minM: 100, gapM: 1200, gapKmh: 50, ...(snapshot?.queue_rule || {}) });
+    const rule = () => ({ slowKmh: 30, minM: 100, gapM: 1000, gapKmh: 50, ...(snapshot?.queue_rule || {}) });
 
     // The line for one reading: [from, to, colour] runs in route order, by the fetcher's rule step 1 (gmapfetcher
     // routemap.js lineOf, the same steps): each TomTom stretch keeps its own speed; one shorter than minM is folded
@@ -809,11 +809,56 @@
     }
 
     // ── Lines, and the blend between readings ───────────────────────────────
-    // The line between two readings, a share `f` of the way from frame data `A` to `B` (f = 0: A as it is). Cut at
-    // every change of colour in either reading, every leg end and every queue end; each piece takes the two
-    // readings' colours at its middle, blended round the hue circle (green turns red by way of yellow and orange).
-    // A queue's ends slide from one reading's place to the next: a new queue grows back from its front, a clearing
-    // one shrinks into it. Pieces with the same colour, leg and queue edge are joined.
+    // The line between two readings, a share `f` of the way from frame data `A` to `B` (f = 0: A as it is). A
+    // queue's ends slide from one reading's place to the next: a new queue grows back from its front, a clearing one
+    // shrinks into it. Each reading's colours slide with them: in each leg with a queue in either reading, that
+    // reading's line is stretched piecewise between the leg's start, the queue's tail, its front and the leg's end,
+    // onto where those ends are at `f` (slideRuns). So the red runs back up the road as a queue builds and drains
+    // back into the checkpoint as it clears, its colours moving with it. Then the line is cut at every change of
+    // colour in either stretched reading, every leg end and every queue end; each piece takes the two readings'
+    // colours at its middle, blended round the hue circle (green turns red by way of yellow and orange). Pieces with
+    // the same colour, leg and queue edge are joined.
+    function queueEnds(qa, qb, cpName) {
+        const a = qa.find((q) => q.cp === cpName);
+        const b = qb.find((q) => q.cp === cpName);
+        if (!a && !b) return null;
+        return { A: a || { from: b.to, to: b.to }, B: b || { from: a.to, to: a.to } };
+    }
+    // One reading's runs, stretched in each leg from its own anchors (leg start, queue tail, queue front, leg end)
+    // onto the blend's. `own` picks the reading: 'A' or 'B'.
+    function slideRuns(runs, route, qa, qb, f, own) {
+        const maps = [];
+        for (const leg of route.legs) {
+            const e = leg.cp && queueEnds(qa, qb, leg.cp.name);
+            if (!e) continue;
+            const src = [leg.from, e[own].from, e[own].to, leg.to];
+            const dst = [leg.from, e.A.from + (e.B.from - e.A.from) * f, e.A.to + (e.B.to - e.A.to) * f, leg.to];
+            maps.push({ src, dst });
+        }
+        if (!maps.length) return runs;
+        const move = (x, m, k) => {
+            const span = m.src[k + 1] - m.src[k];
+            return span > 1e-9 ? m.dst[k] + ((x - m.src[k]) / span) * (m.dst[k + 1] - m.dst[k]) : m.dst[k + 1];
+        };
+        const out = [];
+        for (const [x0, x1, c] of runs) {
+            // Cut the run at every anchor it crosses, so each piece is moved by one straight stretch.
+            const cuts = [x0, x1];
+            for (const m of maps) for (const v of m.src) if (v > x0 && v < x1) cuts.push(v);
+            cuts.sort((p, q) => p - q);
+            for (let i = 1; i < cuts.length; i++) {
+                const a = cuts[i - 1], b = cuts[i];
+                const mid = (a + b) / 2;
+                const m = maps.find((mm) => mid >= mm.src[0] && mid <= mm.src[3]);
+                if (!m) { out.push([a, b, c]); continue; }
+                let k = 0;
+                while (k < 2 && mid > m.src[k + 1]) k++;
+                const na = move(a, m, k), nb = move(b, m, k);
+                if (nb - na > 1e-9) out.push([na, nb, c]);
+            }
+        }
+        return out;
+    }
     function queuesBetween(qa, qb, f) {
         const out = [];
         for (const cpName of new Set([...qa, ...qb].map((q) => q.cp))) {
@@ -831,10 +876,12 @@
         const features = [];
         st.routes.forEach((r, ri) => {
             const a = A[ri], b = B[ri];
-            const runsA = a?.runs || [], runsB = b?.runs || [];
-            if (!runsA.length && !runsB.length) return;
-            const t = f <= 0 || !runsB.length ? 0 : f >= 1 || !runsA.length ? 1 : f;
-            const queues = queuesBetween(a?.queues || [], b?.queues || [], t);
+            if (!(a?.runs || []).length && !(b?.runs || []).length) return;
+            const t = f <= 0 || !(b?.runs || []).length ? 0 : f >= 1 || !(a?.runs || []).length ? 1 : f;
+            const qa = a?.queues || [], qb = b?.queues || [];
+            const queues = queuesBetween(qa, qb, t);
+            const runsA = t > 0 && t < 1 ? slideRuns(a.runs, r, qa, qb, t, 'A') : a?.runs || [];
+            const runsB = t > 0 && t < 1 ? slideRuns(b.runs, r, qa, qb, t, 'B') : b?.runs || [];
             const cuts = new Set([0, 1]);
             for (const [x, y] of [...runsA, ...runsB]) { cuts.add(x); cuts.add(y); }
             for (const leg of r.legs) { cuts.add(leg.from); cuts.add(leg.to); }

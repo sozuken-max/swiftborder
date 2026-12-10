@@ -193,12 +193,12 @@ the run's JSON reports `route_map_readings` and `route_map_error`. Same bucket a
 | `jams` | `[from, to, delay_sec, speed_kmh, magnitude]` for `JAM` and `ROAD_CLOSURE` sections, shares of that reading's line; TomTom's, not calibrated |
 | `queues` (1.9.0) | `{ cp, from, to, back }` per checkpoint with a queue (`queuesAndSlowdowns`, below) |
 | `slow` (1.9.0) | `[from, to]`: slow runs that are not a queue (same rule; TomTom's jam runs until 1.9.5) |
-| `queue_rule` | The rule's numbers (`QUEUE_RULE`: `slowKmh` 30, `minM` 100, `gapM` 1200, `gapKmh` 50), which the website also uses to draw the line |
+| `queue_rule` | The rule's numbers (`QUEUE_RULE`: `slowKmh` 30, `minM` 100, `gapM` 1000, `gapKmh` 50), which the website also uses to draw the line |
 | `calibration` | The model's id and what it applies to ([`calibration.js`](calibration.js)) |
 
 **Queues (1.9.0; one rule since 1.9.1; on the drawn line since 1.9.5).** `queuesAndSlowdowns` in
 [`routemap.js`](routemap.js), with four numbers (`QUEUE_RULE`): `slowKmh` 30, slow road (the website's green line);
-`minM` 100, the shortest stretch the line shows; `gapM` 1200 and `gapKmh` 50, the moving gap that is filled. The
+`minM` 100, the shortest stretch the line shows; `gapM` 1000 and `gapKmh` 50, the moving gap that is filled. The
 queue is the slow line, as the website draws it, reaching the checkpoint, so yellow counts as much as red:
 
 1. The line (`lineOf`; the website's `runsOf` does the same): TomTom's stretches from `segs`; one under `minM` is

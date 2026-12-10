@@ -96,7 +96,7 @@ const qs = (segs) => queuesAndSlowdowns(segs, Z, M);
 const shown = (segs) => lineOf(segs, M).map(([a, b, , v]) => [a, b, Math.round(v)]);
 
 test('QUEUE_RULE: the green line, the shortest stretch, and the moving gap that is filled', () => {
-  assert.deepEqual(QUEUE_RULE, { slowKmh: 30, minM: 100, gapM: 1200, gapKmh: 50 });
+  assert.deepEqual(QUEUE_RULE, { slowKmh: 30, minM: 100, gapM: 1000, gapKmh: 50 });
 });
 
 test('speedOver: length over time; null where nothing covers it', () => {
@@ -118,20 +118,20 @@ test('lineOf: a moving gap between two slow stretches is filled in the faster ne
   // 22:40 SGT To Johor: 587 m at 30 km/h between 6 and 23 km/h.
   assert.deepEqual(shown([[0, 0.2, 6], [0.2, 0.2587, 30], [0.2587, 0.3, 23], [0.3, 1, 70]]),
     [[0, 0.2, 6], [0.2, 0.2587, 23], [0.2587, 0.3, 23], [0.3, 1, 70]]);
-  // 1.2 km at 49 km/h: filled; 1.3 km (the Causeway), or 50 km/h, is open road.
-  assert.equal(shown([[0, 0.1, 10], [0.1, 0.22, 49], [0.22, 0.3, 10]])[1][2], 10);
-  assert.equal(shown([[0, 0.1, 10], [0.1, 0.23, 45], [0.23, 0.3, 10]])[1][2], 45);
+  // 1 km at 49 km/h: filled; 1.1 km, or 50 km/h, is open road.
+  assert.equal(shown([[0, 0.1, 10], [0.1, 0.2, 49], [0.2, 0.3, 10]])[1][2], 10);
+  assert.equal(shown([[0, 0.1, 10], [0.1, 0.21, 45], [0.21, 0.3, 10]])[1][2], 45);
   assert.equal(shown([[0, 0.1, 10], [0.1, 0.15, 50], [0.15, 0.3, 10]])[1][2], 50);
   // Under 2 x minM: filled whatever its speed (23:00 SGT: 112 m at 67 km/h in the BKE jam).
   assert.equal(shown([[0, 0.1, 10], [0.1, 0.1112, 67], [0.1112, 0.3, 7]])[1][2], 10);
   // Leaving a checkpoint: the slow stretch behind the gap reaches into it, so the gap is open road out of the
   // booths, never filled (Tuas To Johor, 20:40 SGT).
-  const tuas = [[0, 0.3, 80], [0.3, 0.36, 8], [0.36, 0.46, 38], [0.46, 0.9, 10], [0.9, 1, 60]];
+  const tuas = [[0, 0.3, 80], [0.3, 0.36, 8], [0.36, 0.45, 38], [0.45, 0.9, 10], [0.9, 1, 60]];
   const cp = [{ name: 'Tuas', from: 0.32, to: 0.37 }];
   assert.equal(Math.round(lineOf(tuas, M, QUEUE_RULE, cp)[2][3]), 38);
   assert.equal(Math.round(lineOf(tuas, M, QUEUE_RULE, [])[2][3]), 10);
   assert.deepEqual(queuesAndSlowdowns(tuas, [...cp, { name: 'SAB', from: 0.85, to: 0.9 }], M).queues, [
-    { cp: 'Tuas', from: 0.3, to: 0.36, back: false }, { cp: 'SAB', from: 0.46, to: 0.9, back: false }]);
+    { cp: 'Tuas', from: 0.3, to: 0.36, back: false }, { cp: 'SAB', from: 0.45, to: 0.9, back: false }]);
   // Moving road at either end of the line has no slow stretch beyond it: never filled.
   assert.deepEqual(shown([[0, 0.05, 40], [0.05, 0.1, 10], [0.1, 0.15, 40]]), [[0, 0.05, 40], [0.05, 0.1, 10], [0.1, 0.15, 40]]);
 });

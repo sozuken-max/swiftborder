@@ -99,7 +99,7 @@ export function nearestShare(points, cum, p) {
 // So the queue is the slow line reaching the checkpoint: yellow counts as much as red, and nothing called queue is
 // drawn green. TomTom's own jam list (`jams`) is kept in the file for reference but decides nothing: it breaks
 // where its incident records meet, not where traffic moves, and it leaves out slow road it does not call a jam.
-export const QUEUE_RULE = { slowKmh: 30, minM: 100, gapM: 1200, gapKmh: 50 };
+export const QUEUE_RULE = { slowKmh: 30, minM: 100, gapM: 1000, gapKmh: 50 };
 
 // TomTom's average speed between shares a and b from `segs` ([from, to, kmh]): their length over their time.
 // Null where no stretch covers it.
