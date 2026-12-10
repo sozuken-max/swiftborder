@@ -2,7 +2,7 @@
 //
 // Every endpoint here is public and read-only, and is the same one the classic
 // SwiftBorder dashboard (../app.js, ../routemap.js) already reads. This front end
-// writes nothing to any backend: trips, alerts and settings stay in this browser.
+// writes nothing to any backend: trips and settings stay in this browser.
 
 export const API = {
     // Woodlands travel times, both directions, 5-min samples over 24 h.
