@@ -105,6 +105,13 @@ sits on the right carriageway, not a TomTom or Google reading.
   readings are missing from the `OK` series instead of wrong, so count `OFF_ROUTE` rows by hour before reading
   the worst times. Google rows are not checked: they label the forecast, and changing which of them count is a
   separate decision.
+- **Live traffic does not choose the road (1.9.3, `traffic=false`):** with `traffic=true` TomTom routed round
+  jams, so on bad days a route left the roads it measures (on 2026-12-10, `mandai_to_shell_jb` went 9,095 m
+  round the BKE jam: 45 min, against 53 min on its own 7,169 m). With `traffic=false` TomTom picks the road on
+  usual speeds, and the reply is still timed in live traffic: in back-to-back calls `jb_to_woodlands` had the
+  same delay (18 min), traffic length (1,992 m) and jams either way. TomTom's documentation: current traffic is
+  "ignored during routing". So jam days now give `OK` rows with the longer time where they gave `OFF_ROUTE`
+  detours, and TomTom reads slower than Google there (Google's unpinned call still takes its fastest road).
 - **Tuas is not a forecast input.** Its rows are only in `travel_times_tomtom` and `traffic-24h-tomtom.json`.
   Nothing reads them for training or `forecast-api`, and the website's Tuas tab still has no travel-time
   feed. Woodlands-vs-Tuas comparisons must use TomTom on both sides (`route_id` tells them apart; the
@@ -113,7 +120,7 @@ sits on the right carriageway, not a TomTom or Google reading.
 ## TomTom (trial, runs beside Google)
 
 TomTom's [Routing API](https://developer.tomtom.com/routing-api/documentation/tomtom-maps/calculate-route)
-`calculateRoute` (`traffic=true`, `travelMode=car`, `departAt=now`) is called for the same two Woodlands routes
+`calculateRoute` (`traffic=false`, `travelMode=car`, `departAt=now`) is called for the same two Woodlands routes
 and coordinates as Google, plus the two Tuas routes (see Routes). `GMAPS_ENABLED` and `TOMTOM_ENABLED` switch each provider on or off on its own; the
 defaults (Google on, TomTom off) keep the service exactly as before. A provider whose call or insert
 fails does not stop the other; the run then returns 500.

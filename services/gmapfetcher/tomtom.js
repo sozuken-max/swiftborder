@@ -8,7 +8,11 @@ export const TOMTOM_ROUTING_URL = 'https://api.tomtom.com/routing/1/calculateRou
 // 1.8 km (+20-27% on these routes); a Woodlands-to-Tuas detour is several times the length.
 export const OFF_ROUTE_TOLERANCE = 0.15;
 
-// Live-traffic car route leaving now. computeTravelTimeFor=all adds noTrafficTravelTimeInSeconds.
+// Car route leaving now, timed in live traffic. traffic=false (1.9.3) only stops live traffic choosing the road:
+// TomTom then routes on usual road speeds, so a jam cannot send a route off the roads it measures (on 2026-12-10
+// traffic=true sent mandai_to_shell_jb 9,095 m round the BKE jam). The reply is still live: in back-to-back
+// calls jb_to_woodlands had the same 18 min delay, 1,992 m of traffic and the same three jams with either value.
+// computeTravelTimeFor=all adds noTrafficTravelTimeInSeconds.
 // sectionType=traffic adds the jams on the route (point ranges with delay, speed and category), and
 // extendedRouteRepresentation adds distance and travel time from the start at points along the route
 // (`progress`), stored per point by points.js. Still one call.
@@ -23,7 +27,7 @@ export function tomtomUrl(route, key) {
   const locations = [route.origin, ...(route.tomtom_via || []), tomtomDestination(route)].map(loc).join(':');
   const params = new URLSearchParams({
     key,
-    traffic: 'true',
+    traffic: 'false',
     travelMode: 'car',
     routeType: 'fastest',
     departAt: 'now',

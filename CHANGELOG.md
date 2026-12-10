@@ -2,6 +2,11 @@
 
 Repo and deploy changes that are not worth repeating in long-lived READMEs. For what is live in GCP, query project `swiftborder` and refresh [docs/inventory.md](docs/inventory.md).
 
+## 2026-12-10 (TomTom: live traffic times the route but no longer chooses it)
+
+- `gmapfetcher/` 1.9.3: TomTom's `calculateRoute` is called with `traffic=false` (was `true`). TomTom picks the road on usual speeds, so a jam cannot send a route off the roads it measures; the travel time, delay, jams and per-point times in the reply are still live. On 2026-12-10, `traffic=true` sent `mandai_to_shell_jb` 9,095 m round the BKE jam (45 min, stored as `OFF_ROUTE`); `traffic=false` kept it on its 7,169 m (53 min, 35 min delay). Back-to-back, `jb_to_woodlands` had the same 18 min delay, 1,992 m of traffic and the same three jams with either value; both lines keep to the car lanes in both checkpoints (checked against OpenStreetMap).
+- Effect on the data: from deploy, jam days give `OK` TomTom rows with the longer time where they gave `OFF_ROUTE` detours, and TomTom reads slower than Google on those days (Google's unpinned call still takes its fastest road). Google rows and the forecast are unchanged.
+
 ## 2026-12-10 (route maps: Woodlands routes pinned to car lanes in both checkpoints)
 
 - `gmapfetcher/` 1.9.2: `jb_to_woodlands`'s TomTom pin inside the Woodlands Checkpoint moved from 1.44863, 103.77035 (where the zones split) to 1.44481, 103.76939, on OpenStreetMap's "Woodlands border checkpoint (cars)" road. A TomTom call on 2026-12-10 with the old pin hooked back at it and ran down the lorry road beside the bus lanes (7,262 m); with the new pin it runs down the cars road to the BKE (7,175 m, 33 m from the pin). The off-route band (7,170 m) is unchanged.
