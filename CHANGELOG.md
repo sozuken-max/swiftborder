@@ -5,6 +5,7 @@ Repo and deploy changes that are not worth repeating in long-lived READMEs. For 
 ## 2026-12-10 (hosting: LinkPulse mobile preview at /linkpulse/)
 
 - `hosting/linkpulse/`: new self-contained mobile front end (Overview, Forecast, Map, Cameras, Trips), served by the existing Firebase site at `/linkpulse/` with no `firebase.json` change. It only reads the public feeds the classic page reads (`traffic-24h.json`, `route-map-tomtom.json`, forecast-api `?curve` and `?baseline`, data.gov.sg cameras); it does not call `?advice` or swiftbackend and writes nothing to GCP. Trip tracking, trip history and alerts are browser-only sample/preview features and are labelled so. See [hosting/linkpulse/README.md](hosting/linkpulse/README.md).
+- Same day: no phone frame in a desktop browser (the page scrolls itself; tabs move into a sticky top bar from 1000 px); every chart has a minutes axis and congestion bands; the UI names no data vendor and no NUS-ISS (OpenStreetMap is the only map credit); Navigate hands off to the device's maps app. `firebase.json` now ignores `**/README.md`, so READMEs under `hosting/` are not deployed.
 
 ## 2026-12-10 (route maps: To Johor leaves Woodlands Checkpoint by the zone 1/2 car exit)
 

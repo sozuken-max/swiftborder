@@ -1,4 +1,4 @@
-// Map: both crossings' TomTom routes coloured by live speed, the crossing minutes,
+// Map: both crossings' routes coloured by live road speed, the crossing minutes,
 // and LTA camera pins. MapLibre is loaded the first time this tab opens.
 import { MAP, SPEED } from './config.js';
 import { recommend, routeGeometry, cameras } from './data.js';

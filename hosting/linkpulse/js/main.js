@@ -50,7 +50,7 @@ function route() {
     $('#app').dataset.tab = next;
     $$('.view').forEach((v) => { v.hidden = v.dataset.view !== next; });
     $$('.tabbar a').forEach((a) => (a.dataset.tab === next ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
-    $('#scroller').scrollTop = 0;
+    window.scrollTo(0, 0);
     const view = VIEWS[next];
     if (view.enter) { syncControls(); view.enter($(`#view-${next}`), ctx); }
     else renderCurrent();
@@ -115,11 +115,12 @@ function settingsSheet() {
         kicker: 'About this preview',
         title: 'LinkPulse',
         html: `
-            <div class="sheet-sec"><h3>${icon('spark')}What this is</h3><p>A mobile-first design preview built on SwiftBorder's live feeds. It only reads public data; trips, alerts and settings stay in this browser.</p></div>
-            ${row('Google Maps travel times', 'traffic', 'Woodlands, both directions, every 5 minutes.')}
-            ${row('TomTom route readings', 'routes', 'Woodlands and Tuas: live time, speeds along the road and queues, every 20 minutes.')}
-            ${row('Forecast and typical day', 'baseline', 'forecast-api: exploratory model for Woodlands and the calendar profile.')}
+            <div class="sheet-sec"><h3>${icon('spark')}What this is</h3><p>A mobile-first design preview built on live crossing data. It only reads public data; trips, alerts and settings stay in this browser.</p></div>
+            ${row('Woodlands travel times', 'traffic', 'Both directions, every 5 minutes.')}
+            ${row('Road speeds and queues', 'routes', 'Woodlands and Tuas: live time, speeds along the road and queues, every 20 minutes.')}
+            ${row('Forecast and typical day', 'baseline', 'Exploratory model for Woodlands and the typical-day profile.')}
             ${row('LTA traffic cameras', 'cameras', 'data.gov.sg, refreshed every minute on the Cameras tab.')}
+            <div class="sheet-sec"><h3>${icon('map')}Maps</h3><p>Map data © OpenStreetMap contributors, tiles by OpenFreeMap, drawn with MapLibre.</p></div>
             <div class="sheet-sec"><h3>${icon('info')}Sample and preview parts</h3><p>Trip tracking is simulated, trip history is sample data, alerts send nothing, and motorbike and bus modes have no data yet.</p></div>
             <p class="card-note" style="margin:8px 2px 14px">${ft ? `Feeds updated ${clock(ft)} (${ago(ft)}).` : ''}</p>
             <a class="btn btn-ghost btn-block" href="../">${icon('ext')}Open the classic dashboard</a>`,
@@ -131,6 +132,11 @@ initSheets();
 initControls();
 onData(() => renderCurrent());
 window.addEventListener('hashchange', route);
+let resizeTimer = null, lastW = innerWidth;
+window.addEventListener('resize', () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => { if (innerWidth !== lastW && state.tab !== 'map') { lastW = innerWidth; renderCurrent(); } }, 200);
+});
 route();
 refreshAll();
 setInterval(refreshAll, TUNING.refreshMs);

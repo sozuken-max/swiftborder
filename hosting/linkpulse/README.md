@@ -1,8 +1,15 @@
 # LinkPulse (mobile preview)
 
-A mobile-first front end for SwiftBorder, served at `/linkpulse/` on the existing Firebase Hosting site. It is a **design exercise**: it reads the same public feeds as the classic dashboard (`../index.html`) and writes nothing to any backend.
+A mobile-first front end for SwiftBorder, served at `/linkpulse/` on the existing Firebase Hosting site. This README is internal: `firebase.json` ignores `**/README.md`, so it is not deployed. It is a **design exercise**: it reads the same public feeds as the classic dashboard (`../index.html`) and writes nothing to any backend.
 
 Plain HTML, CSS and ES modules, with no build step. All paths are relative, so the folder can move to its own site later as it is (see "Moving it out").
+
+## Product rules
+
+- **Branding:** the UI names no data vendor (no Google Maps, TomTom) and no NUS-ISS; it is headed for commercial use. The one credit is the map's: © OpenStreetMap contributors (OpenFreeMap tiles, MapLibre), which the licence requires. LTA cameras keep their data.gov.sg credit. The route feed's file name (`route-map-tomtom.json`) is set by the backend and appears only in the source.
+- **Layout:** portrait column (600 px max). The page scrolls itself rather than an inner box. Under 1000 px wide the tabs are a floating bottom bar; from 1000 px they move into a sticky top bar, and the camera photo spans the window. No phone frame.
+- **Charts:** every chart has a minutes axis from 0 and faint bands for the congestion levels (<30 smooth, 30–50 busy, >50 heavy), drawn at their real pixel width.
+- **Navigate:** hands off to the device's maps app (`geo:` on Android, the system maps link on iOS) and falls back to OpenStreetMap directions on desktop.
 
 ## Screens
 

@@ -2,7 +2,7 @@
 import { DIRS, CROSSINGS } from './config.js';
 import { recommend, heroCamera, cameras, dataStatus, routeGeometry } from './data.js';
 import { $, esc, fmtDur, clock, level, ago } from './util.js';
-import { trendChart } from './charts.js';
+import { trendChart, levelLegend, chartWidth } from './charts.js';
 import { icon, openSheet } from './ui.js';
 
 const HOUR = 3600000;
@@ -23,7 +23,7 @@ export function render(root, ctx) {
         ${heroHtml(rec, st)}
         ${statsHtml(focus, other, dir)}
         ${routesHtml(rec, focusKey)}
-        ${trendHtml(focus, state, st)}
+        ${trendHtml(focus, state, st, chartWidth(root))}
         ${camsHtml(focusKey)}
         ${footHtml()}`;
 
@@ -123,7 +123,7 @@ function routesHtml(rec, focusKey) {
     const row = (c) => {
         const lv = level(c.now);
         const cam = heroCamera(c.key);
-        const meta = [c.source, c.queueM >= 100 ? `${(c.queueM / 1000).toFixed(1)} km queue` : c.trend.text, c.at ? clock(c.at) : null].filter(Boolean).join(' · ');
+        const meta = [c.queueM >= 100 ? `${(c.queueM / 1000).toFixed(1)} km queue` : c.trend.text, c.at ? clock(c.at) : null].filter(Boolean).join(' · ');
         return `<button type="button" class="route-row" role="radio" aria-checked="${c.key === focusKey}" data-focus="${c.key}">
             ${cam ? `<img class="route-thumb" src="${esc(cam.image)}" alt="" loading="lazy">` : '<span class="route-thumb ph"></span>'}
             <span class="route-main"><span class="route-name">${esc(c.name)}</span><span class="route-meta">${esc(meta)}</span></span>
@@ -135,7 +135,7 @@ function routesHtml(rec, focusKey) {
     return `<section class="card routes" role="radiogroup" aria-label="Crossing">${order.map(row).join('')}</section>`;
 }
 
-function trendHtml(c, state, st) {
+function trendHtml(c, state, st, width) {
     const now = c.at || Date.now();
     const isW = c.key === 'woodlands';
     const t0 = now - 3 * HOUR, t1 = now + (isW ? 3 : 2) * HOUR;
@@ -146,8 +146,8 @@ function trendHtml(c, state, st) {
         if (typ.length) series.push({ points: typ, color: '#0284c7', kind: 'dot', width: 2.2 });
     }
     const note = !isW ? 'No Tuas forecast yet' : st.curve === 'warming' || st.curve === 'loading' ? 'Forecast loading…' : !c.forecast.length ? 'Forecast unavailable' : '';
-    const chart = trendChart({ t0, t1, series, now: c.now != null ? { t: c.at, min: c.now } : null, futureNote: note });
-    const typLabel = isW ? 'Typical day' : 'TomTom typical';
+    const chart = trendChart({ t0, t1, series, now: c.now != null ? { t: c.at, min: c.now } : null, futureNote: note, width });
+    const typLabel = isW ? 'Typical day' : 'Typical';
     const next = isW && c.forecast.length ? c.forecast.reduce((a, b) => (Math.abs(b.t - (now + HOUR)) < Math.abs(a.t - (now + HOUR)) ? b : a)) : null;
     return `<section class="card">
         <div class="card-head" style="margin-bottom:4px">
@@ -156,10 +156,11 @@ function trendHtml(c, state, st) {
         </div>
         ${chart}
         <div class="legend">
-            <span><i style="--c:#10b981"></i>${esc(c.source)}</span>
+            <span><i style="--c:#10b981"></i>Live</span>
             ${isW ? '<span><i class="dash" style="--c:#10b981"></i>Forecast</span>' : ''}
             ${state.showTypical ? `<span><i class="dot" style="--c:#0284c7"></i>${typLabel}</span>` : ''}
         </div>
+        <div class="legend">${levelLegend()}</div>
         ${next ? `<div class="card-head" style="margin:12px 0 0">
             <span class="card-note">In an hour: <b class="lv-${level(next.min).key} lv-text">${fmtDur(next.min)}</b> at ${clock(next.t)} <span class="pill pill-exp">Exploratory</span></span>
             <button type="button" class="link-btn" data-go-forecast>Forecast${icon('chev-right')}</button></div>` : ''}
@@ -187,27 +188,28 @@ function camsHtml(cKey) {
 
 function footHtml() {
     return `<footer class="foot">
-        <p>Times cover each checkpoint's road stretch, not door to door. Woodlands: Google Maps every 5 min. Tuas: TomTom every 20 min. Cameras: LTA via data.gov.sg.</p>
-        <p><a href="../">Open the classic SwiftBorder dashboard</a></p>
-        <img src="img/nus_iss_logo.png" alt="NUS-ISS">
+        <p>Times cover each checkpoint's road stretch, not door to door. Woodlands updates every 5 min, Tuas every 20 min. Cameras: LTA via data.gov.sg. Maps: © OpenStreetMap contributors.</p>
+        <p><a href="../">Open the classic dashboard</a></p>
     </footer>`;
 }
 
-// Directions in Google Maps to the end of the crossing's route in this direction.
+// Directions to the end of the crossing's route: the phone's own maps app where there
+// is one (geo: on Android, the system maps link on iOS), OpenStreetMap elsewhere.
 function navigate(best, dirKey) {
     if (!best) return;
-    const g = routeGeometry(best.key, dirKey);
-    const end = g?.shape.at(-1);
-    const url = end
-        ? `https://www.google.com/maps/dir/?api=1&destination=${end[0]},${end[1]}&travelmode=driving`
-        : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(best.name)}`;
+    const end = routeGeometry(best.key, dirKey)?.shape.at(-1);
+    if (!end) return;
+    const [lat, lon] = end, ua = navigator.userAgent;
+    const url = /Android/i.test(ua) ? `geo:${lat},${lon}?q=${lat},${lon}(${encodeURIComponent(best.name)})`
+        : /iPhone|iPad|iPod/i.test(ua) ? `https://maps.apple.com/?daddr=${lat},${lon}&dirflg=d`
+        : `https://www.openstreetmap.org/directions?engine=fossgis_osrm_car&route=%3B${lat}%2C${lon}`;
     window.open(url, '_blank', 'noopener');
 }
 
 function infoSheet(focus, other) {
     const src = (c) => c.key === 'woodlands'
-        ? 'Google Maps travel time from Mandai Rd to past the JB CIQ (and back), sampled every 5 minutes.'
-        : 'TomTom live travel time along the AYE, through Tuas Checkpoint and the Second Link to past the Sultan Abu Bakar CIQ (and back), every 20 minutes.';
+        ? 'Live travel time from Mandai Rd, through Woodlands Checkpoint and over the Causeway to past the JB CIQ (and back), updated every 5 minutes.'
+        : 'Live travel time along the AYE, through Tuas Checkpoint and over the Second Link to past the Sultan Abu Bakar CIQ (and back), updated every 20 minutes.';
     openSheet({
         kicker: 'How to read this',
         title: 'Where the numbers come from',
@@ -215,7 +217,7 @@ function infoSheet(focus, other) {
             <div class="sheet-sec"><h3>${icon('car')}${esc(focus.name)}</h3><p>${src(focus)}${focus.at ? ` Latest: ${clock(focus.at)}.` : ''}</p></div>
             <div class="sheet-sec"><h3>${icon('car')}${esc(other.name)}</h3><p>${src(other)}${other.at ? ` Latest: ${clock(other.at)}.` : ''}</p></div>
             <div class="sheet-sec"><h3>${icon('flat')}Trend</h3><p>The last 30 minutes against the hour before: 10% lower reads "Clearing", 10% higher "Building up".</p></div>
-            <div class="sheet-sec"><h3>${icon('clock')}Usual</h3><p>Woodlands compares with the typical-day profile for this day and time. Tuas compares with TomTom's own typical time for the route.</p></div>
-            <div class="sheet-sec"><h3>${icon('info')}Not door to door</h3><p>Both are times for each crossing's road stretch, including the queue and checks the road data can see. The two sources differ, so a gap under 5 minutes is shown as "about the same".</p></div>`,
+            <div class="sheet-sec"><h3>${icon('clock')}Usual</h3><p>Woodlands compares with the typical-day profile for this day and time. Tuas compares with the usual time for the route at this hour.</p></div>
+            <div class="sheet-sec"><h3>${icon('info')}Not door to door</h3><p>Both are times for each crossing's road stretch, including the queue and checks the road data can see. The two crossings are measured a little differently, so a gap under 5 minutes is shown as "about the same".</p></div>`,
     });
 }

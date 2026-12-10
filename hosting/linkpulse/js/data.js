@@ -62,7 +62,7 @@ function gmapsSeries(dirKey) {
         .filter((p) => p.t != null && p.min != null);
 }
 
-function tomtomRoute(routeId) {
+function routeFeed(routeId) {
     const r = raw.routes?.routes?.[routeId];
     if (!r) return null;
     const readings = (r.readings || [])
@@ -112,7 +112,7 @@ const queueMetres = (reading) =>
 // One crossing in one direction: the minutes shown everywhere in the app for it.
 export function crossing(cKey, dirKey, now = Date.now()) {
     const c = CROSSINGS[cKey];
-    const route = tomtomRoute(c.routes[dirKey]);
+    const route = routeFeed(c.routes[dirKey]);
     const latest = route?.readings.at(-1) || null;
     let history, usual = null, forecast = [], typicalAhead = [], typicalPast = [];
 
@@ -135,7 +135,6 @@ export function crossing(cKey, dirKey, now = Date.now()) {
         key: cKey,
         name: c.name,
         short: c.short,
-        source: c.source,
         dir: dirKey,
         now: stale ? null : last.min,
         at: last?.t ?? null,
@@ -198,9 +197,9 @@ export function cameras(cKey) {
 }
 export const heroCamera = (cKey) => cameras(cKey).find((c) => c.id === CROSSINGS[cKey].hero) || cameras(cKey)[0] || null;
 
-// Every TomTom route with its geometry measured, for the map and the trip preview.
+// Every route with its geometry measured, for the map and the trip preview.
 export function routeGeometry(cKey, dirKey) {
-    const r = tomtomRoute(CROSSINGS[cKey].routes[dirKey]);
+    const r = routeFeed(CROSSINGS[cKey].routes[dirKey]);
     if (!r || r.shape.length < 2) return null;
     return { ...r, pm: polyMeasure(r.shape), latest: r.readings.at(-1) || null };
 }

@@ -5,9 +5,9 @@
 // writes nothing to any backend: trips, alerts and settings stay in this browser.
 
 export const API = {
-    // Google Maps travel times, Woodlands only, 5-min samples over 24 h (gmapfetcher).
+    // Woodlands travel times, both directions, 5-min samples over 24 h.
     traffic: 'https://storage.googleapis.com/swiftborder-public/traffic-24h.json',
-    // TomTom route readings for Woodlands and Tuas, every 20 min over 3 h (gmapfetcher).
+    // Route readings (time, road speeds, queues) for Woodlands and Tuas, every 20 min over 3 h.
     routes: 'https://storage.googleapis.com/swiftborder-public/route-map-tomtom.json',
     // forecast-api: ?curve=forecast (model, Woodlands) and ?baseline=profile (typical day).
     forecast: 'https://forecast-api-1095552466513.asia-southeast1.run.app/',
@@ -32,15 +32,14 @@ export const DIRS = {
     MY_TO_SG: { key: 'MY_TO_SG', short: 'MY → SG', label: 'To Singapore', to: 'SG', gmaps: 'jb_to_woodlands' },
 };
 
-// Crossings. `routes` maps a direction to its TomTom route id in route-map-tomtom.json.
-// `source` is where the crossing's minutes come from: Woodlands has the Google Maps series
-// and the forecast model; Tuas has TomTom only (no Google Maps series, no forecast yet).
+// Crossings. `routes` maps a direction to its route id in the route feed. Woodlands minutes
+// come from the 24 h travel-time series (which the forecast model also uses); Tuas minutes
+// come from the route feed (no 24 h series and no forecast yet).
 export const CROSSINGS = {
     woodlands: {
         key: 'woodlands',
         name: 'Woodlands Causeway',
         short: 'Woodlands',
-        source: 'Google Maps',
         routes: { SG_TO_MY: 'mandai_to_shell_jb', MY_TO_SG: 'jb_to_woodlands' },
         hero: '2701',
         cameras: {
@@ -56,7 +55,6 @@ export const CROSSINGS = {
         key: 'tuas',
         name: 'Tuas Second Link',
         short: 'Tuas',
-        source: 'TomTom',
         routes: { SG_TO_MY: 'tuas_sg_to_my', MY_TO_SG: 'tuas_my_to_sg' },
         hero: '4703',
         cameras: {
@@ -72,7 +70,7 @@ export const CROSSINGS = {
 // Congestion level on whole minutes (classic site: <30 / 30-50 / >50).
 export const LEVEL = { warn: 30, danger: 50 };
 
-// TomTom stretch colours, the classic route map's fixed scale (km/h).
+// Road-speed colours, the classic route map's fixed scale (km/h).
 export const SPEED = [
     { min: 30, color: '#22c55e' },
     { min: 20, color: '#eab308' },

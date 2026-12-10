@@ -38,6 +38,7 @@
     --font-body: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
 
     --tabbar-h: 78px;
+    --col: 600px;
     --safe-b: env(safe-area-inset-bottom, 0px);
     --ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -45,7 +46,6 @@
 /* ── Base ───────────────────────────────────────────────────────────────── */
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 [hidden] { display: none !important; }
-html, body { height: 100%; }
 body {
     font-family: var(--font-body);
     color: var(--ink);
@@ -55,7 +55,7 @@ body {
         linear-gradient(180deg, #d5e6f6 0%, #e9f0f7 55%, #eef3f8 100%);
     -webkit-font-smoothing: antialiased;
     -webkit-tap-highlight-color: transparent;
-    overflow: hidden;
+    min-height: 100dvh;
 }
 button, a, input { font: inherit; color: inherit; }
 button { background: none; border: 0; cursor: pointer; }
@@ -70,25 +70,20 @@ img { display: block; }
 .app {
     position: relative;
     width: 100%;
-    max-width: 440px;
-    height: 100dvh;
-    margin: 0 auto;
-    overflow: hidden;
-    background: linear-gradient(180deg, #dbe9f6 0%, #edf3f9 40%, #f1f5f9 100%);
+    min-height: 100dvh;
+    overflow-x: clip;
 }
+/* The page itself scrolls (browser bars collapse, scroll position is kept); content is a
+   portrait column, centred on wider screens. */
 .scroller {
     position: relative;
-    height: 100%;
-    overflow-y: auto;
-    overflow-x: hidden;
-    overscroll-behavior: contain;
-    scrollbar-width: none;
+    min-height: 100dvh;
     padding-bottom: calc(var(--tabbar-h) + var(--safe-b) + 18px);
     display: flex;
     flex-direction: column;
 }
-.scroller::-webkit-scrollbar { display: none; }
-.views { position: relative; z-index: 2; flex: 1; display: flex; flex-direction: column; }
+.top, .controls, .views { width: 100%; max-width: var(--col); margin-inline: auto; }
+.views { position: relative; flex: 1; display: flex; flex-direction: column; }
 .view { padding: 0 16px; display: flex; flex-direction: column; gap: 14px; animation: viewIn .35s var(--ease); }
 @keyframes viewIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 
@@ -115,7 +110,7 @@ img { display: block; }
 }
 .scene-tag {
     position: absolute;
-    right: 14px;
+    right: max(14px, calc((100% - var(--col)) / 2 + 14px));
     top: 214px;
     display: inline-flex;
     align-items: center;
@@ -135,7 +130,6 @@ img { display: block; }
 
 .top {
     position: relative;
-    z-index: 2;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -169,7 +163,7 @@ img { display: block; }
 .badge-dot { position: absolute; top: 9px; right: 10px; width: 9px; height: 9px; border-radius: 50%; background: #ef4444; border: 2px solid #fff; }
 
 /* ── Controls (segmented) ───────────────────────────────────────────────── */
-.controls { position: relative; z-index: 2; padding: 0 16px 14px; display: flex; flex-direction: column; gap: 10px; }
+.controls { position: relative; padding: 0 16px 14px; display: flex; flex-direction: column; gap: 10px; }
 .app[data-tab="cameras"] .seg-dir { display: none; }
 .app:not([data-tab="overview"]) .seg-mode { display: none; }
 .app[data-tab="cameras"] .controls { padding-bottom: 4px; }
@@ -358,6 +352,9 @@ img { display: block; }
 .legend i { display: inline-block; width: 16px; height: 0; border-top: 2.5px solid var(--c); vertical-align: middle; margin-right: 5px; border-radius: 2px; }
 .legend i.dash { border-top-style: dashed; }
 .legend i.dot { border-top-style: dotted; }
+.lvkey b { display: inline-block; width: 10px; height: 10px; border-radius: 3px; background: var(--c); opacity: .3; margin-right: 5px; vertical-align: -1px; }
+.chart .ytick { font-size: 10.5px; fill: var(--faint); font-weight: 600; }
+.chart .yunit { font-size: 10px; fill: var(--faint); font-weight: 700; }
 
 /* ── Forecast ───────────────────────────────────────────────────────────── */
 .page-title { font-family: var(--font-head); font-size: 26px; font-weight: 700; letter-spacing: -.02em; padding: 2px 4px 0; }
@@ -388,10 +385,6 @@ img { display: block; }
 .hour.best .u { color: rgba(255, 255, 255, .8); }
 .hour .lvbar { height: 4px; border-radius: 4px; background: var(--lv); margin: 8px 10px 0; opacity: .85; }
 .hour.best .lvbar { background: #fff; }
-.bars { display: grid; grid-template-columns: repeat(24, 1fr); gap: 3px; align-items: end; height: 92px; }
-.bars span { border-radius: 5px 5px 3px 3px; background: var(--lv); opacity: .85; min-height: 4px; position: relative; }
-.bars span.now { opacity: 1; box-shadow: 0 0 0 2px #fff, 0 0 0 3.5px var(--ink); }
-.bars-x { display: flex; justify-content: space-between; font-size: 10.5px; color: var(--faint); font-weight: 600; margin-top: 6px; }
 .empty { text-align: center; padding: 26px 14px; }
 .empty .art { width: 74px; height: 74px; margin: 0 auto 12px; border-radius: 24px; display: grid; place-items: center; background: linear-gradient(140deg, #e0f2fe, #dcfce7); color: var(--green); }
 .empty .art .ic { width: 34px; height: 34px; }
@@ -405,7 +398,9 @@ img { display: block; }
 .meta-list dd { font-weight: 600; color: var(--ink-2); text-align: right; word-break: break-word; }
 
 /* ── Map ────────────────────────────────────────────────────────────────── */
-.app[data-tab="map"] .scroller { overflow: hidden; padding-bottom: 0; }
+.app[data-tab="map"] { height: 100dvh; overflow: hidden; }
+.app[data-tab="map"] .scroller { height: 100%; min-height: 0; padding-bottom: 0; }
+.app[data-tab="map"] .views { min-height: 0; }
 .view-map { flex: 1; padding: 0; min-height: 0; position: relative; }
 .map-wrap { position: absolute; inset: 0; border-radius: 26px 26px 0 0; overflow: hidden; background: #e5edf5; box-shadow: 0 -10px 30px -20px rgba(15, 23, 42, .4); }
 #map { position: absolute; inset: 0; }
@@ -494,10 +489,12 @@ img { display: block; }
 
 /* ── Tab bar ────────────────────────────────────────────────────────────── */
 .tabbar {
-    position: absolute;
+    position: fixed;
     z-index: 20;
-    left: 12px;
-    right: 12px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: calc(100% - 24px);
+    max-width: calc(var(--col) - 24px);
     bottom: calc(10px + var(--safe-b));
     height: var(--tabbar-h);
     display: grid;
@@ -528,14 +525,16 @@ img { display: block; }
 .tabbar a[aria-current="page"] .ic { fill: rgba(16, 185, 129, .16); }
 
 /* ── Sheets + toast ─────────────────────────────────────────────────────── */
-.sheet-backdrop { position: absolute; inset: 0; z-index: 40; background: rgba(15, 23, 42, .35); animation: fade .25s ease; }
+.sheet-backdrop { position: fixed; inset: 0; z-index: 40; background: rgba(15, 23, 42, .35); animation: fade .25s ease; }
 @keyframes fade { from { opacity: 0; } }
 .sheet {
-    position: absolute;
+    position: fixed;
     z-index: 41;
     left: 0;
     right: 0;
     bottom: 0;
+    max-width: var(--col);
+    margin-inline: auto;
     max-height: 86%;
     overflow-y: auto;
     padding: 8px 18px calc(22px + var(--safe-b));
@@ -565,7 +564,7 @@ img { display: block; }
 .choice { display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 18px; background: #fff; border: 1.5px solid var(--line); margin-bottom: 8px; width: 100%; text-align: left; }
 .choice[aria-checked="true"] { border-color: var(--green-2); background: #f0fdf4; }
 .toast {
-    position: absolute;
+    position: fixed;
     z-index: 50;
     left: 50%;
     bottom: calc(var(--tabbar-h) + var(--safe-b) + 24px);
@@ -583,14 +582,53 @@ img { display: block; }
 }
 @keyframes toastIn { from { opacity: 0; transform: translate(-50%, 10px); } }
 
-/* ── Desktop: show the app as a phone-sized column ──────────────────────── */
-@media (min-width: 560px) and (min-height: 700px) {
-    body { display: grid; place-items: center; padding: 24px; }
-    .app {
-        height: min(900px, calc(100dvh - 48px));
-        border-radius: 42px;
-        box-shadow: 0 0 0 10px rgba(255, 255, 255, .55), 0 0 0 11px rgba(15, 23, 42, .08), 0 40px 80px -30px rgba(15, 23, 42, .45);
+/* ── Wide screens: a normal web page ───────────────────────────────────────
+   Same portrait column; the header becomes a sticky bar across the window with the
+   tabs in it, and the camera photo spans the window. */
+@media (min-width: 1000px) {
+    .top {
+        position: sticky;
+        top: 0;
+        z-index: 30;
+        max-width: none;
+        gap: 24px;
+        padding: 12px max(24px, calc((100% - 1160px) / 2));
+        background: rgba(248, 250, 252, .82);
+        -webkit-backdrop-filter: var(--blur);
+        backdrop-filter: var(--blur);
+        border-bottom: 1px solid var(--line);
+        margin-bottom: 18px;
     }
+    .brand-icon { width: 40px; height: 40px; border-radius: 12px; }
+    .app[data-tab="overview"] .brand-name, .app[data-tab="overview"] .brand-sub { color: inherit; text-shadow: none; }
+    .app[data-tab="overview"] .brand-sub { color: var(--muted); }
+    .app[data-tab="overview"] .icon-btn { background: var(--glass); border-color: var(--glass-edge); color: inherit; }
+    .tabbar {
+        position: static;
+        transform: none;
+        width: auto;
+        max-width: none;
+        height: auto;
+        display: flex;
+        gap: 4px;
+        padding: 4px;
+        border-radius: 999px;
+        background: rgba(15, 23, 42, .05);
+        border: 0;
+        box-shadow: none;
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
+    }
+    .tabbar a { flex-direction: row; gap: 8px; padding: 9px 16px; font-size: 14px; border-radius: 999px; }
+    .tabbar a .ic { width: 18px; height: 18px; }
+    .scroller { padding-bottom: 56px; }
+    .scene-tag { top: 250px; }
+    .hero-spacer { height: 190px; }
+    .app[data-tab="map"] .views { max-width: none; }
+    .app[data-tab="map"] .top { margin-bottom: 0; }
+    .map-wrap { border-radius: 0; }
+    .map-float { bottom: 18px; left: 50%; right: auto; width: min(560px, calc(100% - 32px)); transform: translateX(-50%); }
+    .toast { bottom: 32px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

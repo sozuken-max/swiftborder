@@ -1,6 +1,6 @@
 // Trips: live tracking (simulated in this preview) and your crossing history.
 //
-// Design preview only. Tracking moves a dot along today's TomTom route instead of
+// Design preview only. Tracking moves a dot along today's measured route instead of
 // reading GPS, and the history is sample data plus any preview trips saved on this
 // device (localStorage). Nothing is sent anywhere.
 import { DIRS, CROSSINGS } from './config.js';
@@ -47,14 +47,14 @@ function startSheet(ctx) {
     let pick = rec.best?.key || 'woodlands';
     const choice = (c) => `<button type="button" class="choice" role="radio" data-pick="${c.key}" aria-checked="${c.key === pick}">
         <span class="trip-ic ${c.key}">${c.key === 'tuas' ? 'T' : 'W'}</span>
-        <span class="trip-main"><b>${esc(c.name)}</b><small>${esc(c.source)} · ${c.now != null ? `about ${fmtDur(c.now)} now` : 'no live time'}</small></span>
+        <span class="trip-main"><b>${esc(c.name)}</b><small>${c.now != null ? `about ${fmtDur(c.now)} now` : 'no live time'}</small></span>
         ${rec.best === c && !rec.same ? '<span class="pill" style="background:#dcfce7;color:#065f46">Best now</span>' : ''}
     </button>`;
     openSheet({
         kicker: `${DIRS[ctx.state.dir].label} · preview`,
         title: 'Start a crossing',
         html: `${choice(rec.w)}${choice(rec.t)}
-            <p class="card-note" style="margin:6px 2px 14px">The preview plays your trip along today's TomTom route in ${TRACK_SECONDS} seconds. The real app would follow your phone's location.</p>
+            <p class="card-note" style="margin:6px 2px 14px">The preview plays your trip along today's route in ${TRACK_SECONDS} seconds. The real app would follow your phone's location.</p>
             <button type="button" class="btn btn-primary btn-block" data-go>${icon('play')}Start tracking</button>`,
         onMount(body) {
             body.querySelectorAll('[data-pick]').forEach((b) => b.addEventListener('click', () => {
@@ -170,7 +170,7 @@ function finish(save) {
     ctxRef.rerender();
 }
 
-// The route drawn small, coloured by TomTom's latest speeds, with the traveller's dot.
+// The route drawn small, coloured by the latest road speeds, with the traveller's dot.
 function routeSvg(g, share) {
     const W = 400, H = 170, pad = 22;
     if (!g) return `<svg viewBox="0 0 ${W} ${H}"></svg>`;
