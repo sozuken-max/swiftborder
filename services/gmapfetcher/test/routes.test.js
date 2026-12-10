@@ -77,6 +77,7 @@ test('Woodlands routes pass their pins in order (expressway, Woodlands Checkpoin
     '1.4122921412065066,103.77127314705015', // origin
     '1.4349125529072522,103.76844827048414', // BKE before the checkpoint
     '1.4441925235850592,103.76743767251203', // Woodlands Checkpoint, car lane
+    '1.44655,103.76806', // Woodlands Checkpoint, zone 1/2 car exit up to the Causeway
     '1.451364118554016,103.76948013758636', // Causeway northbound
     '1.4654621604957054,103.76672790751999', // JB CIQ, car lanes out towards Malaysia
     '1.469025,103.768185', // JB CIQ exit ramp up to 188, past the Bukit Chagar turn
