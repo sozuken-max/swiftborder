@@ -48,11 +48,17 @@ export const ROUTES = [
     // Inside the Woodlands Checkpoint, a car lane (zone 3/4): without it TomTom's line ran 35 m away, through
     // lanes cars cannot use (bus lanes), which is one reason TomTom read faster than Google. OSRM, which keeps to
     // car lanes, already passes it (0 m) and gives the same 7,194 m with it.
+    // Then the zone 1/2 car exit, where it curves up to the Causeway (1.9.4): 1.44655, 103.76806, on OpenStreetMap's
+    // "Woodlands border checkpoint (cars)". Without it TomTom left by the zone 3/4 exit along the shore, which on the
+    // map reads as the motorcycle lanes beside it. With it, on 2026-12-10, TomTom passed 2.5 m from it, through
+    // zone 2: 7,138 m (7,169 m without). Pins 8-9 m either side (1.44642, 103.76811; 1.44686, 103.76820) gave the
+    // same line.
     // Then inside JB CIQ, on the car lanes out towards Malaysia (1.9.2): 1.46546, 103.76673. TomTom already kept to
     // them; on 2026-12-10 its line passed 3.7 m from the pin and was the same with or without it. The pin keeps it there.
     tomtom_via: [
       { lat: 1.4349125529072522, lng: 103.76844827048414 },
       { lat: 1.4441925235850592, lng: 103.76743767251203 },
+      { lat: 1.44655, lng: 103.76806 },
       { lat: 1.451364118554016, lng: 103.76948013758636 },
       { lat: 1.4654621604957054, lng: 103.76672790751999 },
       { lat: 1.469025, lng: 103.768185 },
