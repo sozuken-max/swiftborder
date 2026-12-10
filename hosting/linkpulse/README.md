@@ -21,7 +21,7 @@ Plain HTML, CSS and ES modules, with no build step. All paths are relative, so t
 | Cameras | LTA cameras per crossing, refreshed every minute, tap for full view. | Live |
 | Trips | Live tracking card and crossing history. | **Preview / sample** |
 
-Alerts (bell) and the Motorbike and Bus / Train chips are design placeholders.
+Alerts (bell) are a design placeholder. Only car crossings are covered; there is no travel-mode picker.
 
 ## Where the numbers come from
 

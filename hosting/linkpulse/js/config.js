@@ -88,10 +88,3 @@ export const TUNING = {
     cameraRefreshMs: 60000,    // camera images
     curveTimeoutMs: 240000,    // a cold forecast-api retrains before answering (~90 s)
 };
-
-// Mode chips: only car has data today.
-export const MODES = [
-    { key: 'car', label: 'Car', ready: true },
-    { key: 'bike', label: 'Motorbike', ready: false },
-    { key: 'bus', label: 'Bus / Train', ready: false },
-];

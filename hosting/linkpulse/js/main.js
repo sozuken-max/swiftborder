@@ -1,5 +1,5 @@
 // LinkPulse mobile preview: state, routing between tabs, header controls and sheets.
-import { DIRS, MODES, TUNING } from './config.js';
+import { DIRS, TUNING } from './config.js';
 import { refreshAll, onData, dataStatus, feedTime } from './data.js';
 import { $, $$, esc, store, clock, ago } from './util.js';
 import { initSheets, openSheet, toast, icon } from './ui.js';
@@ -16,7 +16,6 @@ const saved = store.get(PREFS_KEY, {});
 const state = {
     tab: 'overview',
     dir: DIRS[saved.dir] ? saved.dir : 'SG_TO_MY',
-    mode: 'car',
     focus: null,              // crossing picked on the overview; null = the recommended one
     fcCrossing: null,
     camCrossing: null,
@@ -58,7 +57,6 @@ function route() {
 
 function syncControls() {
     $$('#seg-dir button').forEach((b) => b.setAttribute('aria-selected', b.dataset.dir === state.dir));
-    $$('#seg-mode button').forEach((b) => b.setAttribute('aria-selected', b.dataset.mode === state.mode));
     $('#brand-sub').textContent = `${DIRS[state.dir].short} crossing`;
 }
 
@@ -67,13 +65,6 @@ function initControls() {
         if (b.dataset.dir === state.dir) return;
         ctx.set({ dir: b.dataset.dir, focus: null });
     }));
-    $$('#seg-mode button').forEach((b) => {
-        const mode = MODES.find((m) => m.key === b.dataset.mode);
-        b.addEventListener('click', () => {
-            if (!mode.ready) { toast(`${mode.label} times are on the roadmap. Showing car times for now.`); return; }
-            ctx.set({ mode: mode.key });
-        });
-    });
     $('#btn-alerts').addEventListener('click', alertsSheet);
     $('#btn-settings').addEventListener('click', settingsSheet);
     if (store.get('lp.seenAlerts', false)) $('#alerts-dot').hidden = true;
@@ -121,7 +112,7 @@ function settingsSheet() {
             ${row('Forecast and typical day', 'baseline', 'Exploratory model for Woodlands and the typical-day profile.')}
             ${row('LTA traffic cameras', 'cameras', 'data.gov.sg, refreshed every minute on the Cameras tab.')}
             <div class="sheet-sec"><h3>${icon('map')}Maps</h3><p>Map data © OpenStreetMap contributors, tiles by OpenFreeMap, drawn with MapLibre.</p></div>
-            <div class="sheet-sec"><h3>${icon('info')}Sample and preview parts</h3><p>Trip tracking is simulated, trip history is sample data, alerts send nothing, and motorbike and bus modes have no data yet.</p></div>
+            <div class="sheet-sec"><h3>${icon('info')}Sample and preview parts</h3><p>Trip tracking is simulated, trip history is sample data and alerts send nothing.</p></div>
             <p class="card-note" style="margin:8px 2px 14px">${ft ? `Feeds updated ${clock(ft)} (${ago(ft)}).` : ''}</p>
             <a class="btn btn-ghost btn-block" href="../">${icon('ext')}Open the classic dashboard</a>`,
     });

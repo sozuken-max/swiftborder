@@ -165,7 +165,6 @@ img { display: block; }
 /* ── Controls (segmented) ───────────────────────────────────────────────── */
 .controls { position: relative; padding: 0 16px 14px; display: flex; flex-direction: column; gap: 10px; }
 .app[data-tab="cameras"] .seg-dir { display: none; }
-.app:not([data-tab="overview"]) .seg-mode { display: none; }
 .app[data-tab="cameras"] .controls { padding-bottom: 4px; }
 .seg {
     display: grid;
@@ -195,9 +194,6 @@ img { display: block; }
 }
 .seg-dir button { font-family: var(--font-head); font-size: 16px; font-weight: 700; letter-spacing: .01em; }
 .seg button[aria-selected="true"] { background: #fff; color: var(--ink); box-shadow: 0 4px 12px -4px rgba(15, 23, 42, .25); }
-.seg-mode button { font-size: 13px; padding: 9px 6px; }
-.seg-mode button[aria-selected="true"] .ic { color: var(--green); }
-.seg-mode button .soon { font-size: 9px; font-weight: 800; color: var(--faint); text-transform: uppercase; letter-spacing: .05em; }
 .seg-sm button { padding: 7px 8px; font-size: 13px; }
 
 /* ── Cards ──────────────────────────────────────────────────────────────── */
@@ -248,7 +244,7 @@ img { display: block; }
 .lv-text { color: var(--lv); }
 
 /* ── Overview ───────────────────────────────────────────────────────────── */
-.hero-spacer { height: clamp(70px, calc(100dvh - 560px), 170px); }
+.hero-spacer { height: clamp(110px, calc(100dvh - 510px), 220px); }
 .hero {
     position: relative;
     border-radius: 28px;
@@ -623,7 +619,7 @@ img { display: block; }
     .tabbar a .ic { width: 18px; height: 18px; }
     .scroller { padding-bottom: 56px; }
     .scene-tag { top: 250px; }
-    .hero-spacer { height: 190px; }
+    .hero-spacer { height: 240px; }
     .app[data-tab="map"] .views { max-width: none; }
     .app[data-tab="map"] .top { margin-bottom: 0; }
     .map-wrap { border-radius: 0; }
