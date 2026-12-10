@@ -9,7 +9,7 @@
 //   shape     the newest reading's route line, [lat, lng] at 5 decimals (about 1 m)
 //   zones     each checkpoint as a share of the route, from routes.js `checkpoints` placed on that line
 //   readings  per run: total, free-flow and typical times, the live speed between progress entries, jams, and
-//             each checkpoint's queue and the jams that are not one (queuesAndSlowdowns, QUEUE_RULE)
+//             each checkpoint's queue and the slow runs that are not one (queuesAndSlowdowns, QUEUE_RULE)
 // Positions are shares of the route (0 at the start, 1 at the end), not metres or point indexes: TomTom's line
 // changes a little between replies (125-200 points, a few metres), and a share puts every reading on the
 // newest line without matching points.
@@ -67,30 +67,39 @@ export function nearestShare(points, cum, p) {
   return share(best.at / total);
 }
 
-// Queues, from TomTom's own jams and speeds. One rule with two numbers, used by the fetcher and, through the
-// snapshot's `queue_rule`, by the website. A display rule, not a measured queue.
-//   slowKmh  slow road: TomTom's own speed over it (its length over its time, from `segs`) is under this. The
-//            website's green line (hosting/routemap.js CFG.speedKmh.fast) is the same number.
-//   minM     anything shorter counts for nothing on its own: a jam (so no queue or slowdown is shorter), a gap (two
-//            things closer than this touch: two jams, a jam and a checkpoint's entrance, a queue's tail and its
-//            leg's start), a stretch of the website's line (folded into its neighbour) and its notes.
-// The rule, per leg (the route's start to the first checkpoint's exit, then on to the next exit, then the road
-// after the last checkpoint). "Slow" and "moving" are as the website's line shows them, so nothing called queue is
-// drawn green and no green stretch sits inside a queue:
-//   1. TomTom's jams (JAM, ROAD_CLOSURE) cut to the leg; pieces that touch are one; pieces under minM, or not slow
-//      by TomTom's own speed over them (it can call 34 km/h on the AYE a jam), dropped.
-//   2. Neighbouring pieces are one run unless the road between holds a moving stretch (slowKmh or faster) of minM or
-//      more. TomTom's jam list breaks where its incident records meet, not where traffic moves: at 20:00 SGT on
-//      2026-12-10 To Johor into Woodlands it had a 57 m gap at 3 km/h and a 470 m gap at 7-20 km/h, which cut a
-//      3.9 km queue (the cameras showed 3-4 km) to 0.5 km. A gap where traffic moves stays a gap (16:00 SGT that
-//      day: 587 m at 36 km/h between two jams).
-//   3. The checkpoint counts as a jam: TomTom has no road through its booths. The leg's last run is the queue if
-//      it ends inside the checkpoint or joins the entrance by step 2's test (it then runs to the entrance). So a
-//      queue counts through the booths, and one that runs on past the exit is the next leg's.
-//   4. `back`: the queue's tail touches its leg's start, and then runs to it (the route's start: it may be longer
-//      than shown; the previous checkpoint's exit: back to back).
+// The line and its queues, from TomTom's own speeds (`segs`). One rule with four numbers, used by the fetcher and,
+// through the snapshot's `queue_rule`, by the website, which draws the same line (hosting/routemap.js runsOf). A
+// display rule on TomTom's data, not a measured queue (docs/findings.md).
+//   slowKmh  slow road: drawn in a colour other than green (hosting/routemap.js CFG.speedKmh.fast is the same number).
+//   minM     the shortest stretch the line shows: a shorter one is folded into its longer neighbour. Also the
+//            shortest gap that keeps a queue off its checkpoint or its tail off its leg's start.
+//   gapM, gapKmh  a moving gap (slowKmh or faster) between two slow stretches is filled when it is gapM long or
+//            less and slower than gapKmh on average, or shorter than twice minM whatever its speed (too short to
+//            speed up and slow down again between two queues): drawn in the colour of the faster of the two and
+//            counted as slow. At the checkpoints the motorcycle lane keeps moving beside a still car queue, and the
+//            phones on it can put TomTom's speed over the car queue at 30-45 km/h (22:40 SGT on 2026-12-10: 587 m
+//            at 30 km/h cut a 2.6 km To Johor queue to 0.15 km; at 23:00, 112 m at 67 km/h in the BKE jam). Open
+//            road between two slow patches is longer or faster: the Causeway between the two checkpoints (1.34 km
+//            at 44-54 km/h on 2026-12-10), the Second Link (4.4 km at 75). A gap whose slow stretch behind it
+//            reaches into a checkpoint is never filled: that is traffic speeding up out of the booths, open road
+//            before the next queue (Tuas To Johor, 20:40 SGT: 1 km at 38 km/h after Tuas Checkpoint, then the
+//            Second Link at 10 km/h).
+// The rule:
+//   1. The line: TomTom's stretches; one shorter than minM is folded into its longer neighbour (their length over
+//      their time), shortest first; then moving gaps are filled as above (never one leaving a checkpoint).
+//   2. Runs: back-to-back slow stretches of the line (filled ones included), cut to each leg (the route's start to
+//      the first checkpoint's exit, then on to the next exit, then the road after the last checkpoint). A cut piece
+//      under minM is dropped.
+//   3. The leg's last run is its checkpoint's queue if it reaches the checkpoint: ends inside it, or within minM of
+//      its entrance (it then runs to the entrance). So a queue counts through the booths, and one that runs on past
+//      the exit is the next leg's.
+//   4. `back`: the queue's tail is within minM of its leg's start, and then runs to it (the route's start: it may
+//      be longer than shown; the previous checkpoint's exit: back to back).
 //   5. Every other run is a slowdown (`slow`): drawn by its speed, named on the leg card, not counted as queue.
-export const QUEUE_RULE = { slowKmh: 30, minM: 100 };
+// So the queue is the slow line reaching the checkpoint: yellow counts as much as red, and nothing called queue is
+// drawn green. TomTom's own jam list (`jams`) is kept in the file for reference but decides nothing: it breaks
+// where its incident records meet, not where traffic moves, and it leaves out slow road it does not call a jam.
+export const QUEUE_RULE = { slowKmh: 30, minM: 100, gapM: 1000, gapKmh: 50 };
 
 // TomTom's average speed between shares a and b from `segs` ([from, to, kmh]): their length over their time.
 // Null where no stretch covers it.
@@ -107,21 +116,63 @@ export function speedOver(segs, a, b) {
   return hours ? len / hours : null;
 }
 
-// Step 2's test: the road between shares a and b joins what is either side of it. True when it touches (under
-// minM) or TomTom's stretches cover it with no moving part (slowKmh or faster, back to back) of minM or more.
-export function joins(segs, a, b, metres, rule = QUEUE_RULE) {
-  if ((b - a) * metres < rule.minM) return true;
-  let covered = 0;
-  let fast = 0;
-  for (const [f0, f1, kmh] of segs || []) {
-    const lo = Math.max(f0, a);
-    const hi = Math.min(f1, b);
-    if (hi <= lo) continue;
-    covered += hi - lo;
-    fast = kmh >= rule.slowKmh ? fast + (hi - lo) : 0;
-    if (fast * metres >= rule.minM) return false;
+// Step 1: the line as [from, to, kmh, shownKmh] in route order. kmh is TomTom's (folded); shownKmh is what it is
+// drawn and counted as: kmh, or for a filled gap the faster of its two slow neighbours. `zones`: the checkpoints.
+export function lineOf(segs, metres, rule = QUEUE_RULE, zones = []) {
+  if (!(metres > 0)) return [];
+  const p = (segs || []).filter(([a, b]) => b > a).map(([a, b, kmh]) => {
+    const len = (b - a) * metres;
+    return { a, b, len, sec: len / (Math.max(kmh, 0.5) / 3.6) };
+  });
+  while (p.length > 1) {
+    let k = -1;
+    for (let i = 0; i < p.length; i++) if (p[i].len < rule.minM && (k < 0 || p[i].len < p[k].len)) k = i;
+    if (k < 0) break;
+    const j = k === 0 ? 1 : k === p.length - 1 ? k - 1 : (p[k - 1].len >= p[k + 1].len ? k - 1 : k + 1);
+    const [x, y] = j < k ? [j, k] : [k, j];
+    p.splice(x, 2, { a: p[x].a, b: p[y].b, len: p[x].len + p[y].len, sec: p[x].sec + p[y].sec });
   }
-  return covered > 0;
+  const out = p.map((q) => {
+    const kmh = (q.len / q.sec) * 3.6;
+    return [q.a, q.b, kmh, kmh];
+  });
+  const slow = (i) => out[i][3] < rule.slowKmh;
+  for (let i = 1; i < out.length; i++) {
+    if (slow(i) || !slow(i - 1)) continue;
+    let j = i;
+    while (j < out.length && !slow(j)) j++;
+    if (j === out.length) break;
+    const [a, b] = out[i - 1];
+    if ((zones || []).some((z) => a < z.to && b > z.from)) { i = j; continue; } // leaving a checkpoint
+    let len = 0;
+    let sec = 0;
+    for (let k = i; k < j; k++) {
+      const l = (out[k][1] - out[k][0]) * metres;
+      len += l;
+      sec += l / (Math.max(out[k][2], 0.5) / 3.6);
+    }
+    if (len < 2 * rule.minM || (len <= rule.gapM && (len / sec) * 3.6 < rule.gapKmh)) {
+      const shown = Math.max(out[i - 1][3], out[j][3]);
+      for (let k = i; k < j; k++) out[k][3] = shown;
+    }
+    i = j;
+  }
+  return out;
+}
+
+// Step 2: the slow runs [from, to] of a line, cut to the span [from, to]; pieces under minM dropped.
+export function slowRuns(line, from, to, metres, rule = QUEUE_RULE) {
+  const runs = [];
+  for (const [a0, b0, , shown] of line) {
+    if (shown >= rule.slowKmh) continue;
+    const a = Math.max(a0, from);
+    const b = Math.min(b0, to);
+    if (b <= a) continue;
+    const last = runs[runs.length - 1];
+    if (last && a - last[1] < 1e-9) last[1] = b;
+    else runs.push([a, b]);
+  }
+  return runs.filter(([a, b]) => (b - a) * metres >= rule.minM);
 }
 
 // The legs as spans [{ from, to, zone }]: start to the first checkpoint's exit, on to each next exit, and the road
@@ -134,52 +185,23 @@ function spansOf(zones) {
   return out;
 }
 
-// Steps 1 and 2 of the rule for one span: TomTom's jams as runs [from, to], in route order.
-export function jamRuns(jams, from, to, metres, segs = [], rule = QUEUE_RULE) {
-  if (!(metres > 0)) return [];
-  const touch = rule.minM / metres;
-  const pieces = [];
-  for (const [a0, b0] of [...(jams || [])].sort((x, y) => x[0] - y[0])) {
-    const a = Math.max(a0, from);
-    const b = Math.min(b0, to);
-    if (b <= a) continue;
-    const last = pieces[pieces.length - 1];
-    if (last && a - last[1] < touch) last[1] = Math.max(last[1], b);
-    else pieces.push([a, b]);
-  }
-  const slow = ([a, b]) => {
-    const v = speedOver(segs, a, b);
-    return v != null && v < rule.slowKmh;
-  };
-  const runs = [];
-  for (const p of pieces.filter(([a, b]) => (b - a) * metres >= rule.minM).filter(slow)) {
-    const last = runs[runs.length - 1];
-    if (last && joins(segs, last[1], p[0], metres, rule)) last[1] = p[1];
-    else runs.push([...p]);
-  }
-  return runs;
-}
-
 // The whole rule for one reading: { queues: [{ cp, from, to, back }], slow: [[from, to]] }, shares of the route.
-export function queuesAndSlowdowns(jams, zones, metres, segs = [], rule = QUEUE_RULE) {
+export function queuesAndSlowdowns(segs, zones, metres, rule = QUEUE_RULE) {
   const queues = [];
   const slow = [];
   if (!(metres > 0)) return { queues, slow };
   const touch = rule.minM / metres;
+  const line = lineOf(segs, metres, rule, zones);
   for (const span of spansOf(zones)) {
-    const runs = jamRuns(jams, span.from, span.to, metres, segs, rule);
+    const runs = slowRuns(line, span.from, span.to, metres, rule);
     const z = span.zone;
     const last = runs[runs.length - 1];
     let qi = -1;
-    if (z && last) {
+    if (z && last && last[1] > z.from - touch) {
       const [a, b] = last;
-      if (b > z.from || joins(segs, b, z.from, metres, rule)) {
-        qi = runs.length - 1;
-        // Touching joins at both ends, as between jams: the front runs to the entrance, a tail within minM of the
-        // leg's start runs to it.
-        const back = a - span.from < touch;
-        queues.push({ cp: z.name, from: share(back ? span.from : a), to: share(Math.max(b, z.from)), back });
-      }
+      qi = runs.length - 1;
+      const back = a - span.from < touch;
+      queues.push({ cp: z.name, from: share(back ? span.from : a), to: share(Math.max(b, z.from)), back });
     }
     runs.forEach(([a, b], i) => { if (i !== qi) slow.push([share(a), share(b)]); });
   }
@@ -272,12 +294,12 @@ export function buildRouteMap({ rows, routes, hours, updatedAtSgt }) {
     }
   }
 
-  // Each checkpoint's queue, from TomTom's jams (queuesAndSlowdowns); then calibrate: where the extra time goes depends on
-  // the checkpoints (calibration.js placeExtra). Calibration leaves `queues` as TomTom's.
+  // Each checkpoint's queue, from TomTom's own speeds (queuesAndSlowdowns); then calibrate: where the extra time goes
+  // depends on the checkpoints (calibration.js placeExtra). Calibration leaves `queues` as TomTom's.
   for (const [id, route] of Object.entries(out)) {
     route.readings = route.readings.map((r) => {
-      // TomTom's own speeds (r.segs, before calibration) decide which gaps between jams are still queue.
-      const { queues, slow } = queuesAndSlowdowns(r.jams, route.zones, r.distance_m, r.segs);
+      // TomTom's own speeds (r.segs, before calibration) decide the queues.
+      const { queues, slow } = queuesAndSlowdowns(r.segs, route.zones, r.distance_m);
       return calibrateReading(id, { ...r, queues, slow }, route.zones);
     });
   }
