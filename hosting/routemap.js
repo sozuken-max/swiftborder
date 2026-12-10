@@ -61,9 +61,12 @@
         // A display rule, not a measured queue (docs/findings.md).
         queue: { roles: ['approach', 'between'], minM: 100, backToBack: 0.9 },
         bannerAt: [0.15, 0.25, 0.08, 0.35, 0.45, 0.55], // shares of the route tried for its banner, first that fits
-        chipBackM: [0, 250, 500, 800, 1200], // a leg's label sits beside its checkpoint's entrance, or this far back
+        chipBackM: [0, 250, 500, 800, 1200, 1700], // a leg's label sits beside its checkpoint's entrance, or this far back
         barColours: { moving: '#46525e', cp: '#8794a1', after: '#313b45' }, // the leg card's bars, after the queue
-        dimColour: '#56606a',       // the other direction while one is in focus
+        // The other direction while one is in focus: its colours keep these shares of their saturation and
+        // lightness, so it reads as set aside, not gone. Drawn solid: the round line ends overlap at each change of
+        // colour, and a see-through line would show a bead there. Banners and labels match in style.css.
+        dim: { saturation: 0.25, lightness: 0.75 },
         readingMaxAgeMin: 30,       // a frame shows a route's newest reading up to this old
     };
 
@@ -71,11 +74,17 @@
         woodlands: { name: 'Woodlands Causeway', routes: ['mandai_to_shell_jb', 'jb_to_woodlands'] },
         tuas: { name: 'Tuas Second Link', routes: ['tuas_sg_to_my', 'tuas_my_to_sg'] },
     };
-    // Colours match --dir-sg / --dir-jb in style.css and DIRECTIONS in app.js. `side` puts labels on the side of
-    // the route's own carriageway (traffic keeps left in both countries).
+    // Colours match --dir-sg / --dir-jb in style.css and DIRECTIONS in app.js. `side` is the side of the screen a
+    // direction's leg labels always sit on (-1 left, 1 right), whatever the line does: traffic keeps left and Johor
+    // is north of Singapore at both crossings, so northbound To Johor's own carriageway is the western one.
     const DIRS = {
-        SG_TO_MY: { label: 'To Johor', color: '#5b9dff', side: 1 },
-        MY_TO_SG: { label: 'To Singapore', color: '#c58aff', side: -1 },
+        SG_TO_MY: { label: 'To Johor', color: '#5b9dff', side: -1 },
+        MY_TO_SG: { label: 'To Singapore', color: '#c58aff', side: 1 },
+    };
+    // Which country a checkpoint is in, for the leg labels' headers ("SG clearance", "MY clearance").
+    const CHECKPOINT_COUNTRY = {
+        'Woodlands Checkpoint': 'SG', 'Tuas Checkpoint': 'SG',
+        'JB CIQ (BSI)': 'MY', 'Sultan Abu Bakar CIQ': 'MY',
     };
 
     const tiles = {};          // crossing key -> state
@@ -475,7 +484,7 @@
             const halo = ['interpolate', ['exponential', 1.5], ['zoom'], 10, 18, 13, 22, 15, 28, 18, 40];
             map.addLayer({ id: 'rm-sel', type: 'line', source: 'sel', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#ffffff', 'line-opacity': 0.75, 'line-blur': 4, 'line-width': halo, 'line-offset': offset } }, firstLabel);
             map.addLayer({ id: 'rm-case', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#05080b', 'line-width': casing, 'line-offset': offset, 'line-opacity': ['get', 'o'] } }, firstLabel);
-            map.addLayer({ id: 'rm-line', type: 'line', source: 'route', layout: { 'line-join': 'round' }, paint: { 'line-color': ['get', 'c'], 'line-width': width, 'line-offset': offset, 'line-opacity': ['get', 'o'] } }, firstLabel);
+            map.addLayer({ id: 'rm-line', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': ['get', 'c'], 'line-width': width, 'line-offset': offset, 'line-opacity': ['get', 'o'] } }, firstLabel);
             st.ready = true;
             drawBanners(st);
             lock(st);
@@ -642,6 +651,7 @@
                     idx, qi: qi ?? null, from, to,
                     anchor: cp ? cp.from : (from + to) / 2,
                     title: cp ? `Through ${cp.name}` : 'The rest of the way',
+                    head: cp && CHECKPOINT_COUNTRY[cp.name] ? `${CHECKPOINT_COUNTRY[cp.name]} clearance` : cp ? cp.name : 'The rest of the way',
                     sub: li ? `From the ${first} exit to the end of the line` : 'From the start of the line to the checkpoint exit',
                 };
             });
@@ -696,6 +706,13 @@
         if (!L) return 'No reading';
         if (!L.queue) return L.moving ? `No queue · ${kmText(L.moving.len)} · ${minsText(L.movMin, L.movSec)}` : 'No queue';
         return `${L.backToBack ? 'Back to back' : 'Queue'} ${kmText(L.queue.len)} · ${Math.round(L.queue.kmh)} km/h · ${minsText(L.qMin, L.qSec)}`;
+    }
+    // The same on a label, over two lines under its header: what the queue is and how long, then its speed and
+    // minutes (with no queue, the road's length and minutes).
+    function chipLines(L) {
+        if (!L) return ['No reading', ''];
+        if (!L.queue) return ['No queue', L.moving ? `${kmText(L.moving.len)} · ${minsText(L.movMin, L.movSec)}` : ''];
+        return [`${L.backToBack ? 'Back to back' : 'Queue'} ${kmText(L.queue.len)}`, `${Math.round(L.queue.kmh)} km/h · ${minsText(L.qMin, L.qSec)}`];
     }
     const focusOf = (st) => (st.sel ? st.sel.dir : st.focus);
     // While playing, an open card neither outlines its leg nor greys the other direction, so the whole map plays;
@@ -753,8 +770,8 @@
                 if (!now) return null;
                 const queue = now.queue;
                 const moving = now.parts.find((p) => p.kind !== 'queue');
-                const colour = (p) => (dim ? CFG.dimColour : partColour(p));
-                return { q: queue ? queue.from : sec.to, move: moving ? colour(moving) : null, queue: queue ? colour(queue) : null, o: dim ? 0.5 : 1 };
+                const colour = (p) => (dim ? desaturate(partColour(p)) : partColour(p));
+                return { q: queue ? queue.from : sec.to, move: moving ? colour(moving) : null, queue: queue ? colour(queue) : null, o: 1 };
             });
         });
     }
@@ -800,6 +817,10 @@
         if (dh < -180) dh += 360;
         return hex((A[0] + dh * t + 360) % 360, A[1] + (B[1] - A[1]) * t, A[2] + (B[2] - A[2]) * t);
     }
+    function desaturate(c) {
+        const [h, s, l] = hsl(c);
+        return hex(h, s * CFG.dim.saturation, l * CFG.dim.lightness);
+    }
     function hsl(c) {
         const [r, g, b] = [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16) / 255);
         const max = Math.max(r, g, b), min = Math.min(r, g, b), l = (max + min) / 2, d = max - min;
@@ -822,67 +843,84 @@
             if (leg.qi == null) return; // a leg with no road into a checkpoint has no queue to show
             const btn = el('button', 'rm-chip');
             btn.type = 'button';
+            btn.style.setProperty('--d', DIRS[r.direction]?.color || '#fff');
+            const main = el('span', 'rm-chip-main');
+            const sub = el('span', 'rm-chip-sub');
+            btn.append(el('span', 'rm-chip-head', `${DIRS[r.direction]?.label || ''} · ${leg.head}`), main, sub);
             btn.addEventListener('click', (e) => {
                 e.stopPropagation();
                 if (!st.open) return;
                 if (st.sel && st.sel.ri === ri && st.sel.li === li) closeCard(st); else openCard(st, ri, li);
             });
             const marker = new maplibregl.Marker({ element: btn, anchor: 'center' }).setLngLat(pointAt(r, leg.anchor)).addTo(st.map);
-            st.chips.push({ btn, marker, ri, li, route: r, leg, dir: r.direction });
+            st.chips.push({ btn, main, sub, marker, ri, li, route: r, leg, dir: r.direction });
         }));
     }
 
-    // Open map only, on a fitted or zoomed view, never per frame. Each label is pinned by its edge nearest the line,
-    // beside its checkpoint's entrance or, if its longest text in the window would sit under a banner, another
-    // label, the header or footer or off the map, up to CFG.chipBackM further back along its line, then the same
-    // on the line's other side. Playback then changes its
+    // Open map only, on a fitted or zoomed view, never per frame. Each label sits on its direction's side of the
+    // screen (DIRS.side), pinned by its edge nearest the line, beside its checkpoint's entrance or, if its longest
+    // text in the window would sit under a banner, another label, the header or footer or off the map, up to
+    // CFG.chipBackM further back along its line; failing all, where it spills and overlaps least. It never swaps
+    // sides, so To Johor's labels are always on one side and To Singapore's on the other. Playback then changes its
     // words, never its place: a longer text grows away from the line.
     function placeChips(st) {
         if (!st.open || !st.chips.length) return;
         const area = clearArea(st);
         const taken = st.banners.map((b) => b.btn.getBoundingClientRect());
+        const spill = (r) => Math.max(0, area.left - r.left) + Math.max(0, r.right - area.right)
+            + Math.max(0, area.top - r.top) + Math.max(0, r.bottom - area.bottom);
+        const clash = (r) => taken.reduce((n, o) => n + Math.max(0, Math.min(r.right, o.right) - Math.max(r.left, o.left))
+            * Math.max(0, Math.min(r.bottom, o.bottom) - Math.max(r.top, o.top)), 0);
         for (const c of st.chips) {
-            const b = c.btn;
-            const shown = b.textContent;
-            let widest = shown;
+            const shown = [c.main.textContent, c.sub.textContent];
+            const widest = ['', ''];
             for (let i = 0; i < st.frames.length; i++) {
-                const t = queueText(frameData(st, i)[c.ri].legs[c.li]);
-                if (t.length > widest.length) widest = t;
+                chipLines(frameData(st, i)[c.ri].legs[c.li]).forEach((t, k) => { if (t.length > widest[k].length) widest[k] = t; });
             }
-            b.textContent = widest;
-            const put = ([f, other]) => {
-                const at = besideLine(c.route, f, 10, null, other);
-                if (c.marker.getElement() !== b || c.anchor !== at.anchor) {
-                    c.marker.remove();
-                    c.marker = new maplibregl.Marker({ element: b, anchor: at.anchor });
-                    c.anchor = at.anchor;
-                }
-                c.marker.setOffset(at.offset).setLngLat(pointAt(c.route, f)).addTo(st.map);
-            };
+            c.main.textContent = widest[0];
+            c.sub.textContent = widest[1] || '\u00a0';
+            const side = DIRS[c.dir]?.side || -1;
+            const anchor = side < 0 ? 'right' : 'left';
+            if (c.anchor !== anchor) {
+                c.marker.remove();
+                c.marker = new maplibregl.Marker({ element: c.btn, anchor });
+                c.anchor = anchor;
+            }
+            const put = (f) => c.marker.setOffset([side * 14, 0]).setLngLat(pointAt(c.route, f)).addTo(st.map);
             const shares = CFG.chipBackM.map((m) => Math.max(c.leg.from, c.leg.anchor - m / c.route.len));
-            const tries = [...shares.map((f) => [f, false]), ...shares.map((f) => [f, true])]; // its own side first
-            let done = false;
-            for (const f of tries) {
+            let best = null;
+            for (const f of shares) {
                 put(f);
-                const rect = b.getBoundingClientRect();
-                if (inside(rect, area) && !overlaps(rect, taken)) { taken.push(rect); done = true; break; }
+                const rect = c.btn.getBoundingClientRect();
+                const bad = spill(rect) * 1000 + clash(rect);
+                if (!best || bad < best.bad) best = { f, bad, rect };
+                if (!bad) break;
             }
-            if (!done) put(tries[0]);
-            b.textContent = shown;
+            put(best.f);
+            // Still past a side of the map: slide it back in, even if that brings it nearer the line.
+            const dx = Math.max(0, area.left - best.rect.left) - Math.max(0, best.rect.right - area.right);
+            if (dx) {
+                c.marker.setOffset([side * 14 + dx, 0]);
+                best.rect = c.btn.getBoundingClientRect();
+            }
+            taken.push(best.rect);
+            [c.main.textContent, c.sub.textContent] = shown;
         }
     }
 
     function renderChips(st, data, focus) {
         for (const c of st.chips) {
             const L = data[c.ri].legs[c.li];
-            c.btn.textContent = queueText(L);
+            const [main, sub] = chipLines(L);
+            c.main.textContent = main;
+            c.sub.textContent = sub || '\u00a0';
             c.btn.style.setProperty('--q', chipColour(L));
             c.btn.classList.toggle('rm-chip--none', !L);
             c.btn.classList.toggle('rm-chip--off', !!focus && focus !== c.dir);
             const on = !!st.sel && st.sel.ri === c.ri && st.sel.li === c.li;
             c.btn.classList.toggle('rm-chip--on', on);
             c.btn.setAttribute('aria-expanded', String(on));
-            c.btn.setAttribute('aria-label', `${DIRS[c.dir]?.label || ''}, ${c.leg.title}: ${queueText(L)}. Show minutes over time.`);
+            c.btn.setAttribute('aria-label', `${DIRS[c.dir]?.label || ''}, ${c.leg.head}: ${queueText(L)}. Show minutes over time.`);
         }
     }
 

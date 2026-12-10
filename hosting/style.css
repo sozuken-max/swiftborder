@@ -1976,7 +1976,9 @@ body.modal-open { overflow: hidden; }
 .rm-open .rm-banner:hover { background: rgba(13, 17, 21, 0.78); }
 .rm-banner:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .rm-banner.rm-focus { background: rgba(13, 17, 21, 0.82); box-shadow: 0 0 0 2px var(--c); }
-.rm-banner.rm-dim { opacity: 0.45; filter: grayscale(1); }
+/* The other direction while one is in focus: 75% desaturated, still there. Matches CFG.dim in routemap.js. */
+.rm-banner.rm-dim,
+.rm-chip.rm-chip--off { opacity: 0.7; filter: saturate(0.25); }
 .rm-tile:not(.rm-open) .rm-banner { padding: 0.12rem 0.5rem 0.16rem 0.4rem; gap: 0.25rem; }
 .rm-tile:not(.rm-open) .rm-banner-num { font-size: 0.95rem; }
 
@@ -1984,7 +1986,7 @@ body.modal-open { overflow: hidden; }
    for every frame (set in routemap.js), so playback changes the numbers only. A tap opens the leg's card. */
 .rm-chip {
     display: none;
-    padding: 0.3rem 0.65rem;
+    padding: 0.28rem 0.6rem 0.32rem;
     background: rgba(13, 17, 21, 0.9);
     border: 1.5px solid var(--q, rgba(255, 255, 255, 0.22));
     border-radius: 8px;
@@ -1994,18 +1996,27 @@ body.modal-open { overflow: hidden; }
     font-size: 0.8rem;
     font-weight: 700;
     font-variant-numeric: tabular-nums;
-    line-height: 1.25;
-    text-align: center;
+    line-height: 1.2;
+    text-align: left;
     white-space: nowrap;
     cursor: pointer;
 }
+.rm-chip > span { display: block; }
+/* Header: which direction, and which country's checkpoint the queue is for */
+.rm-chip-head {
+    margin-bottom: 0.1rem;
+    color: var(--d);
+    font-size: 0.66rem;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+}
+.rm-chip-sub { color: var(--text-muted); font-size: 0.74rem; font-weight: 600; }
 
 .rm-open .rm-chip { display: block; }
 .rm-chip:hover { background: rgba(22, 28, 34, 0.96); }
 .rm-chip:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .rm-chip--none { color: var(--text-muted); font-weight: 600; } /* no reading */
 .rm-chip.rm-chip--on { box-shadow: 0 0 0 2px #fff, 0 2px 8px rgba(0, 0, 0, 0.4); }
-.rm-chip.rm-chip--off { visibility: hidden; }
 
 /* Leg card: docked above the footer, so it never jumps about or covers the label that opened it */
 .rm-leg {
