@@ -1931,8 +1931,7 @@ body.modal-open { overflow: hidden; }
     margin-right: 2rem; /* clear of the attribution button */
 }
 
-.rm-controls,
-.rm-note { display: none; }
+.rm-controls { display: none; }
 
 .rm-msg {
     position: absolute;
@@ -2127,14 +2126,6 @@ body.rm-lock { overflow: hidden; }
     order: -1;
 }
 
-.rm-open .rm-note {
-    display: block;
-    flex: 1 1 100%;
-    font-size: 0.75rem;
-    color: var(--text-muted);
-    margin-right: 2.2rem;
-}
-
 .rm-play {
     flex: none;
     min-width: 72px;
@@ -2176,5 +2167,4 @@ body.rm-lock { overflow: hidden; }
     .rm-legend i { width: 10px; }
     .rm-hint { margin-right: 1.9rem; padding: 0.2rem 0.6rem; }
     .rm-open .rm-when { font-size: 0.78rem; }
-    .rm-legopen .rm-note { display: none; } /* room for the leg card */
 }

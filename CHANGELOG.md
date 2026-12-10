@@ -2,6 +2,10 @@
 
 Repo and deploy changes that are not worth repeating in long-lived READMEs. For what is live in GCP, query project `swiftborder` and refresh [docs/inventory.md](docs/inventory.md).
 
+## 2026-12-10 (route maps: explanatory note removed)
+
+- `hosting/` route maps: the paragraph under the open map (colour key, label meanings, data sources) is gone; it read as a wall of text on phones. The colour legend stays, and TomTom and OpenStreetMap are still credited in the map's (i) attribution button.
+
 ## 2026-12-10 (TomTom calibration off: it inflated clear traffic)
 
 - `gmapfetcher/` 1.8.1: the 1.8.0 calibration is switched off and the route maps show TomTom's own time again. At 00:20 SGT on 10 Dec it showed SG → JB Woodlands at 55 min: TomTom read 29.5 (free flow 16.9, a 12 min jam at 2–3 km/h before Woodlands Checkpoint) and the flat × 1.88 nearly doubled it; an empty road came out at about 30 min. Cause: the fit left out every reading where checkpoint.sg showed 21.5 min or less, so it never saw clear traffic, and its intercepts and the SG → JB factor scale the free-flow part of the trip too ([findings 14](docs/findings.md)).
