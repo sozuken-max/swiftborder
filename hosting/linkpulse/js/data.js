@@ -1,6 +1,6 @@
 // Data layer: fetches the public feeds (read-only) and turns them into one model per
 // crossing and direction. Nothing here writes anywhere.
-import { API, CROSSINGS, DIRS, TUNING } from './config.js';
+import { API, CROSSINGS, DIRS, TUNING, QUEUE_RULE, CHECKPOINT_COUNTRY } from './config.js';
 import { parseSgt, fetchJson, mean, polyMeasure } from './util.js';
 
 const raw = { traffic: null, routes: null, curve: null, baseline: null, cameras: null };
@@ -73,7 +73,8 @@ function routeFeed(routeId) {
             free: x.free_sec != null ? x.free_sec / 60 : null,
             distanceM: x.distance_m,
             segs: x.segs || [],
-            queues: x.queues || [],
+            queues: Array.isArray(x.queues) ? x.queues : null,   // null: a file from before the fetcher sent queues
+            slow: x.slow || [],
         }))
         .filter((x) => x.t != null && x.min != null)
         .sort((a, b) => a.t - b.t);
@@ -106,7 +107,7 @@ function trendOf(series, at) {
 }
 
 const queueMetres = (reading) =>
-    reading ? reading.queues.reduce((a, q) => a + Math.max(0, q.to - q.from) * (reading.distanceM || 0), 0) : 0;
+    reading?.queues ? reading.queues.reduce((a, q) => a + Math.max(0, q.to - q.from) * (reading.distanceM || 0), 0) : 0;
 
 // ── Model ───────────────────────────────────────────────────────────────────
 // One crossing in one direction: the minutes shown everywhere in the app for it.
@@ -205,3 +206,102 @@ export function routeGeometry(cKey, dirKey) {
 }
 
 export const feedTime = () => parseSgt(raw.traffic?.updated_at_sgt) || parseSgt(raw.routes?.updated_at_sgt);
+
+// ── Queues and the line, by the classic route map's rules ───────────────────
+// The queues come from the fetcher (services/gmapfetcher/routemap.js queuesAndSlowdowns): the slow line reaching a
+// checkpoint, yellow included. LinkPulse draws and splits what the feed holds; it works out no queue of its own.
+const queueRule = () => ({ ...QUEUE_RULE, ...(raw.routes?.queue_rule || {}) });
+
+// One part's length (m) and time (s) from a reading's stretches between two shares of the route.
+function partOf(reading, from, to) {
+    const L = reading.distanceM || 0;
+    let len = 0, sec = 0;
+    for (const [f0, f1, kmh] of reading.segs) {
+        const a = Math.max(f0, from), b = Math.min(f1, to);
+        if (b <= a) continue;
+        len += (b - a) * L;
+        sec += ((b - a) * L) / (Math.max(kmh, 0.5) / 3.6);
+    }
+    return { len, sec };
+}
+
+// The line for one reading as [from, to, kmh] runs, by the rule's step 1 (classic routemap.js runsOf): a stretch
+// shorter than minM is folded into its longer neighbour; a moving gap between two slow stretches, gapM or shorter
+// and under gapKmh on average (or under 2 x minM at any speed), takes the faster neighbour's speed (the motorcycle
+// lane moving beside a still car queue), unless the slow stretch behind it reaches into a checkpoint (traffic
+// leaving the booths); neighbours in the same colour band are joined by the map.
+export function lineRuns(reading, zones = []) {
+    const L = reading.distanceM || 0;
+    const R = queueRule();
+    const p = reading.segs.filter(([a, b]) => b > a).map(([a, b, kmh]) => {
+        const len = (b - a) * L;
+        return { a, b, len, sec: len / (Math.max(kmh, 0.5) / 3.6) };
+    });
+    for (;;) {
+        if (p.length < 2) break;
+        let k = -1;
+        for (let i = 0; i < p.length; i++) if (p[i].len < R.minM && (k < 0 || p[i].len < p[k].len)) k = i;
+        if (k < 0) break;
+        const j = k === 0 ? 1 : k === p.length - 1 ? k - 1 : (p[k - 1].len >= p[k + 1].len ? k - 1 : k + 1);
+        const [x, y] = j < k ? [j, k] : [k, j];
+        p.splice(x, 2, { a: p[x].a, b: p[y].b, len: p[x].len + p[y].len, sec: p[x].sec + p[y].sec });
+    }
+    for (const q of p) q.shown = (q.len / q.sec) * 3.6;
+    const slow = (i) => p[i].shown < R.slowKmh;
+    for (let i = 1; i < p.length; i++) {
+        if (slow(i) || !slow(i - 1)) continue;
+        let j = i;
+        while (j < p.length && !slow(j)) j++;
+        if (j === p.length) break;
+        if (zones.some((z) => p[i - 1].a < z.to && p[i - 1].b > z.from)) { i = j; continue; }
+        let len = 0, sec = 0;
+        for (let k = i; k < j; k++) { len += p[k].len; sec += p[k].sec; }
+        if (len < 2 * R.minM || (len <= R.gapM && (len / sec) * 3.6 < R.gapKmh)) {
+            const shown = Math.max(p[i - 1].shown, p[j].shown);
+            for (let k = i; k < j; k++) p[k].shown = shown;
+        }
+        i = j;
+    }
+    return p.map((q) => [q.a, q.b, q.shown]);
+}
+
+// Whole minutes that add up to `total`: `secs` shared out by largest remainder.
+function splitMinutes(secs, total) {
+    const sum = secs.reduce((a, b) => a + b, 0);
+    if (!sum || total <= 0) return secs.map(() => 0);
+    const exact = secs.map((x) => (x / sum) * total);
+    const out = exact.map(Math.floor);
+    let left = total - out.reduce((a, b) => a + b, 0);
+    exact.map((v, i) => [v - out[i], i]).sort((a, b) => b[0] - a[0]).forEach(([, i]) => { if (left > 0) { out[i]++; left--; } });
+    return out;
+}
+
+// The queue breakdown for one crossing and direction, as on the classic map: two clearances, from the start of
+// the line to the first checkpoint's exit, then on to the end, each with its checkpoint's country, the queue into
+// it and its minutes. The minutes share out the crossing's minutes as shown in LinkPulse (`totalMin`; for
+// Woodlands the 5-minute travel time, for Tuas the route's own), in proportion to the route reading's time on
+// each part, so the two add up to the number shown beside them. null without geometry or a reading.
+export function breakdown(cKey, dirKey, totalMin) {
+    const r = routeFeed(CROSSINGS[cKey].routes[dirKey]);
+    const reading = r?.readings.at(-1);
+    if (!reading || !r.zones.length) return null;
+    const zones = [...r.zones].sort((a, b) => a.from - b.from);
+    const legs = [{ from: 0, to: zones[0].to, cp: zones[0] }];
+    if (zones[0].to < 1) legs.push({ from: zones[0].to, to: 1, cp: zones[1] || null });
+    const total = Math.round(totalMin ?? reading.min);
+    const mins = splitMinutes(legs.map((l) => partOf(reading, l.from, l.to).sec), total);
+    return {
+        at: reading.t,
+        known: !!reading.queues,
+        legs: legs.map((l, i) => {
+            const q = l.cp && reading.queues ? reading.queues.find((x) => x.cp === l.cp.name) : null;
+            return {
+                country: l.cp ? CHECKPOINT_COUNTRY[l.cp.name] || l.cp.name : '',
+                checkpoint: l.cp?.name || null,
+                queueM: q ? partOf(reading, q.from, q.to).len : 0,
+                back: !!q?.back && i > 0,
+                min: mins[i],
+            };
+        }),
+    };
+}

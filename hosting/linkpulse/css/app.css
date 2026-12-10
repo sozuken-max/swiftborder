@@ -1,6 +1,6 @@
 /* LinkPulse mobile preview.
    Order: tokens, base, app shell, scene + header, menu, cards, overview,
-   charts, forecast, live map, cameras, trips, sheets + toast, wide screens. */
+   charts, forecast, map, cameras, trips, sheets + toast, wide screens. */
 
 /* ── Tokens ─────────────────────────────────────────────────────────────── */
 :root {
@@ -83,7 +83,6 @@ img { display: block; }
 }
 .views { width: 100%; max-width: var(--col); margin-inline: auto; }
 .views { position: relative; flex: 1; display: flex; flex-direction: column; }
-.view-part { display: contents; }
 .view { padding: 0 16px; display: flex; flex-direction: column; gap: 14px; animation: viewIn .35s var(--ease); }
 @keyframes viewIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 
@@ -337,6 +336,7 @@ img { display: block; }
 
 .routes { padding: 8px 8px 6px; }
 .routes [role="radiogroup"] { display: flex; flex-direction: column; gap: 4px; }
+.routes-acts { display: flex; align-items: center; gap: 2px; }
 .routes-head { display: flex; align-items: center; justify-content: space-between; padding: 4px 8px 6px 12px; font-size: 12.5px; font-weight: 700; color: var(--muted); }
 .info { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%; color: var(--faint); }
 .info .ic { width: 18px; height: 18px; }
@@ -417,32 +417,82 @@ img { display: block; }
 .meta-list dt { color: var(--muted); font-weight: 600; }
 .meta-list dd { font-weight: 600; color: var(--ink-2); text-align: right; word-break: break-word; }
 
-/* ── Live map (../routemap.js + ../routemap.css, shared with the classic page) ──
-   The overview shows one crossing's tile; open, the map covers the window. These rules set the shared map's
-   custom properties and tighten its header for a phone. */
-.rm-tile {
-    --primary: #00f2fe;
-    --text-main: #f1f5f9;
-    --text-muted: #94a3b8;
-    --text-white: #ffffff;
-    --lv-normal: #2ecc71;
-    --lv-warning: #f5b324;
-    --lv-danger: #ff5a5a;
-    --border-color: rgba(255, 255, 255, .08);
-    --font-heading: var(--font-head);
-    --transition-fast: .2s cubic-bezier(.4, 0, .2, 1);
+/* ── Map ──────────────────────────────────────────────────────────────────
+   Under the header, the map fills the rest of the window. Over it: queue cards per crossing, camera pins, your
+   location, and at the bottom the speed key, the crossing chips and the location button. */
+.app[data-tab="map"] { height: 100dvh; overflow: hidden; }
+.app[data-tab="map"] .scroller { height: 100%; min-height: 0; padding-bottom: 0; }
+.app[data-tab="map"] .views { min-height: 0; max-width: none; }
+.view-map { flex: 1; padding: 0; min-height: 0; position: relative; }
+.map-wrap { position: absolute; inset: 0; overflow: hidden; background: #e5edf5; }
+#map { position: absolute; inset: 0; }
+.map-loading { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-size: 13px; font-weight: 600; }
+.map-float {
+    position: absolute;
+    left: 12px;
+    right: 12px;
+    bottom: calc(var(--safe-b) + 28px);
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 8px;
+    z-index: 3;
+    pointer-events: none;
+    max-width: calc(var(--col) - 24px);
+    margin-inline: auto;
 }
-#route-map-grid.lp-tile { display: block; } /* one tile; routemap.css loads later and makes .rm-grid two columns */
-.lp-tile .rm-tile:not(.rm-open) { height: 280px; border-radius: var(--r-card); box-shadow: var(--shadow); border: 0; }
-.lp-tile .rm-spacer { display: none; }
-.lp-tile .rm-tile:not(.rm-open) .rm-legend { display: none; } /* the key comes with the open map */
-.lp-tile[data-show="woodlands"] .rm-tile[data-crossing="tuas"],
-.lp-tile[data-show="tuas"] .rm-tile[data-crossing="woodlands"] { display: none; }
-.rm-switch { padding: 2px; }
-.rm-switch-btn { min-height: 30px; padding: 0 .7rem; font-size: .78rem; }
-.rm-open .rm-head { flex-wrap: nowrap; align-items: center; }
-.rm-open .rm-title { flex: 1 1 0; }
-.rm-title strong, .rm-asof { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.map-float > * { pointer-events: auto; }
+.map-float-l { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; }
+.map-legend, .map-chip, .map-loc, .map-q {
+    background: var(--glass-strong);
+    -webkit-backdrop-filter: var(--blur);
+    backdrop-filter: var(--blur);
+    border: 1px solid var(--glass-edge);
+    box-shadow: 0 6px 18px -8px rgba(15, 23, 42, .35);
+}
+.map-legend { display: flex; gap: 8px; align-items: center; padding: 5px 10px; border-radius: 999px; font-size: 10.5px; font-weight: 600; color: var(--ink-2); white-space: nowrap; }
+.map-legend i { display: inline-block; width: 12px; height: 4px; border-radius: 3px; margin-right: 3px; vertical-align: middle; }
+.map-chips { display: flex; gap: 6px; }
+.map-chip { display: inline-flex; align-items: center; gap: 5px; height: 34px; padding: 0 12px; border-radius: 999px; font-size: 12.5px; font-weight: 700; color: var(--ink-2); }
+.map-chip b { font-family: var(--font-head); font-size: 14px; color: var(--lv); }
+.map-chip.best { border-color: rgba(16, 185, 129, .6); box-shadow: 0 0 0 1px rgba(16, 185, 129, .35), 0 6px 18px -8px rgba(15, 23, 42, .35); }
+/* Location: a pill with a word or two, or a round button; solid green while following */
+.map-loc { flex: none; display: inline-flex; align-items: center; gap: 7px; height: 44px; min-width: 44px; padding: 0; justify-content: center; border-radius: 999px; font-size: 13px; font-weight: 700; color: var(--ink); }
+.map-loc.has-text { padding: 0 14px 0 12px; }
+.map-loc .ic { width: 18px; height: 18px; color: var(--sky); stroke-width: 0; }
+.map-loc span:empty { display: none; }
+.map-loc[data-state="busy"] .ic { animation: blink 1.1s infinite; }
+.map-loc[data-state="blocked"] .ic { color: var(--lv-danger); }
+.map-loc[data-state="away"] .ic { color: var(--faint); }
+.map-loc[data-state="free"] { border-color: rgba(2, 132, 199, .6); }
+.map-loc[data-state="follow"] { background: var(--sky); border-color: var(--sky); }
+.map-loc[data-state="follow"] .ic { color: #fff; }
+.map-loc:focus-visible, .map-chip:focus-visible, .map-q:focus-visible { outline: 2px solid var(--green-2); outline-offset: 2px; }
+.map-cam { width: 26px; height: 26px; border-radius: 50%; background: #fff; display: grid; place-items: center; box-shadow: 0 4px 10px rgba(15, 23, 42, .3); color: var(--ink-2); border: 2px solid #fff; cursor: pointer; }
+.map-cam .ic { width: 14px; height: 14px; }
+/* Queue card: the crossing and its minutes, then a row per clearance (SG, MY in the order driven): its queue and
+   minutes, coloured against half the trip's thresholds. Zoomed out, only the first line. */
+.map-q { display: grid; grid-template-columns: auto 1fr auto; column-gap: 8px; row-gap: 2px; align-items: baseline; padding: 7px 11px 8px; border-radius: 14px; text-align: left; cursor: pointer; border-left: 3px solid var(--lv); min-width: 150px; }
+.q-head { grid-column: 1 / -1; display: flex; justify-content: space-between; gap: 10px; font-size: 12.5px; font-weight: 800; color: var(--ink); }
+.q-min { font-family: var(--font-head); color: var(--lv); }
+.q-row { display: contents; font-size: 11.5px; }
+.q-row i { font-style: normal; font-size: 10px; font-weight: 800; letter-spacing: .04em; color: var(--muted); }
+.q-row span { color: var(--ink-2); font-weight: 600; white-space: nowrap; }
+.q-row b { font-family: var(--font-head); font-weight: 700; text-align: right; white-space: nowrap; color: var(--lv); }
+.far .q-row { display: none; }
+.far .map-q { min-width: 0; row-gap: 0; }
+/* Your location: a blue dot in a white ring with a slow pulse, a cone the way you head, grey when rough */
+.map-me { position: relative; width: 22px; height: 22px; pointer-events: none; }
+.map-me i { position: absolute; border-radius: 50%; }
+.me-dot { inset: 2px; background: var(--sky); border: 3px solid #fff; box-shadow: 0 1px 6px rgba(15, 23, 42, .45); }
+.me-pulse { inset: 0; background: rgba(2, 132, 199, .35); animation: mePulse 2.2s ease-out infinite; }
+.me-cone { display: none; left: 50%; top: 50%; width: 64px; height: 64px; margin: -32px 0 0 -32px; background: conic-gradient(from -28deg, rgba(2, 132, 199, .5) 0deg 56deg, transparent 56deg); -webkit-mask-image: radial-gradient(circle, #000 18%, transparent 68%); mask-image: radial-gradient(circle, #000 18%, transparent 68%); transform: rotate(var(--h, 0deg)); transition: transform .6s ease; }
+.map-me.heading .me-cone { display: block; }
+.map-me.rough .me-dot { background: var(--faint); }
+.map-me.rough .me-pulse { display: none; }
+@keyframes mePulse { from { transform: scale(1); opacity: .85; } to { transform: scale(3.2); opacity: 0; } }
+.maplibregl-ctrl-attrib { font-size: 10px; }
+.maplibregl-ctrl-bottom-right { bottom: calc(var(--safe-b) + 80px); }
 
 /* ── Cameras ────────────────────────────────────────────────────────────── */
 .cam-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
@@ -572,7 +622,6 @@ img { display: block; }
 @media (min-width: 1000px) {
     .scene-tag { top: 250px; }
     .hero-spacer { height: 200px; }
-    .lp-tile .rm-tile:not(.rm-open) { height: 340px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

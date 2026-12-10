@@ -1,15 +1,12 @@
-// Overview: the one answer (which crossing now), both crossings side by side, the live map of the one picked and
-// its trend. The section has three parts: #ov-top and #ov-bottom are drawn here; between them, #route-map-grid
-// holds the shared route map tile (map.js), which is never redrawn, so the map keeps its state.
+// Overview: the one answer (which crossing now), both crossings side by side (a tap picks one), and the picked
+// one's trend.
 import { DIRS, CROSSINGS } from './config.js';
 import { recommend, heroCamera, dataStatus, routeGeometry } from './data.js';
 import { $, esc, fmtDur, clock, level } from './util.js';
 import { trendChart, chartWidth } from './charts.js';
 import { icon, openSheet } from './ui.js';
-import { ensureRouteMap, showTile } from './map.js';
 
 const HOUR = 3600000;
-let tileWatch = null;
 
 export function render(root, ctx) {
     const { state } = ctx;
@@ -20,36 +17,18 @@ export function render(root, ctx) {
 
     updateScene(rec.best?.key || focusKey, ctx);
 
-    const top = root.querySelector('#ov-top'), bottom = root.querySelector('#ov-bottom');
-    top.innerHTML = `
+    root.innerHTML = `
         <div class="hero-spacer"></div>
         ${heroHtml(rec, st)}
-        ${compareHtml(rec, focusKey, state.dir)}`;
-    bottom.innerHTML = `
+        ${compareHtml(rec, focusKey, state.dir)}
         ${trendHtml(focus, state, st, chartWidth(root))}
         <p class="foot">Times cover each crossing's road stretch, not door to door. Woodlands every 5 min, Tuas every 20 min.</p>`;
-
-    top.querySelector('[data-nav]')?.addEventListener('click', () => navigate(rec.best, state.dir));
-    top.querySelectorAll('[data-focus]').forEach((b) => b.addEventListener('click', () => ctx.set({ focus: b.dataset.focus })));
-    top.querySelector('[data-info]')?.addEventListener('click', () => infoSheet(rec));
-    bottom.querySelector('[data-typical]')?.addEventListener('click', () => ctx.set({ showTypical: !state.showTypical }));
-    bottom.querySelector('[data-go-forecast]')?.addEventListener('click', () => { ctx.set({ fcCrossing: focusKey }, false); ctx.go('forecast'); });
-
-    showTile(focusKey);
-    watchTile(root);
-}
-
-// The map tile loads its libraries when it comes near the screen, to save data on phones.
-function watchTile(root) {
-    const host = root.querySelector('#route-map-grid');
-    if (tileWatch || !host) return;
-    host.hidden = false;
-    tileWatch = new IntersectionObserver((entries) => {
-        if (!entries.some((e) => e.isIntersecting)) return;
-        tileWatch.disconnect();
-        ensureRouteMap().catch(() => { host.hidden = true; });
-    }, { rootMargin: '300px' });
-    tileWatch.observe(host);
+    root.querySelector('[data-nav]')?.addEventListener('click', () => navigate(rec.best, state.dir));
+    root.querySelectorAll('[data-focus]').forEach((b) => b.addEventListener('click', () => ctx.set({ focus: b.dataset.focus })));
+    root.querySelector('[data-info]')?.addEventListener('click', () => infoSheet(rec));
+    root.querySelector('[data-typical]')?.addEventListener('click', () => ctx.set({ showTypical: !state.showTypical }));
+    root.querySelector('[data-go-forecast]')?.addEventListener('click', () => { ctx.set({ fcCrossing: focusKey }, false); ctx.go('forecast'); });
+    root.querySelector('[data-go-map]')?.addEventListener('click', () => ctx.go('map'));
 }
 
 // Live LTA frame of the recommended crossing behind the header.
@@ -117,7 +96,8 @@ function compareHtml(rec, focusKey, dirKey) {
     const at = Math.max(rec.w.at || 0, rec.t.at || 0);
     return `<section class="card routes">
         <div class="routes-head"><span>${esc(DIRS[dirKey].label)}${at ? ` · ${clock(at)}` : ''}</span>
-            <button type="button" class="info" data-info aria-label="How these numbers work">${icon('info')}</button></div>
+            <span class="routes-acts"><button type="button" class="link-btn" data-go-map>Map${icon('chev-right')}</button>
+            <button type="button" class="info" data-info aria-label="How these numbers work">${icon('info')}</button></span></div>
         <div role="radiogroup" aria-label="Crossing">${order.map(row).join('')}</div>
     </section>`;
 }
@@ -174,7 +154,7 @@ function infoSheet(rec) {
             ${[rec.w, rec.t].map((c) => `<div class="sheet-sec"><h3>${icon('car')}${esc(c.name)}</h3><p>${src(c)}${c.at ? ` Latest: ${clock(c.at)}.` : ''}</p></div>`).join('')}
             <div class="sheet-sec"><h3>${icon('flat')}Trend</h3><p>The last 30 minutes against the hour before: 10% lower reads "Clearing", 10% higher "Building up".</p></div>
             <div class="sheet-sec"><h3>${icon('clock')}Usual</h3><p>Woodlands compares with the typical-day profile for this day and time. Tuas compares with the usual time for the route at this hour.</p></div>
-            <div class="sheet-sec"><h3>${icon('map')}Live map</h3><p>Colour is speed along the road. Each direction's label splits its time into the Singapore and Malaysia clearances, with the queue into each. Tap the map to zoom, play back the last 3 hours or show your location.</p></div>
+            <div class="sheet-sec"><h3>${icon('map')}Live map</h3><p>Colour is speed along the road. Each crossing's card splits its time into the Singapore and Malaysia clearances, with the queue into each. The map can show your location; it stays on this device.</p></div>
             <div class="sheet-sec"><h3>${icon('info')}Not door to door</h3><p>Both are times for each crossing's road stretch, including the queue and checks the road data can see. The two crossings are measured a little differently, so a gap under 5 minutes is shown as "about the same".</p></div>`,
     });
 }

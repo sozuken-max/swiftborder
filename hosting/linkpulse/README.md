@@ -2,11 +2,11 @@
 
 A mobile-first front end for SwiftBorder, served at `/linkpulse/` on the existing Firebase Hosting site. This README is internal: `firebase.json` ignores `**/README.md`, so it is not deployed. It is a **design exercise**: it reads the same public feeds as the classic dashboard (`../index.html`) and writes nothing to any backend.
 
-Plain HTML, CSS and ES modules, with no build step. All paths are relative. The live map is the classic site's own (`../routemap.js`, `../routemap.css`), so the folder needs those two files beside it if it moves (see "Moving it out").
+Plain HTML, CSS and ES modules, with no build step. All paths are relative, so the folder can move to its own site later as it is (see "Moving it out").
 
 ## Product rules
 
-- **Branding:** the UI names no data vendor (no Google Maps, TomTom) and no NUS-ISS; it is headed for commercial use. The one credit is the map's: © OpenStreetMap contributors (OpenFreeMap tiles, MapLibre), which the licence requires. LTA cameras keep their data.gov.sg credit. The route feed's file name (`route-map-tomtom.json`) is set by the backend and appears only in the source. The shared map is told not to name its traffic source (`ROUTE_MAP_OPTIONS.traffic = ''`).
+- **Branding:** the UI names no data vendor (no Google Maps, TomTom) and no NUS-ISS; it is headed for commercial use. The one credit is the map's: © OpenStreetMap contributors (OpenFreeMap tiles, MapLibre), which the licence requires. LTA cameras keep their data.gov.sg credit. The route feed's file name (`route-map-tomtom.json`) is set by the backend and appears only in the source.
 - **Layout:** portrait column (600 px max). The page scrolls itself rather than an inner box. One compact sticky header at every width: the brand, a direction pill (one tap swaps SG → MY and MY → SG; hidden on Cameras, where it changes nothing) and a menu button. The menu holds the sections, "Data and about" and the classic dashboard. There is no bottom tab bar and no alerts bell. No phone frame.
 - **Charts:** every chart has a minutes axis from 0 and faint bands for the congestion levels (<30 smooth, 30–50 busy, >50 heavy), drawn at their real pixel width.
 - **Navigate:** hands off to the device's maps app (`geo:` on Android, the system maps link on iOS) and falls back to OpenStreetMap directions on desktop.
@@ -15,13 +15,21 @@ Plain HTML, CSS and ES modules, with no build step. All paths are relative. The 
 
 | Section | What it shows | Data |
 | --- | --- | --- |
-| Overview | The answer (best crossing now, its minutes, the gap), both crossings in one card (minutes, trend, queue, gap to usual; a tap picks one), the live map tile of the one picked, its trend chart. The header photo is the live LTA frame of the recommended crossing. | Live |
+| Overview | The answer (best crossing now, its minutes, the gap), both crossings in one card (minutes, trend, queue, gap to usual; a tap picks one; a link to the map), the trend chart of the one picked. The header photo is the live LTA frame of the recommended crossing. | Live |
 | Forecast | Best time to go in the next 5 h, half-hour strip, forecast vs typical chart, typical next 24 h. Woodlands only; Tuas shows an empty state and its last 3 h. A small Woodlands \| Tuas switch beside the title. | Live (model is exploratory) |
-| Live map | The classic site's route map, opened over the window at `#map/woodlands` or `#map/tuas` (from the menu, `#/map`, or a tap on the overview tile): each stretch in its speed colour, a banner and a clearance label per direction (queue and minutes, SG and MY), a card with the last 3 h, playback, the Woodlands \| Tuas switch, scale bar and your location. Back or × returns. | Live |
+| Map | Both crossings in the chosen direction on a light map, each stretch in its speed colour, with a queue card per crossing (minutes, then SG and MY clearance: queue and minutes), clickable camera pins, small chips to zoom to a crossing and a location button. Pans and zooms freely within Singapore and about 25 km round it. MapLibre + OpenFreeMap, loaded on first visit. | Live |
 | Cameras | LTA cameras per crossing, refreshed every minute, tap for full view. | Live |
 | Trips | Live tracking card and crossing history. | **Preview / sample** |
 
 Only car crossings are covered; there is no travel-mode picker.
+
+## Map rules (same as the classic route map)
+
+- **Line:** the classic map's steps (`data.js` `lineRuns`, after `routemap.js` `runsOf`): a stretch under `minM` is folded into its longer neighbour; a moving gap between two slow stretches, up to `gapM` and under `gapKmh` (or under 2 x `minM` at any speed), takes the faster neighbour's speed, except behind a checkpoint. The numbers are the feed's `queue_rule`.
+- **Colours:** green from 30 km/h (the queue rule's slow speed, so no queue is green), yellow 20–30, orange 10–20, red under 10, dark red under 3 (drawn, not in the key). Same hues as the classic map.
+- **Queues:** the fetcher's (`queues` in the feed): the slow line reaching a checkpoint, yellow included. LinkPulse works out none of its own and draws no queue outline.
+- **Breakdown:** two clearances per direction, from the start to the first checkpoint's exit, then on to the end, named by the checkpoint's country. Their minutes share out the crossing's minutes as LinkPulse shows them (for Woodlands the 5-minute travel time, for Tuas the route's own) in proportion to the route reading's time on each part, so they add up to the card's total; the classic map shares out the route's own time. Each clearance's minutes are coloured against half the trip thresholds (green under 15, amber 15–25, red over 25). "Back to back" when the second queue reaches the first checkpoint's exit.
+- **Location:** a tap asks for permission, then follows a blue dot (accuracy circle, heading cone from 5 km/h). Dragging stops following (tap to recentre); a tap while following turns it off. Outside the map's area the button says so. The position stays in the page; only an on/off choice is saved (`lp.location`), and the GPS stops when you leave the Map.
 
 ## Where the numbers come from
 
@@ -54,8 +62,8 @@ The channel URL ends in `/linkpulse/`. This deploys the whole `hosting/` folder 
 
 ## Moving it out
 
-Copy this folder to the new site's public root, with `../routemap.js` and `../routemap.css` beside it, and point `MAP.routemapJs` / `MAP.routemapCss` in `js/config.js` at the copies. The other link outside it, "Classic dashboard" (`../`), needs pointing at the old site's URL. A copied map no longer picks up the classic site's map changes.
+Copy this folder to the new site's public root. The one link outside it, "Classic dashboard" (`../`), needs pointing at the old site's URL. Nothing else refers outside the folder.
 
 ## Files
 
-`js/config.js` endpoints, crossings, cameras, thresholds · `js/data.js` fetch + model · `js/main.js` state, routing, header (direction, menu), about sheet · one module per section (`overview`, `forecast`, `cameras`, `trips`) · `js/map.js` loads the shared route map and opens it · `js/charts.js` SVG trend chart · `css/app.css`.
+`js/config.js` endpoints, crossings, cameras, thresholds · `js/data.js` fetch + model · `js/main.js` state, routing, header (direction, menu), about sheet · one module per section (`overview`, `forecast`, `map`, `cameras`, `trips`) · `js/charts.js` SVG trend chart · `css/app.css`.

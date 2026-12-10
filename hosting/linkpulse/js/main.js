@@ -1,18 +1,17 @@
 // LinkPulse mobile preview: state, routing between sections, the header (direction and menu) and the about sheet.
 //
-// Sections are #/overview, #/forecast, #/cameras and #/trips, picked from the menu. The live map is the shared
-// route map (map.js), which opens over the current section at #map/woodlands or #map/tuas; #/map opens it too.
+// Sections are #/overview, #/forecast, #/map, #/cameras and #/trips, picked from the menu.
 import { DIRS, TUNING } from './config.js';
-import { refreshAll, onData, dataStatus, feedTime, recommend } from './data.js';
+import { refreshAll, onData, dataStatus, feedTime } from './data.js';
 import { $, $$, esc, store, clock, ago } from './util.js';
 import { initSheets, openSheet, icon } from './ui.js';
 import * as overview from './overview.js';
 import * as forecast from './forecast.js';
+import * as mapView from './map.js';
 import * as camerasView from './cameras.js';
 import * as trips from './trips.js';
-import { openMap, ensureRouteMap } from './map.js';
 
-const VIEWS = { overview, forecast, cameras: camerasView, trips };
+const VIEWS = { overview, forecast, map: mapView, cameras: camerasView, trips };
 const PREFS_KEY = 'lp.prefs';
 // The direction changes nothing on these sections, so the header hides its switch there.
 const NO_DIR = new Set(['cameras']);
@@ -27,8 +26,6 @@ const state = {
     showTypical: saved.showTypical ?? true,
 };
 
-const focusKey = () => state.focus || recommend(state.dir).best?.key || 'woodlands';
-
 const ctx = {
     state,
     set(patch, rerender = true) {
@@ -39,7 +36,6 @@ const ctx = {
     go(tab) { location.hash = `#/${tab}`; },
     rerender: () => renderCurrent(),
     viewCamera: (id) => camerasView.viewCamera(id),
-    openMap: (key) => openMap(key || focusKey()),
 };
 
 function renderCurrent() {
@@ -47,17 +43,8 @@ function renderCurrent() {
     VIEWS[state.tab].render($(`#view-${state.tab}`), ctx);
 }
 
-let shown = false;
 function route() {
-    const hash = location.hash;
-    // The map opens over whatever section is showing (the overview, for a link straight to a map); routemap.js
-    // handles its own hash.
-    const isMap = /^#map\//.test(hash);
-    if (isMap) ensureRouteMap().catch(() => {});
-    if (hash === '#/map') { history.replaceState(null, '', `#/${state.tab}`); ctx.openMap(); }
-    if ((isMap || hash === '#/map') && shown) return;
-    shown = true;
-    const tab = (hash.match(/^#\/(\w+)/) || [])[1];
+    const tab = (location.hash.match(/^#\/(\w+)/) || [])[1];
     const next = VIEWS[tab] ? tab : 'overview';
     const prev = state.tab;
     if (prev !== next) VIEWS[prev].leave?.();
@@ -96,8 +83,7 @@ function initHeader() {
         const item = e.target.closest('[role="menuitem"]');
         if (!item) return;
         setMenu(false);
-        if (item.dataset.tab === 'map') { e.preventDefault(); ctx.openMap(); }
-        else if (item.hasAttribute('data-about')) aboutSheet();
+        if (item.hasAttribute('data-about')) aboutSheet();
     });
     // Closes on a tap outside, Escape (focus back on the button) and Tab out; arrow keys move through it.
     document.addEventListener('click', (e) => { if (!e.target.closest('.menu-wrap')) setMenu(false); });
@@ -145,7 +131,7 @@ onScroll();
 let resizeTimer = null, lastW = innerWidth;
 window.addEventListener('resize', () => {
     clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(() => { if (innerWidth !== lastW) { lastW = innerWidth; renderCurrent(); } }, 200);
+    resizeTimer = setTimeout(() => { if (innerWidth !== lastW && state.tab !== 'map') { lastW = innerWidth; renderCurrent(); } }, 200);
 });
 route();
 refreshAll();
