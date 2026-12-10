@@ -1,0 +1,46 @@
+// Bottom sheets and toasts.
+import { $, esc } from './util.js';
+
+let toastTimer = null;
+export function toast(msg, ms = 2600) {
+    const el = $('#toast');
+    el.textContent = msg;
+    el.hidden = false;
+    el.style.animation = 'none';
+    void el.offsetWidth;
+    el.style.animation = '';
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { el.hidden = true; }, ms);
+}
+
+let onClose = null;
+// html: body markup; the sheet adds the grip. `title`/`kicker` build the head.
+export function openSheet({ kicker = '', title = '', html = '', onMount, close }) {
+    const body = $('#sheet-body');
+    body.innerHTML = `
+        <div class="sheet-head">
+            <div>${kicker ? `<div class="sheet-kicker">${esc(kicker)}</div>` : ''}<h2 id="sheet-title">${esc(title)}</h2></div>
+            <button type="button" class="sheet-close" data-close aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button>
+        </div>${html}`;
+    $('#sheet').hidden = false;
+    $('#sheet-backdrop').hidden = false;
+    $('#sheet').scrollTop = 0;
+    onClose = close || null;
+    onMount?.(body);
+    body.querySelector('[data-close]').focus({ preventScroll: true });
+}
+export function closeSheet() {
+    if ($('#sheet').hidden) return;
+    $('#sheet').hidden = true;
+    $('#sheet-backdrop').hidden = true;
+    const fn = onClose;
+    onClose = null;
+    fn?.();
+}
+export function initSheets() {
+    $('#sheet-backdrop').addEventListener('click', closeSheet);
+    $('#sheet').addEventListener('click', (e) => { if (e.target.closest('[data-close]')) closeSheet(); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSheet(); });
+}
+
+export const icon = (name, cls = 'ic') => `<svg class="${cls}"><use href="#i-${name}"/></svg>`;

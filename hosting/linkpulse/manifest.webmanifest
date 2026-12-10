@@ -1,0 +1,13 @@
+{
+  "name": "LinkPulse: SG–MY crossing",
+  "short_name": "LinkPulse",
+  "description": "Which Singapore–Johor crossing to take now, when to go, live map and cameras. Design preview.",
+  "start_url": "./#/overview",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#eef3f8",
+  "theme_color": "#cfe3f7",
+  "icons": [
+    { "src": "img/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

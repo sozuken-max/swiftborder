@@ -2,6 +2,10 @@
 
 Repo and deploy changes that are not worth repeating in long-lived READMEs. For what is live in GCP, query project `swiftborder` and refresh [docs/inventory.md](docs/inventory.md).
 
+## 2026-12-10 (hosting: LinkPulse mobile preview at /linkpulse/)
+
+- `hosting/linkpulse/`: new self-contained mobile front end (Overview, Forecast, Map, Cameras, Trips), served by the existing Firebase site at `/linkpulse/` with no `firebase.json` change. It only reads the public feeds the classic page reads (`traffic-24h.json`, `route-map-tomtom.json`, forecast-api `?curve` and `?baseline`, data.gov.sg cameras); it does not call `?advice` or swiftbackend and writes nothing to GCP. Trip tracking, trip history and alerts are browser-only sample/preview features and are labelled so. See [hosting/linkpulse/README.md](hosting/linkpulse/README.md).
+
 ## 2026-12-10 (TomTom: live traffic times the route but no longer chooses it)
 
 - `gmapfetcher/` 1.9.3: TomTom's `calculateRoute` is called with `traffic=false` (was `true`). TomTom picks the road on usual speeds, so a jam cannot send a route off the roads it measures; the travel time, delay, jams and per-point times in the reply are still live. On 2026-12-10, `traffic=true` sent `mandai_to_shell_jb` 9,095 m round the BKE jam (45 min, stored as `OFF_ROUTE`); `traffic=false` kept it on its 7,169 m (53 min, 35 min delay). Back-to-back, `jb_to_woodlands` had the same 18 min delay, 1,992 m of traffic and the same three jams with either value; both lines keep to the car lanes in both checkpoints (checked against OpenStreetMap).
