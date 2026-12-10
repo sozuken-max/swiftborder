@@ -3,22 +3,24 @@
 // expands it to the full window, where it can be zoomed and panned (never outside its routes) and the last few
 // hours played back.
 //
-// Each direction is drawn as a few sections cut at its checkpoints: the road before the first checkpoint, the
-// first checkpoint, the road between, the second checkpoint, the road after. A road that ends at a checkpoint
-// gets at most two colours: the queue that ends at the checkpoint and the moving traffic behind it. A checkpoint
-// and the road after the last one get one colour each. A banner on each line names its direction and trip time;
-// clicking one on the open map greys out the other direction.
+// The line is TomTom's: each stretch between two of its speed changes in its own speed colour, so a queue that
+// crawls at the checkpoint and moves faster further back reads that way, as on Google's map. Two tidy-ups only:
+// stretches under CFG.minStretchM are folded into their longer neighbour (whole-second rounding blips), and
+// neighbours in the same colour are joined. A queue gets a light edge along its length. A banner on each line
+// names its direction and trip time; clicking one on the open map greys out the other direction.
 //
-// On the open map each direction also reads as two legs, up to and through each checkpoint. Each leg has one
-// label, fixed beside its checkpoint's entrance (its queue: length, speed, minutes in it), and tapping the label
+// Each direction reads as two legs: from the start to the first checkpoint's exit, then on to the end. Each leg
+// has one label beside its checkpoint's entrance (its queue: length, speed, minutes in it), and tapping the label
 // or the line opens a card with the leg's minutes now and one bar per reading over the window.
 //
-// Data: route-map-tomtom.json, written by gmapfetcher every run (services/gmapfetcher/routemap.js): per route the
-// newest route line, its checkpoints as shares of the route, and every reading of the last ROUTE_MAP_HOURS.
-// Its times and speeds are already calibrated by the fetcher (services/gmapfetcher/calibration.js): TomTom's time
-// scaled toward checkpoint.sg's crossing times, the extra time drawn as a longer and slower queue behind each
-// checkpoint (or as time inside it when there is no queue), so the stretches add up to the total. This file does no calibration
-// of its own; it draws what the file holds. sec_raw is TomTom's own.
+// Queues are not worked out here. The fetcher (services/gmapfetcher/routemap.js queuesOf) takes them from
+// TomTom's own jam sections: the jam that ends at a checkpoint, counted through the booths and cut at the leg's
+// start; other jams come as `slow`. A display rule on TomTom's data, not a measured queue (docs/findings.md).
+//
+// Data: route-map-tomtom.json, written by gmapfetcher every run: per route the newest route line, its
+// checkpoints as shares of the route, and every reading of the last ROUTE_MAP_HOURS. Its times and speeds go
+// through the fetcher's calibration (services/gmapfetcher/calibration.js; off since 2026-12-10, so TomTom's own).
+// This file does no calibration of its own; it draws what the file holds. sec_raw is TomTom's own.
 // Base map: OpenFreeMap vector tiles (OpenStreetMap data, no key), drawn by MapLibre GL in a dark style of our own.
 // Loaded after app.js and uses its congestionLevel() for the minutes, so colours match the summary cards.
 
@@ -44,22 +46,12 @@
         edgePadPx: 14,              // room between the routes and the header or footer
         sidePx: 16,
         maxZoom: 18,
-        // Colour is a part's average speed (its length over its time): green from `fast`, yellow from `slow`, orange
-        // from `crawl`, red below; maroon below `stopped` is drawn but not in the legend. On a road into a checkpoint
-        // anything not green is the queue (CFG.queue), so the road is green behind the queue and the queue's colour
-        // is its speed; one colour all along means back to back. A checkpoint and the road after the last are one
-        // colour each, their speed.
+        // Colour is speed: green from `fast`, yellow from `slow`, orange from `crawl`, red below; maroon below
+        // `stopped` is drawn but not in the legend. The same scale everywhere: roads, queues and checkpoints.
         colours: { fast: '#22c98a', slow: '#f3c445', crawl: '#f0643a', jam: '#d01c36', stopped: '#7a0a1c' },
         speedKmh: { fast: 30, slow: 20, crawl: 10, stopped: 3 },
-        // The queue on a road into a checkpoint (`roles`: the road before the first checkpoint, and the road between
-        // the two, the Causeway or the Second Link). Slower than speedKmh.fast is queueing, so a queue is never green.
-        // Walking back from the checkpoint, the queue reaches as far back as there is more slow road than fast in it:
-        // a short fast gap inside a long queue stays in, a slow patch behind a longer fast stretch does not (it is
-        // drawn green, with the rest of the road behind the queue, and named on the leg's card). A queue shorter than
-        // `minM` is not one. A queue that fills `backToBack` of its road or more is "back to back": on the road
-        // between, it reaches back to the first checkpoint, so a wait there is likely tail-back from the second.
-        // A display rule, not a measured queue (docs/findings.md).
-        queue: { roles: ['approach', 'between'], minM: 100, backToBack: 0.9 },
+        minStretchM: 60,            // shorter TomTom stretches are folded into their longer neighbour on the line
+        queueEdge: '#e9eef3',       // a queue's casing: a light edge along it, in place of the dark one
         bannerAt: [0.15, 0.25, 0.08, 0.35, 0.45, 0.55], // shares of the route tried for its banner, first that fits
         chipBackM: [0, 250, 500, 800, 1200, 1700], // a leg's label sits beside its checkpoint's entrance, or this far back
         barColours: { moving: '#46525e', cp: '#8794a1', after: '#313b45' }, // the leg card's bars, after the queue
@@ -170,8 +162,7 @@
     const overlaps = (r, list) => list.some((o) => r.left < o.right && r.right > o.left && r.top < o.bottom && r.bottom > o.top);
 
     // A route's sections, cut at its checkpoints in route order. `role` is `approach` (road before the first
-    // checkpoint), `cp`, `between` (road from one checkpoint to the next) or `after`; the two roads that end at a
-    // checkpoint may hold a queue (CFG.queue.roles), the others are one colour.
+    // checkpoint), `cp`, `between` (road from one checkpoint to the next) or `after`. The legs are built from them.
     function sectionsOf(route) {
         const zones = [...route.zones].sort((a, b) => a.from - b.from);
         const out = [];
@@ -186,7 +177,7 @@
         return out;
     }
 
-    // One part's length, time and speed from a reading's stretches between two shares.
+    // One part's length, time and speed from a reading's stretches between two shares; null when empty.
     function partOf(reading, metresLong, from, to, kind) {
         let len = 0, sec = 0;
         for (const [f0, f1, kmh] of reading.segs) {
@@ -197,61 +188,46 @@
         }
         return len ? { from, to, kind, len, sec, kmh: (len / sec) * 3.6 } : null;
     }
+    const secOf = (reading, metresLong, from, to) => partOf(reading, metresLong, from, to)?.sec || 0;
 
-    const isQueueRoad = (section) => CFG.queue.roles.includes(section.role);
-
-    // A section in one reading: its parts (on a road into a checkpoint, the moving road and the queue that ends at
-    // the checkpoint; otherwise one part), the queue if any, whether it is back to back, how much slow road lies
-    // behind the queue, and the section's time. Null without a reading.
-    function sectionNow(section, reading, metresLong) {
-        if (!reading) return null;
-        let parts;
-        let slowBehind = 0;
-        if (!isQueueRoad(section)) {
-            const p = partOf(reading, metresLong, section.from, section.to, section.role === 'cp' ? 'cp' : 'road');
-            parts = p ? [p] : [];
-        } else {
-            const pieces = reading.segs
-                .map(([f0, f1, kmh]) => [Math.max(f0, section.from), Math.min(f1, section.to), kmh])
-                .filter(([a, b]) => b > a);
-            // The best stretch ending at the checkpoint: slow metres count for it, fast metres against.
-            let q = section.to;
-            let score = 0;
-            let best = 0;
-            for (let k = pieces.length - 1; k >= 0; k--) {
-                const [a, b, kmh] = pieces[k];
-                score += (kmh < CFG.speedKmh.fast ? 1 : -1) * (b - a);
-                if (score > best) { best = score; q = a; }
-            }
-            if ((section.to - q) * metresLong < CFG.queue.minM) q = section.to;
-            for (const [a, b, kmh] of pieces) if (kmh < CFG.speedKmh.fast && b <= q) slowBehind += (b - a) * metresLong;
-            parts = [
-                q > section.from ? partOf(reading, metresLong, section.from, q, 'moving') : null,
-                q < section.to ? partOf(reading, metresLong, q, section.to, 'queue') : null,
-            ].filter(Boolean);
+    // The line for one reading: [from, to, colour] runs in route order. Each TomTom stretch keeps its own speed;
+    // one shorter than CFG.minStretchM is folded into its longer neighbour (their length over their time), then
+    // neighbours in the same colour are joined.
+    function runsOf(reading, metresLong) {
+        const p = reading.segs.filter(([a, b]) => b > a).map(([a, b, kmh]) => {
+            const len = (b - a) * metresLong;
+            return { a, b, len, sec: len / (Math.max(kmh, 0.5) / 3.6) };
+        });
+        for (;;) {
+            if (p.length < 2) break;
+            let k = -1;
+            for (let i = 0; i < p.length; i++) if (p[i].len < CFG.minStretchM && (k < 0 || p[i].len < p[k].len)) k = i;
+            if (k < 0) break;
+            const j = k === 0 ? 1 : k === p.length - 1 ? k - 1 : (p[k - 1].len >= p[k + 1].len ? k - 1 : k + 1);
+            const [x, y] = j < k ? [j, k] : [k, j];
+            p.splice(x, 2, { a: p[x].a, b: p[y].b, len: p[x].len + p[y].len, sec: p[x].sec + p[y].sec });
         }
-        if (!parts.length) return null;
-        const queue = parts.find((p) => p.kind === 'queue') || null;
-        return {
-            parts,
-            queue,
-            slowBehind,
-            backToBack: !!queue && queue.to - queue.from >= CFG.queue.backToBack * (section.to - section.from),
-            sec: parts.reduce((n, p) => n + p.sec, 0),
-            kmh: (parts.reduce((n, p) => n + p.len, 0) / parts.reduce((n, p) => n + p.sec, 0)) * 3.6,
-        };
+        const runs = [];
+        for (const q of p) {
+            const c = speedColour((q.len / q.sec) * 3.6);
+            const last = runs[runs.length - 1];
+            if (last && last[2] === c && q.a - last[1] < 1e-6) last[1] = q.b;
+            else runs.push([q.a, q.b, c]);
+        }
+        return runs;
     }
+    function colourAt(runs, x) {
+        for (const [a, b, c] of runs) if (x >= a && x < b) return c;
+        return null;
+    }
+
     function speedColour(kmh) {
         const C = CFG.colours, T = CFG.speedKmh;
         return kmh >= T.fast ? C.fast : kmh >= T.slow ? C.slow : kmh >= T.crawl ? C.crawl : kmh >= T.stopped ? C.jam : C.stopped;
     }
-    // A part's colour. The road behind a queue is green (it is not queueing); a queue is never green, even where
-    // a fast gap inside it lifts its average to the green line.
-    function partColour(p) {
-        if (p.kind === 'moving') return CFG.colours.fast;
-        if (p.kind === 'queue') return speedColour(Math.min(p.kmh, CFG.speedKmh.fast - 0.1));
-        return speedColour(p.kmh);
-    }
+    // A queue's colour (its average speed) for its label and bar. A queue is TomTom's jam, so it is never shown
+    // green, even where a faster stretch inside it lifts its average to the green line.
+    const queueColour = (q) => speedColour(Math.min(q.kmh, CFG.speedKmh.fast - 0.1));
     const kmText = (m) => `${(m / 1000).toFixed(1)} km`;
 
     // ── Base map style (dark, OpenMapTiles schema) ─────────────────────────
@@ -346,12 +322,14 @@
         const foot = el('div', 'rm-foot');
         const legend = el('div', 'rm-legend');
         const T = CFG.speedKmh;
-        legend.setAttribute('aria-label', 'Colour is speed');
+        legend.setAttribute('aria-label', 'Colour is speed; a light edge marks a queue');
         for (const [k, text] of [['fast', `${T.fast}+`], ['slow', `${T.slow}–${T.fast}`], ['crawl', `${T.crawl}–${T.slow}`], ['jam', `<${T.crawl} km/h`]]) {
             const i = el('i');
             i.style.background = CFG.colours[k];
             legend.append(i, el('span', null, text));
         }
+        const qi = el('i', 'rm-legend-q');
+        legend.append(qi, el('span', null, 'queue'));
         const hint = el('span', 'rm-hint', 'Tap to explore');
         const controls = el('div', 'rm-controls');
         const play = el('button', 'rm-play', 'Play');
@@ -483,7 +461,7 @@
             // stay visible. Hidden while playing.
             const halo = ['interpolate', ['exponential', 1.5], ['zoom'], 10, 18, 13, 22, 15, 28, 18, 40];
             map.addLayer({ id: 'rm-sel', type: 'line', source: 'sel', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#ffffff', 'line-opacity': 0.75, 'line-blur': 4, 'line-width': halo, 'line-offset': offset } }, firstLabel);
-            map.addLayer({ id: 'rm-case', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#05080b', 'line-width': casing, 'line-offset': offset, 'line-opacity': ['get', 'o'] } }, firstLabel);
+            map.addLayer({ id: 'rm-case', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': ['case', ['get', 'q'], CFG.queueEdge, '#05080b'], 'line-width': casing, 'line-offset': offset, 'line-opacity': ['get', 'o'] } }, firstLabel);
             map.addLayer({ id: 'rm-line', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': ['get', 'c'], 'line-width': width, 'line-offset': offset, 'line-opacity': ['get', 'o'] } }, firstLabel);
             st.ready = true;
             drawBanners(st);
@@ -498,8 +476,8 @@
             const f = map.queryRenderedFeatures([[x - 8, y - 8], [x + 8, y + 8]], { layers: ['rm-line'] })[0];
             if (!f) return closeCard(st);
             const r = st.routes[f.properties.r];
-            const li = r ? r.legs.findIndex((l) => l.idx.includes(f.properties.s)) : -1;
-            if (li >= 0) openCard(st, f.properties.r, li);
+            const li = f.properties.l;
+            if (r && r.legs[li]) openCard(st, f.properties.r, li);
         });
         map.on('mouseenter', 'rm-line', () => { if (st.open) map.getCanvas().style.cursor = 'pointer'; });
         map.on('mouseleave', 'rm-line', () => { map.getCanvas().style.cursor = ''; });
@@ -633,8 +611,9 @@
     }
 
     // ── Legs ────────────────────────────────────────────────────────────────
-    // Each direction reads as two legs: up to and through its first checkpoint, then on through the second to the
-    // end. A leg has one label, fixed beside its checkpoint's entrance (its queue), and a card with its minutes.
+    // Each direction reads as two legs: from the start to the first checkpoint's exit, then on through the second
+    // to the end. A leg has one label, fixed beside its checkpoint's entrance (its queue), and a card with its
+    // minutes. `cp` is the leg's checkpoint section (null for a leg without one).
     function legsOf(route) {
         const secs = route.sections;
         const cps = secs.map((s, i) => (s.role === 'cp' ? i : -1)).filter((i) => i >= 0);
@@ -643,12 +622,11 @@
         return [secs.map((_, i) => i).filter((i) => i <= cut), secs.map((_, i) => i).filter((i) => i > cut)]
             .filter((idx) => idx.length)
             .map((idx, li) => {
-                const cp = idx.map((i) => secs[i]).find((x) => x.role === 'cp');
-                const qi = idx.find((i) => isQueueRoad(secs[i]));
+                const cp = idx.map((i) => secs[i]).find((x) => x.role === 'cp') || null;
                 const from = secs[idx[0]].from;
                 const to = secs[idx[idx.length - 1]].to;
                 return {
-                    idx, qi: qi ?? null, from, to,
+                    idx, cp, from, to,
                     anchor: cp ? cp.from : (from + to) / 2,
                     title: cp ? `Through ${cp.name}` : 'The rest of the way',
                     head: cp && CHECKPOINT_COUNTRY[cp.name] ? `${CHECKPOINT_COUNTRY[cp.name]} clearance` : cp ? cp.name : 'The rest of the way',
@@ -656,6 +634,7 @@
                 };
             });
     }
+    const legAt = (route, x) => Math.max(0, route.legs.findIndex((l) => x >= l.from && x < l.to));
 
     // Whole minutes that add up: `secs` shared out over `total` minutes by largest remainder, so a leg's parts add
     // up to the leg and the legs to the trip time on the banner.
@@ -669,31 +648,60 @@
         return out;
     }
 
-    // One frame worked out once: per route, each section now (for the line) and each leg's queue and minutes.
+    // One frame worked out once: per route, the line's speed runs, the queues, and each leg's queue and minutes.
+    // A leg's minutes: its queue (through the booths where TomTom's jam runs through them), the road into the
+    // checkpoint outside the queue ("moving"), the checkpoint outside the queue, and the road after it.
     function frameData(st, idx) {
         if (st.cache[idx]) return st.cache[idx];
         const frame = st.frames[idx];
         const out = st.routes.map((r, ri) => {
             const reading = frame?.readings[ri];
-            if (!reading) return { nows: [], legs: r.legs.map(() => null) };
+            if (!reading) return { runs: [], queues: [], legs: r.legs.map(() => null) };
             const metresLong = reading.distance_m || r.len;
-            const nows = r.sections.map((sec) => sectionNow(sec, reading, metresLong));
-            const legSec = r.legs.map((leg) => leg.idx.reduce((n, i) => n + (nows[i]?.sec || 0), 0));
-            const legMin = splitMinutes(legSec, Math.round((reading.sec ?? legSec.reduce((a, b) => a + b, 0)) / 60));
-            // A leg's minutes: the queue into its checkpoint, the moving traffic on that road behind the queue (all of
-            // the road when there is no queue), the checkpoint, and on the second leg the road after it.
-            const legs = r.legs.map((leg, li) => {
-                const q = leg.qi != null ? nows[leg.qi] : null;
-                const queue = q?.queue || null;
-                const moving = q?.parts.find((p) => p.kind === 'moving') || null;
-                const qSec = queue ? queue.sec : 0;
-                const movSec = moving ? moving.sec : 0;
-                const cpSec = leg.idx.filter((i) => r.sections[i].role === 'cp').reduce((n, i) => n + (nows[i]?.sec || 0), 0);
-                const afterSec = leg.idx.filter((i) => i !== leg.qi && r.sections[i].role !== 'cp').reduce((n, i) => n + (nows[i]?.sec || 0), 0);
-                const [qMin, movMin, cpMin, afterMin] = splitMinutes([qSec, movSec, cpSec, afterSec], legMin[li]);
-                return { min: legMin[li], queue, moving, slowBehind: q?.slowBehind || 0, backToBack: !!q?.backToBack, qSec, movSec, cpSec, afterSec, qMin, movMin, cpMin, afterMin };
+            const known = Array.isArray(reading.queues); // a file from before the fetcher sent queues
+            const queues = known ? reading.queues : [];
+            const sec = (a, b) => secOf(reading, metresLong, a, b);
+            const parts = r.legs.map((leg) => {
+                if (!leg.cp) return { q: null, qSec: 0, movSec: 0, cpSec: 0, afterSec: sec(leg.from, leg.to) };
+                const cp = leg.cp;
+                const q = queues.find((x) => x.cp === cp.name) || null;
+                const outsideQ = (a, b) => sec(a, b) - (q ? sec(Math.max(a, q.from), Math.min(b, q.to)) : 0);
+                return {
+                    q,
+                    qSec: q ? sec(q.from, q.to) : 0,
+                    movSec: outsideQ(leg.from, cp.from),
+                    cpSec: outsideQ(cp.from, cp.to),
+                    afterSec: outsideQ(cp.to, leg.to),
+                };
             });
-            return { nows, legs };
+            const legSec = parts.map((p) => p.qSec + p.movSec + p.cpSec + p.afterSec);
+            const legMin = splitMinutes(legSec, Math.round((reading.sec ?? legSec.reduce((a, b) => a + b, 0)) / 60));
+            const legs = r.legs.map((leg, li) => {
+                const { q, qSec, movSec, cpSec, afterSec } = parts[li];
+                const [qMin, movMin, cpMin, afterMin] = splitMinutes([qSec, movSec, cpSec, afterSec], legMin[li]);
+                const queue = q ? partOf(reading, metresLong, q.from, q.to, 'queue') : null;
+                const cp = leg.cp;
+                const road = cp ? partOf(reading, metresLong, leg.from, cp.from, 'road') : null;
+                const inCpM = q && cp ? Math.max(0, Math.min(q.to, cp.to) - Math.max(q.from, cp.from)) * metresLong : 0;
+                // TomTom's other jams in this leg, and where they are: behind the queue, before the checkpoint,
+                // inside it or after it.
+                const slow = (reading.slow || []).map(([a, b]) => [Math.max(a, leg.from), Math.min(b, leg.to)])
+                    .filter(([a, b]) => b > a)
+                    .map(([a, b]) => {
+                        const p = partOf(reading, metresLong, a, b, 'slow');
+                        let where = 'after the checkpoint';
+                        if (cp && b <= cp.from + 1e-6) {
+                            const ref = q && q.from >= b ? q.from : cp.from;
+                            where = `${kmText((ref - b) * metresLong)} ${ref === cp.from ? 'before the checkpoint' : 'behind the queue'}`;
+                        } else if (cp && a < cp.to) where = 'inside the checkpoint';
+                        return p ? { len: p.len, kmh: p.kmh, where } : null;
+                    }).filter(Boolean);
+                return {
+                    min: legMin[li], known, queue, road, back: !!q?.back, inCpM, slow,
+                    qSec, movSec, cpSec, afterSec, qMin, movMin, cpMin, afterMin,
+                };
+            });
+            return { runs: runsOf(reading, metresLong), queues, legs };
         });
         st.cache[idx] = out;
         return out;
@@ -701,25 +709,28 @@
 
     const minsText = (min, sec) => (min > 0 ? `${min} min` : sec > 0 ? '<1 min' : '0 min');
     // A leg's label: its queue's length, speed and minutes in it; with no queue, the length of the road into the
-    // checkpoint and its minutes (no speed: a slow patch far back can put its average under the green line).
-    function queueText(L) {
+    // checkpoint and its minutes (no speed: a slow patch can put its average under the green line).
+    const queueWord = (L, li) => (L.back && li ? 'Back to back' : 'Queue');
+    function queueText(L, li) {
         if (!L) return 'No reading';
-        if (!L.queue) return L.moving ? `No queue · ${kmText(L.moving.len)} · ${minsText(L.movMin, L.movSec)}` : 'No queue';
-        return `${L.backToBack ? 'Back to back' : 'Queue'} ${kmText(L.queue.len)} · ${Math.round(L.queue.kmh)} km/h · ${minsText(L.qMin, L.qSec)}`;
+        if (!L.known) return 'Queue not in this reading';
+        if (!L.queue) return L.road ? `No queue · ${kmText(L.road.len)} · ${minsText(L.movMin, L.movSec)}` : 'No queue';
+        return `${queueWord(L, li)} ${kmText(L.queue.len)} · ${Math.round(L.queue.kmh)} km/h · ${minsText(L.qMin, L.qSec)}`;
     }
     // The same on a label, over two lines under its header: what the queue is and how long, then its speed and
     // minutes (with no queue, the road's length and minutes).
-    function chipLines(L) {
+    function chipLines(L, li) {
         if (!L) return ['No reading', ''];
-        if (!L.queue) return ['No queue', L.moving ? `${kmText(L.moving.len)} · ${minsText(L.movMin, L.movSec)}` : ''];
-        return [`${L.backToBack ? 'Back to back' : 'Queue'} ${kmText(L.queue.len)}`, `${Math.round(L.queue.kmh)} km/h · ${minsText(L.qMin, L.qSec)}`];
+        if (!L.known) return ['Queue not in', 'this reading'];
+        if (!L.queue) return ['No queue', L.road ? `${kmText(L.road.len)} · ${minsText(L.movMin, L.movSec)}` : ''];
+        return [`${queueWord(L, li)} ${kmText(L.queue.len)}`, `${Math.round(L.queue.kmh)} km/h · ${minsText(L.qMin, L.qSec)}`];
     }
     const focusOf = (st) => (st.sel ? st.sel.dir : st.focus);
     // While playing, an open card neither outlines its leg nor greys the other direction, so the whole map plays;
     // a direction focused with its banner stays focused.
     const shownFocus = (st) => (st.timer ? st.focus : focusOf(st));
     // A label's border: the queue's speed colour, green with no queue (good news), plain with no reading.
-    const chipColour = (L) => (!L ? '' : L.queue ? partColour(L.queue) : CFG.colours.fast);
+    const chipColour = (L) => (!L || !L.known ? '' : L.queue ? queueColour(L.queue) : CFG.colours.fast);
 
     // ── One frame ───────────────────────────────────────────────────────────
     function showFrame(st, idx) {
@@ -751,7 +762,7 @@
         st.when.textContent = `${label}${ago > 0 ? ` (${agoText(ago)})` : ''}`;
         if (!st.ready) return;
         const focus = shownFocus(st);
-        drawLines(st, blend(lineModel(st, frameData(st, a), focus), lineModel(st, frameData(st, b), focus), f));
+        drawLines(st, frameData(st, a), frameData(st, b), f, focus);
         if (!changed) return;
         renderBanners(st, st.frames[idx]);
         st.map.setLayoutProperty('rm-sel', 'visibility', st.timer ? 'none' : 'visible');
@@ -760,51 +771,56 @@
     }
 
     // ── Lines, and the blend between readings ───────────────────────────────
-    // A section drawn as where its queue starts (`q`, a share; its end when there is no queue), the colour behind
-    // the queue and the queue's colour. Sections without a queue are one colour, `move`.
-    function lineModel(st, data, focus) {
-        return st.routes.map((r, ri) => {
-            const dim = !!focus && focus !== r.direction;
-            return r.sections.map((sec, si) => {
-                const now = data[ri].nows[si];
-                if (!now) return null;
-                const queue = now.queue;
-                const moving = now.parts.find((p) => p.kind !== 'queue');
-                const colour = (p) => (dim ? desaturate(partColour(p)) : partColour(p));
-                return { q: queue ? queue.from : sec.to, move: moving ? colour(moving) : null, queue: queue ? colour(queue) : null, o: 1 };
-            });
-        });
+    // The line between two readings, a share `f` of the way from frame data `A` to `B` (f = 0: A as it is). Cut at
+    // every change of colour in either reading, every leg end and every queue end; each piece takes the two
+    // readings' colours at its middle, blended round the hue circle (green turns red by way of yellow and orange).
+    // A queue's ends slide from one reading's place to the next: a new queue grows back from its front, a clearing
+    // one shrinks into it. Pieces with the same colour, leg and queue edge are joined.
+    function queuesBetween(qa, qb, f) {
+        const out = [];
+        for (const cpName of new Set([...qa, ...qb].map((q) => q.cp))) {
+            const a = qa.find((q) => q.cp === cpName);
+            const b = qb.find((q) => q.cp === cpName);
+            const A = a || { from: b.to, to: b.to };
+            const B = b || { from: a.to, to: a.to };
+            const from = A.from + (B.from - A.from) * f;
+            const to = A.to + (B.to - A.to) * f;
+            if (to - from > 1e-6) out.push([from, to]);
+        }
+        return out;
     }
-    function drawLines(st, model) {
-        st.shown = model;
+    function drawLines(st, A, B, f, focus) {
         const features = [];
-        st.routes.forEach((r, ri) => r.sections.forEach((sec, si) => {
-            const m = model[ri]?.[si];
-            if (!m) return;
-            const add = (from, to, c) => {
-                if (to - from > 1e-6 && c) features.push({ type: 'Feature', properties: { c, o: m.o, r: ri, s: si }, geometry: { type: 'LineString', coordinates: slice(r, from, to) } });
-            };
-            add(sec.from, m.q, m.move);
-            add(m.q, sec.to, m.queue);
-        }));
+        st.routes.forEach((r, ri) => {
+            const a = A[ri], b = B[ri];
+            const runsA = a?.runs || [], runsB = b?.runs || [];
+            if (!runsA.length && !runsB.length) return;
+            const t = f <= 0 || !runsB.length ? 0 : f >= 1 || !runsA.length ? 1 : f;
+            const queues = queuesBetween(a?.queues || [], b?.queues || [], t);
+            const cuts = new Set([0, 1]);
+            for (const [x, y] of [...runsA, ...runsB]) { cuts.add(x); cuts.add(y); }
+            for (const leg of r.legs) { cuts.add(leg.from); cuts.add(leg.to); }
+            for (const [x, y] of queues) { cuts.add(x); cuts.add(y); }
+            const xs = [...cuts].filter((x) => x >= 0 && x <= 1).sort((p, q) => p - q);
+            const dim = !!focus && focus !== r.direction;
+            let cur = null;
+            const flush = () => { if (cur) features.push({ type: 'Feature', properties: { c: cur.c, o: 1, r: ri, l: cur.l, q: cur.q }, geometry: { type: 'LineString', coordinates: slice(r, cur.from, cur.to) } }); };
+            for (let k = 1; k < xs.length; k++) {
+                const x0 = xs[k - 1], x1 = xs[k];
+                if (x1 - x0 < 1e-6) continue;
+                const m = (x0 + x1) / 2;
+                const ca = colourAt(runsA, m), cb = colourAt(runsB, m);
+                let c = t <= 0 ? ca : t >= 1 ? cb : mixColour(ca || cb, cb || ca, t);
+                if (!c) { flush(); cur = null; continue; }
+                if (dim) c = desaturate(c);
+                const l = legAt(r, m);
+                const q = !dim && queues.some(([u, v]) => m >= u && m < v);
+                if (cur && cur.c === c && cur.l === l && cur.q === q && Math.abs(cur.to - x0) < 1e-6) cur.to = x1;
+                else { flush(); cur = { from: x0, to: x1, c, l, q }; }
+            }
+            flush();
+        });
         st.map.getSource('route').setData({ type: 'FeatureCollection', features });
-    }
-    // Between two readings, a share `f` of the way: each queue's start slides from where it is in one to where it
-    // is in the other (a new queue grows back from its checkpoint, a clearing one shrinks into it) and colours
-    // blend round the hue circle, so green turns red by way of yellow and orange.
-    function blend(from, to, f) {
-        if (f <= 0) return from;
-        if (f >= 1) return to;
-        return to.map((sections, ri) => sections.map((b, si) => {
-            const a = from[ri]?.[si];
-            if (!a || !b) return b || a;
-            return {
-                q: a.q + (b.q - a.q) * f,
-                move: mixColour(a.move || b.move, b.move || a.move, f),
-                queue: mixColour(a.queue || b.queue, b.queue || a.queue, f),
-                o: a.o + (b.o - a.o) * f,
-            };
-        }));
     }
     const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     // Blend two hex colours in HSL, the short way round the hue circle: green to red passes yellow and orange.
@@ -840,7 +856,7 @@
         for (const c of st.chips) c.marker.remove();
         st.chips = [];
         st.routes.forEach((r, ri) => r.legs.forEach((leg, li) => {
-            if (leg.qi == null) return; // a leg with no road into a checkpoint has no queue to show
+            if (!leg.cp) return; // a leg without a checkpoint has no queue to show
             const btn = el('button', 'rm-chip');
             btn.type = 'button';
             btn.style.setProperty('--d', DIRS[r.direction]?.color || '#fff');
@@ -875,7 +891,7 @@
             const shown = [c.main.textContent, c.sub.textContent];
             const widest = ['', ''];
             for (let i = 0; i < st.frames.length; i++) {
-                chipLines(frameData(st, i)[c.ri].legs[c.li]).forEach((t, k) => { if (t.length > widest[k].length) widest[k] = t; });
+                chipLines(frameData(st, i)[c.ri].legs[c.li], c.li).forEach((t, k) => { if (t.length > widest[k].length) widest[k] = t; });
             }
             c.main.textContent = widest[0];
             c.sub.textContent = widest[1] || '\u00a0';
@@ -911,7 +927,7 @@
     function renderChips(st, data, focus) {
         for (const c of st.chips) {
             const L = data[c.ri].legs[c.li];
-            const [main, sub] = chipLines(L);
+            const [main, sub] = chipLines(L, c.li);
             c.main.textContent = main;
             c.sub.textContent = sub || '\u00a0';
             c.btn.style.setProperty('--q', chipColour(L));
@@ -920,7 +936,7 @@
             const on = !!st.sel && st.sel.ri === c.ri && st.sel.li === c.li;
             c.btn.classList.toggle('rm-chip--on', on);
             c.btn.setAttribute('aria-expanded', String(on));
-            c.btn.setAttribute('aria-label', `${DIRS[c.dir]?.label || ''}, ${c.leg.head}: ${queueText(L)}. Show minutes over time.`);
+            c.btn.setAttribute('aria-label', `${DIRS[c.dir]?.label || ''}, ${c.leg.head}: ${queueText(L, c.li)}. Show minutes over time.`);
         }
     }
 
@@ -965,7 +981,7 @@
         x.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
         x.addEventListener('click', () => closeCard(st));
         head.append(title, x);
-        const q = el('p', `rm-leg-q${L ? '' : ' rm-chip--none'}`, queueText(L));
+        const q = el('p', `rm-leg-q${L ? '' : ' rm-chip--none'}`, queueText(L, li));
         q.style.setProperty('--q', chipColour(L));
         card.replaceChildren(head, q);
         if (!L) return;
@@ -979,15 +995,18 @@
             k.append(i, `${name} `, el('b', null, minsText(min, sec)));
             keys.append(k);
         };
-        if (L.queue) key(partColour(L.queue), 'Queue', L.qMin, L.qSec);
+        if (L.queue) key(queueColour(L.queue), 'Queue', L.qMin, L.qSec);
         if (L.movSec) key(CFG.barColours.moving, 'Moving', L.movMin, L.movSec);
         if (L.cpSec) key(CFG.barColours.cp, 'Checkpoint', L.cpMin, L.cpSec);
         if (L.afterSec) key(CFG.barColours.after, 'Road after', L.afterMin, L.afterSec);
         card.append(keys);
-        if (L.slowBehind >= CFG.queue.minM) {
-            card.append(el('p', 'rm-leg-note', `Further back, ${kmText(L.slowBehind)} is also under ${CFG.speedKmh.fast} km/h, but more of the road between it and the checkpoint is faster, so it is not counted as queue; its minutes are in Moving.`));
+        if (L.queue && L.inCpM >= 50) {
+            card.append(el('p', 'rm-leg-note', `${kmText(L.inCpM)} of the queue is inside the checkpoint: TomTom's jam runs on through the booths.`));
         }
-        if (L.backToBack) {
+        for (const x of L.slow.slice(0, 2)) {
+            card.append(el('p', 'rm-leg-note', `TomTom also has a ${kmText(x.len)} jam at ${Math.round(x.kmh)} km/h, ${x.where}. It is not counted as this queue.`));
+        }
+        if (L.back) {
             card.append(el('p', 'rm-leg-note', li
                 ? 'The queue fills the road back to the first checkpoint, so a wait there is likely tail-back from this one.'
                 : 'The queue reaches the start of the line, so it may be longer than shown.'));
@@ -1030,11 +1049,11 @@
             const bx = L0 + slot * i + (slot - bw) / 2;
             g.append(make('rect', { x: L0 + slot * i, y: 0, width: slot, height: H, fill: 'transparent' }));
             const t = st.frames[i].t;
-            g.append(make('title', {}, x ? `${clockOf(t)}: ${minsText(x.min, 1)}, ${queueText(x)}` : `${clockOf(t)}: no reading`));
+            g.append(make('title', {}, x ? `${clockOf(t)}: ${minsText(x.min, 1)}, ${queueText(x, li)}` : `${clockOf(t)}: no reading`));
             if (x) {
                 let base = 0;
                 const B = CFG.barColours;
-                for (const [sec, colour] of [[x.qSec, x.queue ? partColour(x.queue) : null], [x.movSec, B.moving], [x.cpSec, B.cp], [x.afterSec, B.after]]) {
+                for (const [sec, colour] of [[x.qSec, x.queue ? queueColour(x.queue) : null], [x.movSec, B.moving], [x.cpSec, B.cp], [x.afterSec, B.after]]) {
                     if (!sec || !colour) continue;
                     const m = sec / 60;
                     g.append(make('rect', { x: bx, y: y(base + m), width: bw, height: Math.max(0.5, y(base) - y(base + m)), fill: colour }));

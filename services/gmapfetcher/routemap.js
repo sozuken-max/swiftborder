@@ -8,7 +8,9 @@
 // BigQuery keeps each reply as sent (points.js). This file derives, for the website only:
 //   shape     the newest reading's route line, [lat, lng] at 5 decimals (about 1 m)
 //   zones     each checkpoint as a share of the route, from routes.js `checkpoints` placed on that line
-//   readings  per run: total, free-flow and typical times, the live speed between progress entries, and jams
+//   readings  per run: total, free-flow and typical times, the live speed between progress entries, jams, and
+//             each checkpoint's queue (queuesOf: TomTom's jams, cut at each leg) and the jams that are not one
+//             (slowdownsOf)
 // Positions are shares of the route (0 at the start, 1 at the end), not metres or point indexes: TomTom's line
 // changes a little between replies (125-200 points, a few metres), and a share puts every reading on the
 // newest line without matching points.
@@ -64,6 +66,70 @@ export function nearestShare(points, cum, p) {
     if (d < best.d) best = { d, at: cum[k - 1] + t * (cum[k] - cum[k - 1]) };
   }
   return share(best.at / total);
+}
+
+// The queue into each checkpoint, from TomTom's own jams. A display rule, not a measured queue:
+//   nearM  a jam that ends this close before a checkpoint's entrance still feeds it (one To Singapore jam stopped
+//          about 45 m short of Woodlands Checkpoint on 2026-12-10)
+//   minM   a queue shorter than this, once cut to its leg, is not called a queue (it is still drawn by its speed)
+export const QUEUE_RULE = { nearM: 150, minM: 100 };
+
+const EPS = 0.0001; // one share step (0.7 m on a 7 km route): jams this close count as touching
+
+// TomTom's jams ([from, to, ...] shares) as runs [from, to], in route order. Sections that overlap or touch are
+// one run: TomTom sends some overlapping (two sections on the Causeway) and splits others where they meet. A gap
+// of any length between two jams is kept as TomTom sends it.
+export function jamRuns(jams) {
+  const runs = [];
+  for (const [a, b] of [...(jams || [])].filter(([a, b]) => b > a).sort((x, y) => x[0] - y[0])) {
+    const last = runs[runs.length - 1];
+    if (last && a <= last[1] + EPS) last[1] = Math.max(last[1], b);
+    else runs.push([a, b]);
+  }
+  return runs;
+}
+
+// One queue per checkpoint that has one: [{ cp, from, to, back }], shares of the route, in route order.
+// Each direction reads as legs: the first runs from the route's start to the first checkpoint's exit, the next
+// from there to the next checkpoint's exit, and so on. A checkpoint's queue is the jam run that ends inside it or
+// at most nearM before its entrance, cut to its leg (so it counts through the booths, and a jam that runs on past
+// the exit is the next leg's). With two such runs, the longer is the queue; the other is drawn but not counted.
+// `back`: the queue's tail is within nearM of its leg's start (the route's start, or the previous checkpoint's
+// exit), so it may run further back than shown, or be tail-back from this checkpoint.
+export function queuesOf(jams, zones, metres, rule = QUEUE_RULE) {
+  if (!(metres > 0)) return [];
+  const runs = jamRuns(jams);
+  const near = rule.nearM / metres;
+  const out = [];
+  const Z = [...(zones || [])].filter((z) => z.to > z.from).sort((a, b) => a.from - b.from);
+  Z.forEach((z, k) => {
+    const legFrom = k ? Z[k - 1].to : 0;
+    let best = null;
+    for (const [a, b] of runs) {
+      if (b < z.from - near || a >= z.to) continue; // ends too far before the checkpoint, or starts after it
+      const from = Math.max(a, legFrom);
+      const to = Math.min(b, z.to);
+      if ((to - from) * metres < rule.minM) continue;
+      if (!best || to - from > best.to - best.from) best = { from, to };
+    }
+    if (best) out.push({ cp: z.name, from: share(best.from), to: share(best.to), back: best.from - legFrom <= near });
+  });
+  return out;
+}
+
+// TomTom's jams that are not a queue: each run minus the queues' extents, pieces of at least minM, as
+// [from, to] shares in route order. The website draws them by speed like any road and names them on the leg card.
+export function slowdownsOf(jams, queues, metres, rule = QUEUE_RULE) {
+  if (!(metres > 0)) return [];
+  const out = [];
+  for (const [a, b] of jamRuns(jams)) {
+    let pieces = [[a, b]];
+    for (const q of queues || []) {
+      pieces = pieces.flatMap(([x, y]) => [[x, Math.min(y, q.from)], [Math.max(x, q.to), y]].filter(([u, v]) => v > u));
+    }
+    for (const [x, y] of pieces) if ((y - x) * metres >= rule.minM) out.push([share(x), share(y)]);
+  }
+  return out;
 }
 
 // One BigQuery row (status OK, points_status OK) as a compact reading, or null when it cannot be placed.
@@ -152,9 +218,14 @@ export function buildRouteMap({ rows, routes, hours, updatedAtSgt }) {
     }
   }
 
-  // Calibrate last: where the extra time goes depends on the checkpoints (calibration.js placeExtra).
+  // Each checkpoint's queue, from TomTom's jams (queuesOf); then calibrate: where the extra time goes depends on
+  // the checkpoints (calibration.js placeExtra). Calibration leaves `queues` as TomTom's.
   for (const [id, route] of Object.entries(out)) {
-    route.readings = route.readings.map((r) => calibrateReading(id, r, route.zones));
+    route.readings = route.readings.map((r) => {
+      const queues = queuesOf(r.jams, route.zones, r.distance_m);
+      const slow = slowdownsOf(r.jams, queues, r.distance_m);
+      return calibrateReading(id, { ...r, queues, slow }, route.zones);
+    });
   }
 
   return {
@@ -165,7 +236,10 @@ export function buildRouteMap({ rows, routes, hours, updatedAtSgt }) {
     reading_format: {
       segs: ['from_share', 'to_share', 'speed_kmh'],
       jams: ['from_share', 'to_share', 'delay_sec', 'speed_kmh', 'magnitude'],
+      queues: { cp: 'checkpoint name', from: 'tail share', to: 'front share', back: 'tail at its leg start' },
+      slow: ['from_share', 'to_share'],
     },
+    queue_rule: QUEUE_RULE,
     routes: out,
   };
 }

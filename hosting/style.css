@@ -1920,6 +1920,8 @@ body.modal-open { overflow: hidden; }
 
 .rm-legend i { width: 14px; height: 5px; border-radius: 2px; margin-left: 0.2rem; }
 .rm-legend i:first-child { margin-left: 0; }
+/* A queue: the line's light edge (CFG.queueEdge in routemap.js) round a dark road */
+.rm-legend i.rm-legend-q { margin-left: 0.5rem; background: #3a4450; box-shadow: 0 0 0 1.5px #e9eef3; }
 
 .rm-hint {
     padding: 0.25rem 0.7rem;
