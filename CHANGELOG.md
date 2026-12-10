@@ -2,6 +2,12 @@
 
 Repo and deploy changes that are not worth repeating in long-lived READMEs. For what is live in GCP, query project `swiftborder` and refresh [docs/inventory.md](docs/inventory.md).
 
+## 2026-12-10 (hosting: LinkPulse mobile preview at /linkpulse/)
+
+- `hosting/linkpulse/`: new self-contained mobile front end (Overview, Forecast, Map, Cameras, Trips), served by the existing Firebase site at `/linkpulse/` with no `firebase.json` change. It only reads the public feeds the classic page reads (`traffic-24h.json`, `route-map-tomtom.json`, forecast-api `?curve` and `?baseline`, data.gov.sg cameras); it does not call `?advice` or swiftbackend and writes nothing to GCP. Trip tracking, trip history and alerts are browser-only sample/preview features and are labelled so. See [hosting/linkpulse/README.md](hosting/linkpulse/README.md).
+- Same day: no phone frame in a desktop browser (the page scrolls itself; tabs move into a sticky top bar from 1000 px); every chart has a minutes axis and congestion bands; the UI names no data vendor and no NUS-ISS (OpenStreetMap is the only map credit); Navigate hands off to the device's maps app. `firebase.json` now ignores `**/README.md`, so READMEs under `hosting/` are not deployed.
+- Same day: the Car / Motorbike / Bus-Train picker is removed (only car crossings are covered, and other modes are not planned soon).
+
 ## 2026-12-10 (route maps: the queue is the slow line; short moving gaps filled; labels clear of the lines)
 
 - `gmapfetcher/` 1.9.5: the queue rule works on the line as the map draws it, not on TomTom's jam list. `QUEUE_RULE` gains `gapM` 1000 and `gapKmh` 50. The line (`lineOf`): TomTom's stretches, under 100 m folded into the longer neighbour; a moving gap between two slow stretches, up to 1,000 m and under 50 km/h on average or under 200 m at any speed, is filled in the faster neighbour's speed, except where the slow stretch behind it reaches into a checkpoint (traffic leaving the booths). A leg's queue is its last slow run (filled gaps included) ending inside the checkpoint or within 100 m of its entrance; `back` and `slow` as before. `jams` stays in the file and decides nothing.
