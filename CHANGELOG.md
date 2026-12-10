@@ -2,6 +2,11 @@
 
 Repo and deploy changes that are not worth repeating in long-lived READMEs. For what is live in GCP, query project `swiftborder` and refresh [docs/inventory.md](docs/inventory.md).
 
+## 2026-12-10 (study: LTA Traffic Speed Bands vs TomTom, SG-side queue)
+
+- New [`eval/studies/lta_speedbands_compare.py`](eval/studies/lta_speedbands_compare.py): fetches LTA DataMall `v4/TrafficSpeedBands` (key from `LTA_ACCOUNT_KEY`, sent as `AccountKey`) or reads a saved snapshot, puts the Woodlands links on TomTom's route line from the public `route-map-tomtom.json` (both ends within 30 m, same way, so the other carriageway is dropped), compares LTA's band with TomTom's speed over the same stretch, and measures the queue back from Woodlands Checkpoint from each source (under 20 and 30 km/h). For SG → JB it also walks LTA's slow links back from the route's start, the BKE queue TomTom's route cannot see. `--log` appends one CSV row per route per run for a paired series.
+- Offline tests in `eval/tests/test_lta_speedbands_compare.py` (synthetic straight route). Not run on live LTA data: no DataMall key is in the project yet ([claims register](docs/findings.md#claims-register)).
+
 ## 2026-12-10 (route maps: leg labels with headers, fixed sides, softer dimming)
 
 - `hosting/` route maps: each queue label now has a header naming its direction and checkpoint country (for example "To Johor · SG clearance"), and its text is split over two lines: the queue and its length, then its speed and minutes. Labels keep to their direction's side of the screen (To Johor on the left, To Singapore on the right, `DIRS.side`) and no longer swap to the other side of the line when crowded; a label that would still run off the map is slid back inside.
