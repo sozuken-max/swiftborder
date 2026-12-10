@@ -2,6 +2,11 @@
 
 Repo and deploy changes that are not worth repeating in long-lived READMEs. For what is live in GCP, query project `swiftborder` and refresh [docs/inventory.md](docs/inventory.md).
 
+## 2026-12-10 (route maps: leg labels with headers, fixed sides, softer dimming)
+
+- `hosting/` route maps: each queue label now has a header naming its direction and checkpoint country (for example "To Johor · SG clearance"), and its text is split over two lines: the queue and its length, then its speed and minutes. Labels keep to their direction's side of the screen (To Johor on the left, To Singapore on the right, `DIRS.side`) and no longer swap to the other side of the line when crowded; a label that would still run off the map is slid back inside.
+- When one direction is in focus, the other is 60% desaturated at 70% opacity (`CFG.dim`), not flat grey, and its labels stay visible in the same style instead of being hidden.
+
 ## 2026-12-10 (route maps: explanatory note removed)
 
 - `hosting/` route maps: the paragraph under the open map (colour key, label meanings, data sources) is gone; it read as a wall of text on phones. The colour legend stays, and TomTom and OpenStreetMap are still credited in the map's (i) attribution button.
