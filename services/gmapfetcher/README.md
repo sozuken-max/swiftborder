@@ -24,8 +24,8 @@ sits on the right carriageway, not a TomTom or Google reading.
 
 | `route_id` | Crossing | Direction | Providers | Start, end | OSRM length |
 | --- | --- | --- | --- | --- | --- |
-| `mandai_to_shell_jb` | Woodlands | `SG_TO_MY` | Google, TomTom | Mandai Rd, Shell after the JB checkpoint; TomTom pinned on the BKE just before the Woodlands Checkpoint, on a car lane inside it (1.7.1), and on the JB CIQ exit ramp, and from 1.7.1 ends on Jalan Lingkaran Dalam (188) about 100 m further on (`tomtom_destination`) | Google's end 7,343 m; TomTom's 7,194 m (OSRM, with or without the ramp pin) |
-| `jb_to_woodlands` | Woodlands | `MY_TO_SG` | Google, TomTom | JB approach, after Woodlands Checkpoint; TomTom pinned on the JB highway, the Causeway southbound and, from 1.7.1, a car lane inside the Woodlands Checkpoint (on the cars road from 1.9.2), and from 1.7.3 ends on the BKE about 550 m further on (`tomtom_destination`) | Google's end 6,655 m (OSRM); TomTom's end 7,170 m (TomTom, 2026-12-09) |
+| `mandai_to_shell_jb` | Woodlands | `SG_TO_MY` | Google, TomTom | Mandai Rd, Shell after the JB checkpoint; TomTom pinned on the BKE just before the Woodlands Checkpoint, on a car lane inside it (1.7.1), on a JB CIQ car lane (1.9.2) and on the JB CIQ exit ramp, and from 1.7.1 ends on Jalan Lingkaran Dalam (188) about 100 m further on (`tomtom_destination`) | Google's end 7,343 m; TomTom's 7,194 m (OSRM, with or without the ramp pin) |
+| `jb_to_woodlands` | Woodlands | `MY_TO_SG` | Google, TomTom | JB approach, after Woodlands Checkpoint; TomTom pinned on the JB highway, the JB CIQ car entrance (1.9.2), the Causeway southbound and, from 1.7.1, a car lane inside the Woodlands Checkpoint (on the cars road from 1.9.2), and from 1.7.3 ends on the BKE about 550 m further on (`tomtom_destination`) | Google's end 6,655 m (OSRM); TomTom's end 7,170 m (TomTom, 2026-12-09) |
 | `tuas_sg_to_my` | Tuas | `SG_TO_MY` | TomTom | AYE westbound (1.328305, 103.657788) ~3.1 km before the Tuas Checkpoint fork, E3 just after Sultan Abu Bakar CIQ (Tanjung Kupang); pinned on the bridge's westbound side | 9,108 m with heading 313 |
 | `tuas_my_to_sg` | Tuas | `MY_TO_SG` | TomTom | E3 southbound ~3 km before Sultan Abu Bakar CIQ, AYE just after Tuas Checkpoint; pinned on the bridge's eastbound side | 9,370 m with heading 216 |
 
@@ -61,6 +61,14 @@ sits on the right carriageway, not a TomTom or Google reading.
   "Woodlands border checkpoint (cars)" road. With the old pin TomTom hooked back at it and then ran down the
   lorry road beside the bus lanes (7,262 m on 2026-12-10); with the new one it runs down the cars road to the
   BKE, 33 m from the pin (7,175 m). `tomtom_expected_m` stays 7,170 m.
+- **JB CIQ car lanes (1.9.2):** each Woodlands route also passes a pin on a JB CIQ car lane. `jb_to_woodlands`
+  went in by the motorcycle entrance for about 115 m (OpenStreetMap's "JB CIQ ke Singapura (Motosikal,
+  Basikal)"); its pin at 1.4654195, 103.7680774 is on the car entrance ("JB CIQ ke Singapura (Kereta)"), 16 m
+  from the bus and motorcycle lanes. TomTom then passes 1.4 m from it, through the zone C car booths to the
+  car exit: 7,175 m, the same length. TomTom has no zone B road: pins between the zone B booths were moved
+  13-16 m onto zone C (same line), and a pin in the middle of the building sent it down the bus lane (about
+  520 m). `mandai_to_shell_jb` already kept to the car lanes out towards Malaysia; its pin (1.4654622,
+  103.7667279) is 3.7 m from that line and changes nothing, so the line stays there.
 - **`mandai_to_shell_jb` end (1.7.1):** the original end (1.47062, 103.76692) is on the slip road that joins 188
   from Jalan Storey, not on 188. TomTom could reach it only from behind: up 188, left and back along the slip
   road (6,980 m), or back down from the CIQ through Bukit Chagar (7,764 m), and switched between the two

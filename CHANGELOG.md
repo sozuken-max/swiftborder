@@ -2,9 +2,11 @@
 
 Repo and deploy changes that are not worth repeating in long-lived READMEs. For what is live in GCP, query project `swiftborder` and refresh [docs/inventory.md](docs/inventory.md).
 
-## 2026-12-10 (route maps: To Singapore pinned to the Woodlands cars road)
+## 2026-12-10 (route maps: Woodlands routes pinned to car lanes in both checkpoints)
 
-- `gmapfetcher/` 1.9.2: `jb_to_woodlands`'s TomTom pin inside the Woodlands Checkpoint moved from 1.44863, 103.77035 (where the zones split) to 1.44481, 103.76939, on OpenStreetMap's "Woodlands border checkpoint (cars)" road. A TomTom call on 2026-12-10 with the old pin hooked back at it and ran down the lorry road beside the bus lanes (7,262 m); with the new pin it runs down the cars road to the BKE (7,175 m, 33 m from the pin). The off-route band (7,170 m) is unchanged. Takes effect from the fetcher's first run after deploy; earlier rows keep the old line.
+- `gmapfetcher/` 1.9.2: `jb_to_woodlands`'s TomTom pin inside the Woodlands Checkpoint moved from 1.44863, 103.77035 (where the zones split) to 1.44481, 103.76939, on OpenStreetMap's "Woodlands border checkpoint (cars)" road. A TomTom call on 2026-12-10 with the old pin hooked back at it and ran down the lorry road beside the bus lanes (7,262 m); with the new pin it runs down the cars road to the BKE (7,175 m, 33 m from the pin). The off-route band (7,170 m) is unchanged.
+- Also in 1.9.2, JB CIQ: `jb_to_woodlands` went in by the motorcycle entrance for about 115 m; a pin on the car entrance (1.46542, 103.76808) takes it through the zone C car booths to the car exit, at the same 7,175 m. A pin in the middle of the building (1.46510, 103.76699) sent it down the bus lane instead, and pins between the zone B booths were moved onto zone C (TomTom has no zone B road). `mandai_to_shell_jb` already kept to the car lanes; its pin (1.46546, 103.76673) changes nothing today and keeps it there.
+- Takes effect from the fetcher's first run after deploy; earlier rows keep the old lines.
 
 ## 2026-12-10 (route maps: one queue rule, gaps joined on TomTom's own speeds)
 
