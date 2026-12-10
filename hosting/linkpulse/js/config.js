@@ -15,13 +15,16 @@ export const API = {
     cameras: 'https://api.data.gov.sg/v1/transport/traffic-images',
 };
 
-// Map tiles: OpenFreeMap, as the classic route maps use. MapLibre is loaded on first
-// visit to the Map tab only.
+// The live map is the classic site's route maps, shared (../routemap.js, ../routemap.css): OpenFreeMap tiles drawn
+// by MapLibre, loaded the first time a map is wanted. Moving LinkPulse to its own site means copying those two
+// files beside it and pointing these paths at the copies.
 export const MAP = {
-    style: 'https://tiles.openfreemap.org/styles/positron',
     js: 'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js',
+    jsIntegrity: 'sha384-SYKAG6cglRMN0RVvhNeBY0r3FYKNOJtznwA0v7B5Vp9tr31xAHsZC0DqkQ/pZDmj',
     css: 'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css',
     cssIntegrity: 'sha384-MinO0mNliZ3vwppuPOUnGa+iq619pfMhLVUXfC4LHwSCvF9H+6P/KO4Q7qBOYV5V',
+    routemapJs: '../routemap.js',
+    routemapCss: '../routemap.css',
 };
 
 export const SGT = 'Asia/Singapore';

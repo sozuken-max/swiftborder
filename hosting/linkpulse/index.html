@@ -22,8 +22,8 @@
 
 <body>
     <svg width="0" height="0" style="position:absolute" aria-hidden="true">
-        <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></symbol>
-        <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></symbol>
+        <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+        <symbol id="i-swap" viewBox="0 0 24 24"><path d="M7 4 3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7"/></symbol>
         <symbol id="i-car" viewBox="0 0 24 24"><path d="M5 13l1.8-4.8A2.5 2.5 0 0 1 9.2 6.5h5.6a2.5 2.5 0 0 1 2.4 1.7L19 13"/><rect x="3" y="12.5" width="18" height="5.5" rx="2.2"/><circle cx="7.5" cy="18" r="1.6"/><circle cx="16.5" cy="18" r="1.6"/></symbol>
         <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></symbol>
         <symbol id="i-forecast" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></symbol>
@@ -87,37 +87,37 @@
             </div>
 
             <header class="top">
-                <div class="brand">
-                    <img class="brand-icon" src="img/icon.svg" alt="" width="44" height="44">
-                    <div class="brand-text">
-                        <div class="brand-name">LinkPulse <span class="chip-preview">Preview</span></div>
-                        <div class="brand-sub"><svg class="ic"><use href="#i-pulse" /></svg><span id="brand-sub">SG → MY crossing</span></div>
-                    </div>
-                </div>
-                <nav class="tabbar" aria-label="Sections">
-                    <a href="#/overview" data-tab="overview"><svg class="ic"><use href="#i-home" /></svg><span>Overview</span></a>
-                    <a href="#/forecast" data-tab="forecast"><svg class="ic"><use href="#i-forecast" /></svg><span>Forecast</span></a>
-                    <a href="#/map" data-tab="map"><svg class="ic"><use href="#i-map" /></svg><span>Map</span></a>
-                    <a href="#/cameras" data-tab="cameras"><svg class="ic"><use href="#i-camera" /></svg><span>Cameras</span></a>
-                    <a href="#/trips" data-tab="trips"><svg class="ic"><use href="#i-trips" /></svg><span>Trips</span></a>
-                </nav>
+                <a class="brand" href="#/overview" aria-label="LinkPulse, overview">
+                    <img class="brand-icon" src="img/icon.svg" alt="" width="32" height="32">
+                    <span class="brand-name">LinkPulse</span>
+                </a>
                 <div class="top-actions">
-                    <button type="button" class="icon-btn" id="btn-alerts" aria-label="Alerts"><svg class="ic"><use href="#i-bell" /></svg><span class="badge-dot" id="alerts-dot"></span></button>
-                    <button type="button" class="icon-btn" id="btn-settings" aria-label="Settings and data sources"><svg class="ic"><use href="#i-gear" /></svg></button>
+                    <!-- One tap swaps the direction; hidden where it changes nothing (Cameras). -->
+                    <button type="button" class="dir-pill" id="dir-pill"><span id="dir-text">SG → MY</span><svg class="ic"><use href="#i-swap" /></svg></button>
+                    <div class="menu-wrap">
+                        <button type="button" class="icon-btn" id="menu-btn" aria-label="Menu" aria-haspopup="menu" aria-expanded="false" aria-controls="menu"><svg class="ic"><use href="#i-menu" /></svg></button>
+                        <div class="menu" id="menu" role="menu" aria-label="Sections" hidden>
+                            <a role="menuitem" href="#/overview" data-tab="overview"><svg class="ic"><use href="#i-home" /></svg>Overview</a>
+                            <a role="menuitem" href="#/forecast" data-tab="forecast"><svg class="ic"><use href="#i-forecast" /></svg>Forecast</a>
+                            <a role="menuitem" href="#/map" data-tab="map"><svg class="ic"><use href="#i-map" /></svg>Live map</a>
+                            <a role="menuitem" href="#/cameras" data-tab="cameras"><svg class="ic"><use href="#i-camera" /></svg>Cameras</a>
+                            <a role="menuitem" href="#/trips" data-tab="trips"><svg class="ic"><use href="#i-trips" /></svg>Trips<span class="menu-tag">Preview</span></a>
+                            <hr>
+                            <button type="button" role="menuitem" data-about><svg class="ic"><use href="#i-info" /></svg>Data and about</button>
+                            <a role="menuitem" href="../"><svg class="ic"><use href="#i-ext" /></svg>Classic dashboard</a>
+                        </div>
+                    </div>
                 </div>
             </header>
 
-            <div class="controls" id="controls">
-                <div class="seg seg-dir" role="tablist" aria-label="Direction" id="seg-dir">
-                    <button type="button" role="tab" data-dir="SG_TO_MY">SG → MY</button>
-                    <button type="button" role="tab" data-dir="MY_TO_SG">MY → SG</button>
-                </div>
-            </div>
-
             <main class="views">
-                <section class="view" data-view="overview" id="view-overview"></section>
+                <section class="view" data-view="overview" id="view-overview">
+                    <div id="ov-top" class="view-part"></div>
+                    <!-- The live route map tile (../routemap.js), kept outside the re-rendered parts -->
+                    <div class="rm-grid lp-tile" id="route-map-grid" hidden></div>
+                    <div id="ov-bottom" class="view-part"></div>
+                </section>
                 <section class="view" data-view="forecast" id="view-forecast" hidden></section>
-                <section class="view view-map" data-view="map" id="view-map" hidden></section>
                 <section class="view" data-view="cameras" id="view-cameras" hidden></section>
                 <section class="view" data-view="trips" id="view-trips" hidden></section>
             </main>

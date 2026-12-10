@@ -2,6 +2,16 @@
 
 Repo and deploy changes that are not worth repeating in long-lived READMEs. For what is live in GCP, query project `swiftborder` and refresh [docs/inventory.md](docs/inventory.md).
 
+## 2026-12-11 (LinkPulse: one header, the shared live map)
+
+- `hosting/linkpulse/`: the header is one compact sticky bar: the brand, a direction pill (one tap swaps SG → MY and MY → SG; hidden on Cameras) and a menu button. The menu holds Overview, Forecast, Live map, Cameras, Trips (Preview), "Data and about" and the classic dashboard, and replaces the bottom tab bar, the settings gear and the full-width direction switch. The alerts bell and its sheet are gone (they sent nothing).
+- Overview: the answer ("Take Tuas 10 min", the gap, directions), one card with both crossings (minutes, trend, queue, gap to usual; a tap picks one), the live map tile of that crossing, and its trend chart. The separate stats card, the cameras strip, the congestion legend row under the chart and the long footer are gone; "Typical" is a toggle in the chart's legend.
+- Live map: LinkPulse now runs the classic site's route maps (`hosting/routemap.js`) instead of its own, so it has #87-#91's features and will get later ones: speed colours per stretch with short gaps filled, a banner and a clearance label per direction (queue and minutes, SG and MY), the per-direction card with the last 3 h, playback, the Woodlands | Tuas switch, the scale bar and the user's location. It opens over the window from the menu, `#/map` or the overview tile, at `#map/woodlands` or `#map/tuas`; Back or × returns. MapLibre and the map load on first use. LinkPulse's own map (light style, camera pins, the two big crossing cards) is removed; the camera pins are not in the shared map.
+- Forecast and Cameras: the Woodlands | Tuas switch is a small control beside the title instead of a full-width bar; in the open map it is smaller in LinkPulse than on the classic page.
+- `hosting/routemap.js`: `window.ROUTE_MAP_OPTIONS` (`host`, `traffic`), starts when loaded after the page, and `RouteMap.open(key)`. LinkPulse sets `traffic: ''`, so its map credits and messages name no traffic vendor. The classic page is unchanged in behaviour.
+- `hosting/routemap.css`: the route maps' styles, moved out of `style.css` unchanged and linked from both pages.
+- Checked in a local Chromium on the live feeds: 390x844 and 1280x900; menu (keyboard and Escape), direction swap, tile to map and Back, switching crossing in the map, links straight to `#map/woodlands` and `#/map`, and the classic page's tiles.
+
 ## 2026-12-11 (route maps: one label per direction, simpler card)
 
 - `hosting/routemap.js`, `hosting/style.css`: the open map's four leg labels (SG clearance, MY clearance per direction) are one label per direction, on the road between its checkpoints: a row per clearance in the order driven, in neutral text (no coloured dots: colour on the map means speed, which the line beside the label already shows, and a dot beside SG or MY read as the country's colour), its queue ("Queue 0.4 km", "No queue", "Back to back ...") and the leg's minutes. The two rows add up to the direction's banner (checked on the live file: Woodlands 11 + 11 = 22 and 6 + 10 = 16; Tuas 5 + 6 = 11 and 5 + 8 = 13). The queue's speed in km/h is no longer on the label.

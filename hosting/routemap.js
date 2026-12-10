@@ -28,10 +28,16 @@
 // This file does no calibration of its own; it draws what the file holds. sec_raw is TomTom's own.
 // Base map: OpenFreeMap vector tiles (OpenStreetMap data, no key), drawn by MapLibre GL in a dark style of our own.
 // Loaded after app.js and uses its congestionLevel() for the minutes, so colours match the summary cards.
+//
+// Also drives LinkPulse's map (linkpulse/js/map.js), which loads this file and routemap.css on first use, sets
+// window.ROUTE_MAP_OPTIONS first and defines its own congestionLevel(). Options: `host`, the id of the element the
+// tiles go in; `traffic`, the traffic source named in the credits and messages ('' names none). The page opens a
+// map with RouteMap.open(key), which keeps Back and the close button returning to where it was.
 
 (() => {
     'use strict';
 
+    const OPT = { host: 'route-map-grid', traffic: 'TomTom', ...(window.ROUTE_MAP_OPTIONS || {}) };
     const ROUTE_MAP_API = 'https://storage.googleapis.com/swiftborder-public/route-map-tomtom.json';
     const TILES = 'https://tiles.openfreemap.org/planet';
     const GLYPHS = 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf';
@@ -465,7 +471,7 @@
         if (!snapshot) return;
         const routes = CROSSINGS[st.key].routes.map((id) => snapshot.routes?.[id]).filter((r) => r && r.len);
         if (!routes.length) {
-            setMsg(st, `No TomTom readings for this crossing in the last ${snapshot.window_hours || CFG.playbackHours} hours.`);
+            setMsg(st, `No ${OPT.traffic ? `${OPT.traffic} ` : 'traffic '}readings for this crossing in the last ${snapshot.window_hours || CFG.playbackHours} hours.`);
             st.asof.textContent = '';
             return;
         }
@@ -524,7 +530,7 @@
         });
         map.touchZoomRotate.disableRotation();
         map.keyboard.disableRotation();
-        map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: 'Traffic: TomTom' }), 'bottom-right');
+        map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: OPT.traffic ? `Traffic: ${OPT.traffic}` : undefined }), 'bottom-right');
         // Start folded to the (i) button, so the credits never cover the legend; a tap unfolds them.
         map.once('idle', () => st.mapEl.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show'));
         st.map = map;
@@ -1689,8 +1695,10 @@
     }
 
     // ── Start ───────────────────────────────────────────────────────────────
-    document.addEventListener('DOMContentLoaded', () => {
-        const host = document.getElementById('route-map-grid');
+    // Resolves once the first snapshot is in and the maps wanted so far are made.
+    let started = null;
+    function start() {
+        const host = document.getElementById(OPT.host);
         if (!host) return;
         for (const key of Object.keys(CROSSINGS)) buildTile(key, host);
 
@@ -1705,7 +1713,7 @@
         }, { rootMargin: '200px' });
         for (const st of Object.values(tiles)) io.observe(st.tile);
 
-        loadSnapshot().then(() => {
+        started = loadSnapshot().then(() => {
             for (const st of Object.values(tiles)) if (st.wanted || st.open) makeMap(st);
             syncHash();
         });
@@ -1726,5 +1734,21 @@
             const t = (e.key === 'Enter' || e.key === ' ') && e.target.closest?.('.rm-tile');
             if (t && !t.classList.contains('rm-open')) tiles[t.dataset.crossing].pushed = true;
         }, true);
-    });
+    }
+
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+    else start();
+
+    // Open a crossing's map from elsewhere on the page, as a click on its tile does: Back closes it again.
+    window.RouteMap = {
+        open(key) {
+            if (!tiles[key]) return;
+            (started || Promise.resolve()).then(() => {
+                const open = Object.values(tiles).find((s) => s.open);
+                if (open) return switchTo(open, key);
+                tiles[key].pushed = true;
+                location.hash = `#map/${key}`;
+            });
+        },
+    };
 })();

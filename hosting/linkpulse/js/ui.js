@@ -44,3 +44,8 @@ export function initSheets() {
 }
 
 export const icon = (name, cls = 'ic') => `<svg class="${cls}"><use href="#i-${name}"/></svg>`;
+
+// The small Woodlands | Tuas switch beside a page title. `attr` names the data attribute its buttons carry.
+export const crossingSwitch = (cKey, attr) => `<div class="seg seg-mini" role="group" aria-label="Crossing">
+    <button type="button" data-${attr}="woodlands" aria-pressed="${cKey === 'woodlands'}">Woodlands</button>
+    <button type="button" data-${attr}="tuas" aria-pressed="${cKey === 'tuas'}">Tuas</button></div>`;

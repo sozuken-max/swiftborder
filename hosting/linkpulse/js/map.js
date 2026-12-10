@@ -1,146 +1,74 @@
-// Map: both crossings' routes coloured by live road speed, the crossing minutes,
-// and LTA camera pins. MapLibre is loaded the first time this tab opens.
-import { MAP, SPEED } from './config.js';
-import { recommend, routeGeometry, cameras } from './data.js';
-import { esc, fmtDur, level, slice, pointAt, speedColor } from './util.js';
-import { icon } from './ui.js';
+// Live map: the classic site's route maps (../routemap.js and ../routemap.css), so every change to them reaches
+// LinkPulse too: each stretch in its live speed colour, a banner per direction, a label per direction with each
+// clearance's queue and minutes, a card with the last 3 h, playback, the Woodlands | Tuas switch, the scale bar
+// and the user's location. A tile of one crossing sits on the overview; a tap, or Live map in the menu, opens it
+// over the whole window at #map/woodlands or #map/tuas, and Back or its close button returns.
+//
+// Loaded on first use. MapLibre comes first, since routemap.js draws with it as soon as it starts.
+import { MAP, LEVEL } from './config.js';
+import { toast } from './ui.js';
 
-const FIT_PAD = { top: 60, left: 40, right: 40, bottom: 190 };
-let map = null, loading = null, ready = false, ctxRef = null, markers = [], lastDir = null;
+let loading = null;
 
-function loadLib() {
-    if (window.maplibregl) return Promise.resolve();
-    if (loading) return loading;
-    loading = new Promise((resolve, reject) => {
-        const css = document.createElement('link');
-        css.rel = 'stylesheet';
-        css.href = MAP.css;
-        css.integrity = MAP.cssIntegrity;
-        css.crossOrigin = 'anonymous';
-        document.head.appendChild(css);
+// routemap.js reads these before it starts: its tiles go in #route-map-grid and no traffic vendor is named.
+window.ROUTE_MAP_OPTIONS = { host: 'route-map-grid', traffic: '' };
+// routemap.js colours minutes with the classic page's congestionLevel(); the same cut-offs as LinkPulse's level().
+window.congestionLevel ??= (mins) => {
+    if (mins == null) return { text: 'No data', cls: 'nodata' };
+    const m = Math.round(mins);
+    if (m > LEVEL.danger) return { text: 'Heavy', cls: 'danger' };
+    if (m >= LEVEL.warn) return { text: 'Building up', cls: 'warning' };
+    return { text: 'Smooth', cls: 'normal' };
+};
+
+function css(href, integrity) {
+    if (document.querySelector(`link[href="${href}"]`)) return;
+    const l = document.createElement('link');
+    l.rel = 'stylesheet';
+    l.href = href;
+    if (integrity) { l.integrity = integrity; l.crossOrigin = 'anonymous'; }
+    document.head.appendChild(l);
+}
+function script(src, integrity) {
+    return new Promise((resolve, reject) => {
         const s = document.createElement('script');
-        s.src = MAP.js;
+        s.src = src;
+        if (integrity) { s.integrity = integrity; s.crossOrigin = 'anonymous'; }
         s.onload = resolve;
-        s.onerror = () => reject(new Error('MapLibre failed to load'));
+        s.onerror = () => reject(new Error(`${src} failed to load`));
         document.head.appendChild(s);
     });
+}
+
+// Loads MapLibre, then the shared route maps, once. The tiles appear in #route-map-grid when it is done.
+export function ensureRouteMap() {
+    if (loading) return loading;
+    css(MAP.css, MAP.cssIntegrity);
+    css(MAP.routemapCss);
+    loading = (window.maplibregl ? Promise.resolve() : script(MAP.js, MAP.jsIntegrity))
+        .then(() => script(MAP.routemapJs))
+        .catch((e) => {
+            loading = null;
+            throw e;
+        });
     return loading;
 }
 
-export function render(root, ctx) {
-    ctxRef = ctx;
-    if (!root.querySelector('#map')) {
-        root.innerHTML = `
-            <div class="map-wrap"><div id="map"></div><div class="map-loading" id="map-loading">Loading map…</div></div>
-            <div class="map-float">
-                <div class="map-legend">${SPEED.slice().reverse().map((s, i, a) => `<span><i style="background:${s.color}"></i>${i === 0 ? '<10' : i === a.length - 1 ? '30+' : `${s.min}–${a[i + 1].min}`}</span>`).join('')}<span>km/h</span></div>
-                <div class="map-chips" id="map-chips"></div>
-            </div>`;
-    }
-    renderChips(root, ctx);
-    if (map && ready) draw(ctx);
-}
-
-export async function enter(root, ctx) {
-    render(root, ctx);
-    if (map) { map.resize(); return; }
+// Open a crossing's map over the window.
+export async function openMap(key) {
+    const slow = setTimeout(() => toast('Loading the map…'), 300);
     try {
-        await loadLib();
+        await ensureRouteMap();
+        window.RouteMap?.open(key);
     } catch (e) {
-        root.querySelector('#map-loading').textContent = 'The map could not load. Check your connection.';
-        return;
-    }
-    map = new window.maplibregl.Map({
-        container: 'map',
-        style: MAP.style,
-        center: [103.71, 1.40],
-        zoom: 10.6,
-        attributionControl: { compact: true },
-        pitchWithRotate: false,
-        dragRotate: false,
-    });
-    map.touchZoomRotate.disableRotation();
-    map.on('load', () => {
-        ready = true;
-        root.querySelector('#map-loading')?.remove();
-        map.addSource('casing', { type: 'geojson', data: empty() });
-        map.addSource('speed', { type: 'geojson', data: empty() });
-        map.addLayer({ id: 'casing', type: 'line', source: 'casing', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 9, 15, 16] } });
-        map.addLayer({ id: 'speed', type: 'line', source: 'speed', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 5.5, 15, 10] } });
-        draw(ctxRef, true);
-    });
-}
-
-const empty = () => ({ type: 'FeatureCollection', features: [] });
-
-function draw(ctx, fit = false) {
-    const dir = ctx.state.dir;
-    const casing = [], speed = [];
-    const bounds = new window.maplibregl.LngLatBounds();
-    for (const cKey of ['woodlands', 'tuas']) {
-        const g = routeGeometry(cKey, dir);
-        if (!g) continue;
-        const ll = (pts) => pts.map(([a, o]) => [o, a]);
-        casing.push({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: ll(g.shape) } });
-        g.shape.forEach(([a, o]) => bounds.extend([o, a]));
-        for (const [from, to, kmh] of g.latest?.segs || []) {
-            if (to - from <= 0) continue;
-            speed.push({ type: 'Feature', properties: { color: speedColor(kmh) }, geometry: { type: 'LineString', coordinates: ll(slice(g.pm, from, to)) } });
-        }
-    }
-    map.getSource('casing').setData({ type: 'FeatureCollection', features: casing });
-    map.getSource('speed').setData({ type: 'FeatureCollection', features: speed });
-    placeMarkers(ctx);
-    if ((fit || lastDir !== dir) && !bounds.isEmpty()) {
-        map.resize();
-        map.fitBounds(bounds, { padding: FIT_PAD, duration: fit ? 0 : 600 });
-    }
-    lastDir = dir;
-}
-
-function placeMarkers(ctx) {
-    markers.forEach((m) => m.remove());
-    markers = [];
-    const rec = recommend(ctx.state.dir);
-    for (const cam of [...cameras('woodlands'), ...cameras('tuas')]) {
-        if (cam.lat == null) continue;
-        const el = document.createElement('button');
-        el.type = 'button';
-        el.className = 'map-cam';
-        el.setAttribute('aria-label', `Camera ${cam.id}, ${cam.label}`);
-        el.innerHTML = icon('camera');
-        el.addEventListener('click', (e) => { e.stopPropagation(); ctx.viewCamera(cam.id); });
-        markers.push(new window.maplibregl.Marker({ element: el }).setLngLat([cam.lon, cam.lat]).addTo(map));
-    }
-    for (const c of [rec.w, rec.t]) {
-        const g = routeGeometry(c.key, ctx.state.dir);
-        const zone = g?.zones?.find((z) => /Checkpoint/.test(z.name)) || g?.zones?.[0];
-        if (!zone) continue;
-        const [lat, lon] = pointAt(g.pm, (zone.from + zone.to) / 2);
-        const el = document.createElement('div');
-        el.className = `map-label lv-${level(c.now).key}`;
-        el.innerHTML = `${esc(c.short)} <span>${c.now != null ? fmtDur(c.now) : '—'}</span>`;
-        el.style.zIndex = '2';
-        markers.push(new window.maplibregl.Marker({ element: el, anchor: 'bottom', offset: [0, -10] }).setLngLat([lon, lat]).addTo(map));
+        toast('The map could not load. Check your connection.');
+    } finally {
+        clearTimeout(slow);
     }
 }
 
-function renderChips(root, ctx) {
-    const rec = recommend(ctx.state.dir);
-    const chip = (c) => {
-        const lv = level(c.now);
-        const best = rec.best === c && !rec.same && rec.diff != null;
-        const q = c.queueM >= 100 ? `${(c.queueM / 1000).toFixed(1)} km queue` : c.trend.text;
-        return `<button type="button" class="map-chip lv-${lv.key} ${best ? 'best' : ''}" data-fly="${c.key}">
-            <div class="n">${esc(c.short)}</div><div class="m">${c.now != null ? fmtDur(c.now) : '—'}</div><div class="q">${esc(q)}</div></button>`;
-    };
-    const box = root.querySelector('#map-chips');
-    box.innerHTML = chip(rec.w) + chip(rec.t);
-    box.querySelectorAll('[data-fly]').forEach((b) => b.addEventListener('click', () => {
-        const g = routeGeometry(b.dataset.fly, ctx.state.dir);
-        if (!map || !g) return;
-        const bounds = new window.maplibregl.LngLatBounds();
-        g.shape.forEach(([a, o]) => bounds.extend([o, a]));
-        map.fitBounds(bounds, { padding: FIT_PAD, duration: 700 });
-    }));
+// Which crossing's tile the overview shows.
+export function showTile(key) {
+    const host = document.getElementById('route-map-grid');
+    if (host) host.dataset.show = key;
 }

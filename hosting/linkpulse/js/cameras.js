@@ -2,7 +2,7 @@
 import { CROSSINGS, TUNING } from './config.js';
 import { cameras, refreshCameras } from './data.js';
 import { esc, ago, clock } from './util.js';
-import { icon, openSheet } from './ui.js';
+import { icon, openSheet, crossingSwitch } from './ui.js';
 
 let timer = null;
 
@@ -10,10 +10,9 @@ export function render(root, ctx) {
     const cKey = ctx.state.camCrossing || ctx.state.focus || 'woodlands';
     const cams = cameras(cKey);
     root.innerHTML = `
-        <h2 class="page-title">Cameras</h2>
-        <p class="page-sub">LTA traffic cameras · updated every minute</p>
-        <div class="seg seg-sm" role="tablist" aria-label="Crossing">
-            ${Object.values(CROSSINGS).map((c) => `<button type="button" role="tab" data-cc="${c.key}" aria-selected="${c.key === cKey}">${esc(c.short)}</button>`).join('')}
+        <div class="page-head">
+            <div><h2 class="page-title">Cameras</h2><p class="page-sub">LTA · every minute</p></div>
+            ${crossingSwitch(cKey, 'cc')}
         </div>
         ${cams.length ? `<div class="cam-grid">${cams.map((c, i) => `
             <button type="button" class="cam-card ${i === 0 ? 'wide' : ''}" data-cam="${c.id}">
