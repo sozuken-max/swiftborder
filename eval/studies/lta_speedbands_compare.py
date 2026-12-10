@@ -8,10 +8,11 @@ Inputs
   --tomtom  the public route-map JSON gmapfetcher writes every run (default: the live gs://swiftborder-public copy).
             Per route: TomTom's line (`shape`), checkpoints as shares of it (`zones`) and the last 3 h of readings,
             each with stretch speeds (`segs`: from_share, to_share, km/h). Shares are fractions of TomTom's distance.
-  --lta     a saved TrafficSpeedBands snapshot (JSON list of link records), or omit to fetch it live from
+  --lta     a saved TrafficSpeedBands snapshot (DataMall's reply, or a plain list of links), or omit to fetch it live from
             https://datamall2.mytransport.sg/ltaodataservice/v4/TrafficSpeedBands (500 links per call, paged with
             $skip). The key is read from LTA_ACCOUNT_KEY and sent as the `AccountKey` header; if the environment's
-            proxy injects it instead, leave LTA_ACCOUNT_KEY unset. --save writes the fetched snapshot for reuse.
+            proxy injects it instead, leave LTA_ACCOUNT_KEY unset. --save writes the fetched snapshot for reuse. The TomTom
+            reading compared is the one nearest LTA's own `lastUpdatedTime`, not the time of the call.
 
 LTA's feed (DataMall API guide v6.11, section 2.19): one record per directed link (StartLat/Lon -> EndLat/Lon, a
 straight line, no shape), refreshed every 5 minutes, speed as a band: 1 = 0-9 km/h, 2 = 10-19, ... 8 = 70+.
@@ -35,6 +36,7 @@ Outputs a per-link table, the queue lengths, and with --log a CSV line per run (
 paired series. One snapshot is an anecdote: the conclusion needs runs across peaks and quiet hours.
 
   LTA_ACCOUNT_KEY=... python -m eval.studies.lta_speedbands_compare --save snap.json --log runs.csv
+  LTA_ACCOUNT_KEY=... python3 eval/studies/lta_speedbands_compare.py   # standard library only, runs anywhere
   python -m eval.studies.lta_speedbands_compare --lta snap.json --tomtom route-map-tomtom.json
 """
 from __future__ import annotations
@@ -104,15 +106,23 @@ def _get_json(url: str, headers: dict | None = None):
         return json.load(r)
 
 
-def fetch_lta(key: str | None) -> list[dict]:
+def fetch_lta(key: str | None) -> dict:
+    """All links, as one reply: {"lastUpdatedTime": LTA's time of the first page (SGT), "value": [...]}."""
     headers = {"AccountKey": key} if key else {}
-    links, skip = [], 0
+    links, skip, updated = [], 0, None
     while True:
-        page = _get_json(f"{LTA_URL}?$skip={skip}", headers).get("value", [])
+        reply = _get_json(f"{LTA_URL}?$skip={skip}", headers)
+        updated = updated or reply.get("lastUpdatedTime")
+        page = reply.get("value", [])
         links.extend(page)
         if len(page) < 500:
-            return links
+            return {"lastUpdatedTime": updated, "value": links}
         skip += 500
+
+
+def lta_time(snapshot: dict) -> datetime | None:
+    t = snapshot.get("lastUpdatedTime") if isinstance(snapshot, dict) else None
+    return datetime.strptime(t, "%Y-%m-%d %H:%M:%S").replace(tzinfo=SGT) if t else None
 
 
 def in_box(link: dict) -> bool:
@@ -302,7 +312,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--tomtom", default=ROUTE_MAP_URL, help="route-map JSON file or URL")
     ap.add_argument("--lta", help="saved TrafficSpeedBands JSON (list of links); omit to fetch live")
-    ap.add_argument("--lta-time", help="SGT time of a saved snapshot, YYYY-MM-DDTHH:MM (default: file mtime)")
+    ap.add_argument("--lta-time", help="SGT time of a saved snapshot, YYYY-MM-DDTHH:MM (default: its lastUpdatedTime, else file mtime)")
     ap.add_argument("--save", help="write the fetched LTA snapshot here")
     ap.add_argument("--log", help="append one CSV row per route here")
     ap.add_argument("--json", action="store_true", help="print the report as JSON")
@@ -312,16 +322,16 @@ def main(argv: list[str] | None = None) -> int:
 
     route_map = (_get_json(a.tomtom) if a.tomtom.startswith("http") else json.load(open(a.tomtom)))
     if a.lta:
-        links = json.load(open(a.lta))
-        links = links.get("value", links) if isinstance(links, dict) else links
+        snap = json.load(open(a.lta))
         at = (datetime.fromisoformat(a.lta_time).replace(tzinfo=SGT) if a.lta_time
-              else datetime.fromtimestamp(os.path.getmtime(a.lta), SGT))
+              else lta_time(snap) or datetime.fromtimestamp(os.path.getmtime(a.lta), SGT))
     else:
-        at = datetime.now(SGT)
-        links = fetch_lta(os.environ.get("LTA_ACCOUNT_KEY"))
+        snap = fetch_lta(os.environ.get("LTA_ACCOUNT_KEY"))
+        at = lta_time(snap) or datetime.now(SGT)
         if a.save:
             with open(a.save, "w") as f:
-                json.dump(links, f)
+                json.dump(snap, f)
+    links = snap.get("value", []) if isinstance(snap, dict) else snap
     rep = compare(route_map, links, at, a.snap_m, a.gap_m)
     if a.json:
         json.dump(rep, sys.stdout, indent=1)
