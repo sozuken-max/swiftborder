@@ -1983,7 +1983,7 @@ body.modal-open { overflow: hidden; }
 .rm-tile:not(.rm-open) .rm-banner-num { font-size: 0.95rem; }
 
 /* Direction labels on the open map: one per direction, a row per clearance in the order driven
-   (dot in the queue's speed colour, country, queue, minutes). Fixed in place and one width over playback. */
+   (country, queue, minutes), in neutral text: colour on the map means speed, shown by the line itself. Fixed in place and one width over playback. */
 .rm-chip {
     display: none;
     grid-template-columns: auto auto auto;
@@ -2008,7 +2008,6 @@ body.modal-open { overflow: hidden; }
 }
 .rm-chip-head { grid-column: 1 / -1; color: var(--d); font-size: 0.68rem; font-weight: 600; }
 .rm-chip-tag { color: var(--text-muted); font-size: 0.68rem; font-weight: 700; letter-spacing: 0.04em; }
-.rm-chip-tag::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 0.35rem; border-radius: 50%; background: var(--q); vertical-align: 1px; }
 .rm-chip-t { font-weight: 700; text-align: right; }
 
 .rm-open .rm-chip { display: grid; }
@@ -2061,10 +2060,9 @@ body.modal-open { overflow: hidden; }
 .rm-leg-close:focus-visible { outline: 2px solid var(--primary); }
 .rm-leg-close svg { width: 18px; height: 18px; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; fill: none; }
 
-/* A clearance: name with its queue's dot, queue, minutes; then its bars */
+/* A clearance: name, queue, minutes; then its bars */
 .rm-leg-row { display: flex; align-items: baseline; gap: 0.6rem; margin-top: 0.45rem; }
 .rm-leg-name { color: var(--text-white); font-weight: 700; font-size: 0.8rem; }
-.rm-leg-name::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 0.4rem; border-radius: 50%; background: var(--q); vertical-align: 0; }
 .rm-leg-qtext { flex: 1; color: var(--text-muted); font-size: 0.76rem; }
 .rm-leg-min { color: var(--text-white); font-size: 0.86rem; }
 

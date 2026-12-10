@@ -280,8 +280,6 @@
         const C = CFG.colours, T = CFG.speedKmh;
         return kmh >= T.fast ? C.fast : kmh >= T.slow ? C.slow : kmh >= T.crawl ? C.crawl : kmh >= T.stopped ? C.jam : C.stopped;
     }
-    // A queue's colour for its label and bar: its average speed, on the same scale as the line.
-    const queueColour = (q) => speedColour(q.kmh);
     const kmText = (m) => `${(m / 1000).toFixed(1)} km`;
 
     // ── Base map style (dark, OpenMapTiles schema) ─────────────────────────
@@ -875,8 +873,6 @@
     // While playing, an open card neither outlines its direction nor greys the other one, so the whole map plays;
     // a direction focused with its banner stays focused.
     const shownFocus = (st) => (st.timer ? st.focus : focusOf(st));
-    // A clearance's dot: the queue's speed colour, green with no queue (good news), plain with no reading.
-    const chipColour = (L) => (!L || !L.known ? '' : L.queue ? queueColour(L.queue) : CFG.colours.fast);
 
     // ── One frame ───────────────────────────────────────────────────────────
     function showFrame(st, idx) {
@@ -1030,8 +1026,8 @@
 
     // ── Direction labels ────────────────────────────────────────────────────
     // One label per direction on the open map, on the road between its two checkpoints (the Causeway, the Second
-    // Link): a row per clearance in the order driven ("SG  Queue 0.4 km  11 min", then "MY ..."), each with a dot in
-    // its queue's speed colour. Tapping it opens the direction's card.
+    // Link): a row per clearance in the order driven ("SG  Queue 0.4 km  11 min", then "MY ..."), in neutral text:
+    // colour on the map means speed, and the line beside the label already shows it. Tapping it opens the card.
     function drawChips(st) {
         for (const c of st.chips) c.marker.remove();
         st.chips = [];
@@ -1193,7 +1189,6 @@
                 const [q, t] = clearanceText(L, x.li);
                 x.q.textContent = q;
                 x.t.textContent = t;
-                x.tag.style.setProperty('--q', chipColour(L) || 'transparent');
                 x.q.classList.toggle('rm-chip--none', !L);
                 said.push(`${clearanceName(x.leg)}: ${q}, ${t}`);
             }
@@ -1254,7 +1249,6 @@
             const [q, t] = clearanceText(L, li);
             const row = el('div', 'rm-leg-row');
             const name = el('span', 'rm-leg-name', clearanceName(leg));
-            name.style.setProperty('--q', chipColour(L) || 'transparent');
             row.append(name, el('span', `rm-leg-qtext${L ? '' : ' rm-chip--none'}`, q), el('b', 'rm-leg-min', t));
             card.append(row);
             if (st.frames.length > 1) card.append(legChart(st, series[k], li, most, d.color));
