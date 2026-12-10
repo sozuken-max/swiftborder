@@ -61,6 +61,12 @@ sits on the right carriageway, not a TomTom or Google reading.
   "Woodlands border checkpoint (cars)" road. With the old pin TomTom hooked back at it and then ran down the
   lorry road beside the bus lanes (7,262 m on 2026-12-10); with the new one it runs down the cars road to the
   BKE, 33 m from the pin (7,175 m). `tomtom_expected_m` stays 7,170 m.
+- **Woodlands zone 1/2 car exit (1.9.4):** `mandai_to_shell_jb` also passes 1.44655, 103.76806 on the zone 1/2
+  car exit, where it curves up to the Causeway. Without it TomTom left by the zone 3/4 exit along the shore, which
+  on the map reads as the motorcycle lanes beside it. With it TomTom passes 2.5 m from the pin, through zone 2:
+  7,138 m (7,169 m without), inside the off-route band. Between the BKE and Woodlands Crossing, TomTom still
+  draws about 30-80 m of slip road along OpenStreetMap's motorcycle-only link: a pin on the car slip 6 m away
+  did not move it, so TomTom's map has one road there.
 - **JB CIQ car lanes (1.9.2):** each Woodlands route also passes a pin on a JB CIQ car lane. `jb_to_woodlands`
   went in by the motorcycle entrance for about 115 m (OpenStreetMap's "JB CIQ ke Singapura (Motosikal,
   Basikal)"); its pin at 1.4654195, 103.7680774 is on the car entrance ("JB CIQ ke Singapura (Kereta)"), 16 m

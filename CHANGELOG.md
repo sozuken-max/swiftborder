@@ -2,6 +2,11 @@
 
 Repo and deploy changes that are not worth repeating in long-lived READMEs. For what is live in GCP, query project `swiftborder` and refresh [docs/inventory.md](docs/inventory.md).
 
+## 2026-12-10 (route maps: To Johor leaves Woodlands Checkpoint by the zone 1/2 car exit)
+
+- `gmapfetcher/` 1.9.4: `mandai_to_shell_jb` passes 1.44655, 103.76806 on the zone 1/2 car exit (OpenStreetMap "Woodlands border checkpoint (cars)"), so its line goes through zone 2 and curves up to the Causeway instead of leaving by the zone 3/4 exit along the shore, which on the map reads as the motorcycle lanes beside it. TomTom passed 2.5 m from the pin on 2026-12-10: 7,138 m (7,169 m without), inside the off-route band. Pins 8-9 m either side gave the same line.
+- Not fixed: before Woodlands Crossing TomTom still draws about 30-80 m of slip road along OpenStreetMap's motorcycle-only BKE link. A pin on the car slip 6 m away did not move it, so TomTom's map has one road there; the time is still car traffic on that slip.
+
 ## 2026-12-10 (TomTom: live traffic times the route but no longer chooses it)
 
 - `gmapfetcher/` 1.9.3: TomTom's `calculateRoute` is called with `traffic=false` (was `true`). TomTom picks the road on usual speeds, so a jam cannot send a route off the roads it measures; the travel time, delay, jams and per-point times in the reply are still live. On 2026-12-10, `traffic=true` sent `mandai_to_shell_jb` 9,095 m round the BKE jam (45 min, stored as `OFF_ROUTE`); `traffic=false` kept it on its 7,169 m (53 min, 35 min delay). Back-to-back, `jb_to_woodlands` had the same 18 min delay, 1,992 m of traffic and the same three jams with either value; both lines keep to the car lanes in both checkpoints (checked against OpenStreetMap).
