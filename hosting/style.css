@@ -1968,9 +1968,10 @@ body.modal-open { overflow: hidden; }
 .rm-banner svg { align-self: center; width: 14px; height: 14px; fill: var(--c); flex: none; }
 .rm-banner-dir { font-size: 0.75rem; font-weight: 600; color: var(--c); }
 .rm-banner-num { font-family: var(--font-heading); font-size: 1.1rem; font-weight: 700; }
-.rm-banner-num.lv-normal { color: var(--lv-normal); }
-.rm-banner-num.lv-warning { color: var(--lv-warning); }
-.rm-banner-num.lv-danger { color: var(--lv-danger); }
+/* Minutes in the summary's levels: a banner's trip, and each clearance against half the thresholds (routemap.js) */
+.rm-banner-num.lv-normal, .rm-chip-t.lv-normal, .rm-leg-min.lv-normal { color: var(--lv-normal); }
+.rm-banner-num.lv-warning, .rm-chip-t.lv-warning, .rm-leg-min.lv-warning { color: var(--lv-warning); }
+.rm-banner-num.lv-danger, .rm-chip-t.lv-danger, .rm-leg-min.lv-danger { color: var(--lv-danger); }
 .rm-banner-unit { font-size: 0.72rem; color: var(--text-muted); }
 .rm-open .rm-banner { cursor: pointer; }
 .rm-open .rm-banner:hover { background: rgba(13, 17, 21, 0.78); }

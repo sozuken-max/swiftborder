@@ -867,6 +867,9 @@
         if (!L.queue) return ['No queue', min];
         return [`${L.back && li ? 'Back to back' : 'Queue'} ${kmText(L.queue.len)}`, min];
     }
+    // A clearance's minutes in the banners' colours (app.js congestionLevel), against half their thresholds: a trip
+    // has two clearances, so doubling the one compares it with the whole trip's scale.
+    const clearanceLevel = (L) => (L ? level(L.min * 2) : 'nodata');
     // "SG clearance", "MY clearance"; the checkpoint's own name where its country is not known.
     const clearanceName = (leg) => (CHECKPOINT_COUNTRY[leg.cp.name] ? `${CHECKPOINT_COUNTRY[leg.cp.name]} clearance` : leg.cp.name);
     const focusOf = (st) => (st.sel ? st.sel.dir : st.focus);
@@ -1026,8 +1029,8 @@
 
     // ── Direction labels ────────────────────────────────────────────────────
     // One label per direction on the open map, on the road between its two checkpoints (the Causeway, the Second
-    // Link): a row per clearance in the order driven ("SG  Queue 0.4 km  11 min", then "MY ..."), in neutral text:
-    // colour on the map means speed, and the line beside the label already shows it. Tapping it opens the card.
+    // Link): a row per clearance in the order driven ("SG  Queue 0.4 km  11 min", then "MY ..."). No speed colour
+    // (the line beside it shows that); the minutes take the banners' colours (clearanceLevel). Tap: the card.
     function drawChips(st) {
         for (const c of st.chips) c.marker.remove();
         st.chips = [];
@@ -1189,6 +1192,7 @@
                 const [q, t] = clearanceText(L, x.li);
                 x.q.textContent = q;
                 x.t.textContent = t;
+                x.t.className = `rm-chip-t lv-${clearanceLevel(L)}`;
                 x.q.classList.toggle('rm-chip--none', !L);
                 said.push(`${clearanceName(x.leg)}: ${q}, ${t}`);
             }
@@ -1249,7 +1253,7 @@
             const [q, t] = clearanceText(L, li);
             const row = el('div', 'rm-leg-row');
             const name = el('span', 'rm-leg-name', clearanceName(leg));
-            row.append(name, el('span', `rm-leg-qtext${L ? '' : ' rm-chip--none'}`, q), el('b', 'rm-leg-min', t));
+            row.append(name, el('span', `rm-leg-qtext${L ? '' : ' rm-chip--none'}`, q), el('b', `rm-leg-min lv-${clearanceLevel(L)}`, t));
             card.append(row);
             if (st.frames.length > 1) card.append(legChart(st, series[k], li, most, d.color));
         });
