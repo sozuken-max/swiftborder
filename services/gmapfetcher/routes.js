@@ -48,10 +48,13 @@ export const ROUTES = [
     // Inside the Woodlands Checkpoint, a car lane (zone 3/4): without it TomTom's line ran 35 m away, through
     // lanes cars cannot use (bus lanes), which is one reason TomTom read faster than Google. OSRM, which keeps to
     // car lanes, already passes it (0 m) and gives the same 7,194 m with it.
+    // Then inside JB CIQ, on the car lanes out towards Malaysia (1.9.2): 1.46546, 103.76673. TomTom already kept to
+    // them; on 2026-12-10 its line passed 3.7 m from the pin and was the same with or without it. The pin keeps it there.
     tomtom_via: [
       { lat: 1.4349125529072522, lng: 103.76844827048414 },
       { lat: 1.4441925235850592, lng: 103.76743767251203 },
       { lat: 1.451364118554016, lng: 103.76948013758636 },
+      { lat: 1.4654621604957054, lng: 103.76672790751999 },
       { lat: 1.469025, lng: 103.768185 },
     ],
     // Before the BKE pin TomTom read 7,001-8,610 m on 2026-12-07. The route measures congestion on these roads,
@@ -76,21 +79,27 @@ export const ROUTES = [
     // Without a heading TomTom starts on the northbound carriageway and U-turns ~0.9 km north
     // (8,453 m vs Google's 6,639 m). Facing south-south-west it takes Google's road (6,610 m).
     tomtom_heading: 198,
-    // The JB highway before the CIQ, so TomTom cannot leave it, then the Causeway, southbound carriageway
+    // The JB highway before the CIQ, so TomTom cannot leave it.
+    // Then JB CIQ's car entrance towards Singapore (1.9.2): 1.46542, 103.76808, on OpenStreetMap's "JB CIQ ke
+    // Singapura (Kereta)", 16 m from the bus and motorcycle lanes. Without it TomTom's line went in by the
+    // motorcycle entrance for about 115 m, then to the zone A car booths. With it, on 2026-12-10, TomTom passed
+    // 1.4 m from it, then through the zone C car booths and out by the car exit: 7,175 m, the same as without it.
+    // Pins between the zone B booths (1.46449, 103.76686; 1.46476, 103.76737) gave the same line: TomTom has no
+    // zone B road and moved them 13-16 m onto zone C. 1.46510, 103.76699, in the middle of the building, sent it
+    // down the bus lane (about 520 m).
+    // Then the Causeway, southbound carriageway
     // (2.5 m from TomTom's route, 23 m from the northbound one). With both TomTom gave 6,610 m on 2026-12-09,
     // on the same line as without them.
-    // Then inside the Woodlands Checkpoint, a car lane (zone 3/4): without it TomTom's line ran 16 m away, through
-    // lanes cars cannot use (bus lanes). OSRM passes 3.7 m from it and gives 6,653 m with it, 6,647 m without.
-    // That pin is where the zones split, before the booths: at 17:00 SGT TomTom passed it (5 m) and then ran down
-    // the west side of the arrival car booths, about 40 m from them. No pin inside the booths can change that:
-    // TomTom's map has no road there and moves a pin to its nearest road (checked with TomTom on 2026-12-09, to
-    // the BKE end). 1.7.2's 1.4462, 103.7697 went to that same west-side road, 42 m away: 7,170 m, the line
-    // without it. 1.4460876, 103.7698890 went to the motorcycle lane, 19 m away: TomTom left for the BKE, came
-    // back up the motorcycle lane and down again, 8,069 m. So no fourth pin.
+    // Then inside the Woodlands Checkpoint, on the car road (1.9.2): 1.44481, 103.76939, 1.5 m from OpenStreetMap's
+    // "Woodlands border checkpoint (cars)". On 2026-12-10 TomTom passed 33 m from it, down the cars road to the
+    // BKE: 7,175 m. The earlier pin at the zones' split (1.44863, 103.77035) gave 7,262 m: a hook back at the pin,
+    // then down the lorry road beside the bus lanes. TomTom moves a pin to its nearest road (1.7.2's 1.4462,
+    // 103.7697 went to the west-side road, 42 m away; 1.4460876, 103.7698890 to the motorcycle lane, 8,069 m).
     tomtom_via: [
       { lat: 1.4689664609453916, lng: 103.77081345248479 },
+      { lat: 1.4654195, lng: 103.7680774 },
       { lat: 1.4529502731738182, lng: 103.769182734433 },
-      { lat: 1.4486288948993824, lng: 103.77034581737969 },
+      { lat: 1.4448071214180687, lng: 103.7693931340884 },
     ],
     // TomTom ends on the BKE (1.7.3), where the roads out of zones 1-2 and 3-4 have merged, so the end does not
     // decide which way TomTom leaves the checkpoint. Google keeps `destination`. TomTom gave 7,170 m to this end

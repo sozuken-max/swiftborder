@@ -5,17 +5,19 @@
 //
 // The line is TomTom's: each stretch between two of its speed changes in its own speed colour, so a queue that
 // crawls at the checkpoint and moves faster further back reads that way, as on Google's map. Two tidy-ups only:
-// stretches under CFG.minStretchM are folded into their longer neighbour (whole-second rounding blips), and
-// neighbours in the same colour are joined. A queue gets a light edge along its length. A banner on each line
+// stretches under the queue rule's minM are folded into their longer neighbour (the same length under which
+// nothing counts in the queue rule), and neighbours in the same colour are joined. A queue gets a light edge along its length. A banner on each line
 // names its direction and trip time; clicking one on the open map greys out the other direction.
 //
 // Each direction reads as two legs: from the start to the first checkpoint's exit, then on to the end. Each leg
 // has one label beside its checkpoint's entrance (its queue: length, speed, minutes in it), and tapping the label
 // or the line opens a card with the leg's minutes now and one bar per reading over the window.
 //
-// Queues are not worked out here. The fetcher (services/gmapfetcher/routemap.js queuesOf) takes them from
-// TomTom's own jam sections: the jam that ends at a checkpoint, counted through the booths and cut at the leg's
-// start; other jams come as `slow`. A display rule on TomTom's data, not a measured queue (docs/findings.md).
+// Queues are not worked out here. The fetcher (services/gmapfetcher/routemap.js queuesAndSlowdowns) takes them
+// from TomTom's jams and speeds by one rule with two numbers, sent as the snapshot's `queue_rule`: slowKmh (slow
+// road; the same number as CFG.speedKmh.fast, the green line) and minM (shorter counts for nothing). This file uses
+// the same two: minM for the shortest stretch it draws and the shortest thing its notes name. Jams that are not a
+// queue come as `slow`. A display rule on TomTom's data, not a measured queue (docs/findings.md).
 //
 // Data: route-map-tomtom.json, written by gmapfetcher every run: per route the newest route line, its
 // checkpoints as shares of the route, and every reading of the last ROUTE_MAP_HOURS. Its times and speeds go
@@ -48,9 +50,9 @@
         maxZoom: 18,
         // Colour is speed: green from `fast`, yellow from `slow`, orange from `crawl`, red below; maroon below
         // `stopped` is drawn but not in the legend. The same scale everywhere: roads, queues and checkpoints.
+        // `fast` is the queue rule's slowKmh: nothing the fetcher calls queue is drawn green.
         colours: { fast: '#22c98a', slow: '#f3c445', crawl: '#f0643a', jam: '#d01c36', stopped: '#7a0a1c' },
         speedKmh: { fast: 30, slow: 20, crawl: 10, stopped: 3 },
-        minStretchM: 60,            // shorter TomTom stretches are folded into their longer neighbour on the line
         queueEdge: '#e9eef3',       // a queue's casing: a light edge along it, in place of the dark one
         bannerAt: [0.15, 0.25, 0.08, 0.35, 0.45, 0.55], // shares of the route tried for its banner, first that fits
         chipBackM: [0, 250, 500, 800, 1200, 1700], // a leg's label sits beside its checkpoint's entrance, or this far back
@@ -190,18 +192,22 @@
     }
     const secOf = (reading, metresLong, from, to) => partOf(reading, metresLong, from, to)?.sec || 0;
 
+    // The fetcher's queue rule (gmapfetcher QUEUE_RULE), with its values as a fallback for an older file.
+    const rule = () => ({ slowKmh: 30, minM: 100, ...(snapshot?.queue_rule || {}) });
+
     // The line for one reading: [from, to, colour] runs in route order. Each TomTom stretch keeps its own speed;
-    // one shorter than CFG.minStretchM is folded into its longer neighbour (their length over their time), then
+    // one shorter than the rule's minM is folded into its longer neighbour (their length over their time), then
     // neighbours in the same colour are joined.
     function runsOf(reading, metresLong) {
         const p = reading.segs.filter(([a, b]) => b > a).map(([a, b, kmh]) => {
             const len = (b - a) * metresLong;
             return { a, b, len, sec: len / (Math.max(kmh, 0.5) / 3.6) };
         });
+        const { minM } = rule();
         for (;;) {
             if (p.length < 2) break;
             let k = -1;
-            for (let i = 0; i < p.length; i++) if (p[i].len < CFG.minStretchM && (k < 0 || p[i].len < p[k].len)) k = i;
+            for (let i = 0; i < p.length; i++) if (p[i].len < minM && (k < 0 || p[i].len < p[k].len)) k = i;
             if (k < 0) break;
             const j = k === 0 ? 1 : k === p.length - 1 ? k - 1 : (p[k - 1].len >= p[k + 1].len ? k - 1 : k + 1);
             const [x, y] = j < k ? [j, k] : [k, j];
@@ -225,9 +231,8 @@
         const C = CFG.colours, T = CFG.speedKmh;
         return kmh >= T.fast ? C.fast : kmh >= T.slow ? C.slow : kmh >= T.crawl ? C.crawl : kmh >= T.stopped ? C.jam : C.stopped;
     }
-    // A queue's colour (its average speed) for its label and bar. A queue is TomTom's jam, so it is never shown
-    // green, even where a faster stretch inside it lifts its average to the green line.
-    const queueColour = (q) => speedColour(Math.min(q.kmh, CFG.speedKmh.fast - 0.1));
+    // A queue's colour for its label and bar: its average speed, on the same scale as the line.
+    const queueColour = (q) => speedColour(q.kmh);
     const kmText = (m) => `${(m / 1000).toFixed(1)} km`;
 
     // ── Base map style (dark, OpenMapTiles schema) ─────────────────────────
@@ -1000,10 +1005,10 @@
         if (L.cpSec) key(CFG.barColours.cp, 'Checkpoint', L.cpMin, L.cpSec);
         if (L.afterSec) key(CFG.barColours.after, 'Road after', L.afterMin, L.afterSec);
         card.append(keys);
-        if (L.queue && L.inCpM >= 50) {
+        if (L.queue && L.inCpM >= rule().minM) {
             card.append(el('p', 'rm-leg-note', `${kmText(L.inCpM)} of the queue is inside the checkpoint: TomTom's jam runs on through the booths.`));
         }
-        for (const x of L.slow.slice(0, 2)) {
+        for (const x of L.slow) {
             card.append(el('p', 'rm-leg-note', `TomTom also has a ${kmText(x.len)} jam at ${Math.round(x.kmh)} km/h, ${x.where}. It is not counted as this queue.`));
         }
         if (L.back) {

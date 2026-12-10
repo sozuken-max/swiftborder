@@ -24,8 +24,8 @@ sits on the right carriageway, not a TomTom or Google reading.
 
 | `route_id` | Crossing | Direction | Providers | Start, end | OSRM length |
 | --- | --- | --- | --- | --- | --- |
-| `mandai_to_shell_jb` | Woodlands | `SG_TO_MY` | Google, TomTom | Mandai Rd, Shell after the JB checkpoint; TomTom pinned on the BKE just before the Woodlands Checkpoint, on a car lane inside it (1.7.1), and on the JB CIQ exit ramp, and from 1.7.1 ends on Jalan Lingkaran Dalam (188) about 100 m further on (`tomtom_destination`) | Google's end 7,343 m; TomTom's 7,194 m (OSRM, with or without the ramp pin) |
-| `jb_to_woodlands` | Woodlands | `MY_TO_SG` | Google, TomTom | JB approach, after Woodlands Checkpoint; TomTom pinned on the JB highway, the Causeway southbound and, from 1.7.1, a car lane inside the Woodlands Checkpoint, and from 1.7.3 ends on the BKE about 550 m further on (`tomtom_destination`) | Google's end 6,655 m (OSRM); TomTom's end 7,170 m (TomTom, 2026-12-09) |
+| `mandai_to_shell_jb` | Woodlands | `SG_TO_MY` | Google, TomTom | Mandai Rd, Shell after the JB checkpoint; TomTom pinned on the BKE just before the Woodlands Checkpoint, on a car lane inside it (1.7.1), on a JB CIQ car lane (1.9.2) and on the JB CIQ exit ramp, and from 1.7.1 ends on Jalan Lingkaran Dalam (188) about 100 m further on (`tomtom_destination`) | Google's end 7,343 m; TomTom's 7,194 m (OSRM, with or without the ramp pin) |
+| `jb_to_woodlands` | Woodlands | `MY_TO_SG` | Google, TomTom | JB approach, after Woodlands Checkpoint; TomTom pinned on the JB highway, the JB CIQ car entrance (1.9.2), the Causeway southbound and, from 1.7.1, a car lane inside the Woodlands Checkpoint (on the cars road from 1.9.2), and from 1.7.3 ends on the BKE about 550 m further on (`tomtom_destination`) | Google's end 6,655 m (OSRM); TomTom's end 7,170 m (TomTom, 2026-12-09) |
 | `tuas_sg_to_my` | Tuas | `SG_TO_MY` | TomTom | AYE westbound (1.328305, 103.657788) ~3.1 km before the Tuas Checkpoint fork, E3 just after Sultan Abu Bakar CIQ (Tanjung Kupang); pinned on the bridge's westbound side | 9,108 m with heading 313 |
 | `tuas_my_to_sg` | Tuas | `MY_TO_SG` | TomTom | E3 southbound ~3 km before Sultan Abu Bakar CIQ, AYE just after Tuas Checkpoint; pinned on the bridge's eastbound side | 9,370 m with heading 216 |
 
@@ -56,6 +56,19 @@ sits on the right carriageway, not a TomTom or Google reading.
   roads out of zones 1-2 and 3-4 have merged. Google keeps the old end, so `travel_times`, `v_bins_10min` and
   `forecast-api` are unchanged, but a TomTom reading now covers about 550 m of BKE more than Google's: allow for
   it when comparing the two (`v_provider_compare`).
+- **`jb_to_woodlands` car-road pin (1.9.2):** the towards-Singapore pin inside the checkpoint moved from
+  1.4486289, 103.7703458 (where the zones split) to 1.4448071, 103.7693931, 1.5 m from OpenStreetMap's
+  "Woodlands border checkpoint (cars)" road. With the old pin TomTom hooked back at it and then ran down the
+  lorry road beside the bus lanes (7,262 m on 2026-12-10); with the new one it runs down the cars road to the
+  BKE, 33 m from the pin (7,175 m). `tomtom_expected_m` stays 7,170 m.
+- **JB CIQ car lanes (1.9.2):** each Woodlands route also passes a pin on a JB CIQ car lane. `jb_to_woodlands`
+  went in by the motorcycle entrance for about 115 m (OpenStreetMap's "JB CIQ ke Singapura (Motosikal,
+  Basikal)"); its pin at 1.4654195, 103.7680774 is on the car entrance ("JB CIQ ke Singapura (Kereta)"), 16 m
+  from the bus and motorcycle lanes. TomTom then passes 1.4 m from it, through the zone C car booths to the
+  car exit: 7,175 m, the same length. TomTom has no zone B road: pins between the zone B booths were moved
+  13-16 m onto zone C (same line), and a pin in the middle of the building sent it down the bus lane (about
+  520 m). `mandai_to_shell_jb` already kept to the car lanes out towards Malaysia; its pin (1.4654622,
+  103.7667279) is 3.7 m from that line and changes nothing, so the line stays there.
 - **`mandai_to_shell_jb` end (1.7.1):** the original end (1.47062, 103.76692) is on the slip road that joins 188
   from Jalan Storey, not on 188. TomTom could reach it only from behind: up 188, left and back along the slip
   road (6,980 m), or back down from the CIQ through Bukit Chagar (7,764 m), and switched between the two
@@ -92,6 +105,13 @@ sits on the right carriageway, not a TomTom or Google reading.
   readings are missing from the `OK` series instead of wrong, so count `OFF_ROUTE` rows by hour before reading
   the worst times. Google rows are not checked: they label the forecast, and changing which of them count is a
   separate decision.
+- **Live traffic does not choose the road (1.9.3, `traffic=false`):** with `traffic=true` TomTom routed round
+  jams, so on bad days a route left the roads it measures (on 2026-12-10, `mandai_to_shell_jb` went 9,095 m
+  round the BKE jam: 45 min, against 53 min on its own 7,169 m). With `traffic=false` TomTom picks the road on
+  usual speeds, and the reply is still timed in live traffic: in back-to-back calls `jb_to_woodlands` had the
+  same delay (18 min), traffic length (1,992 m) and jams either way. TomTom's documentation: current traffic is
+  "ignored during routing". So jam days now give `OK` rows with the longer time where they gave `OFF_ROUTE`
+  detours, and TomTom reads slower than Google there (Google's unpinned call still takes its fastest road).
 - **Tuas is not a forecast input.** Its rows are only in `travel_times_tomtom` and `traffic-24h-tomtom.json`.
   Nothing reads them for training or `forecast-api`, and the website's Tuas tab still has no travel-time
   feed. Woodlands-vs-Tuas comparisons must use TomTom on both sides (`route_id` tells them apart; the
@@ -100,7 +120,7 @@ sits on the right carriageway, not a TomTom or Google reading.
 ## TomTom (trial, runs beside Google)
 
 TomTom's [Routing API](https://developer.tomtom.com/routing-api/documentation/tomtom-maps/calculate-route)
-`calculateRoute` (`traffic=true`, `travelMode=car`, `departAt=now`) is called for the same two Woodlands routes
+`calculateRoute` (`traffic=false`, `travelMode=car`, `departAt=now`) is called for the same two Woodlands routes
 and coordinates as Google, plus the two Tuas routes (see Routes). `GMAPS_ENABLED` and `TOMTOM_ENABLED` switch each provider on or off on its own; the
 defaults (Google on, TomTom off) keep the service exactly as before. A provider whose call or insert
 fails does not stop the other; the run then returns 500.
@@ -165,24 +185,34 @@ the run's JSON reports `route_map_readings` and `route_map_error`. Same bucket a
 | `routes.<route_id>.readings[]` | One per run, oldest first: `t` (SGT minute), `sec` (calibrated), `sec_raw` (TomTom's), `free_sec`, `typical_sec` (TomTom's typical time, raw), `distance_m`, `segs`, `jams`, `queues` and `slow` |
 | `segs` | `[from, to, speed_kmh]` between consecutive `progress` entries, positions as shares of TomTom's distance; calibrated: the extra time is a longer queue behind each checkpoint (`placeExtra`), so a stretch can be split where its queue now ends |
 | `jams` | `[from, to, delay_sec, speed_kmh, magnitude]` for `JAM` and `ROAD_CLOSURE` sections, shares of that reading's line; TomTom's, not calibrated |
-| `queues` (1.9.0) | `{ cp, from, to, back }` per checkpoint with a queue, from TomTom's `jams` (`queuesOf`, below) |
-| `slow` (1.9.0) | `[from, to]`: TomTom's jams that are not a queue (`slowdownsOf`), pieces of 100 m or more |
-| `queue_rule` | The rule's distances (`QUEUE_RULE`: `nearM` 150, `minM` 100) |
+| `queues` (1.9.0) | `{ cp, from, to, back }` per checkpoint with a queue (`queuesAndSlowdowns`, below) |
+| `slow` (1.9.0) | `[from, to]`: TomTom's jam runs that are not a queue (same rule) |
+| `queue_rule` | The rule's two numbers (`QUEUE_RULE`: `slowKmh` 30, `minM` 100), which the website also uses |
 | `calibration` | The model's id and what it applies to ([`calibration.js`](calibration.js)) |
 
-**Queues (1.9.0).** Each direction reads as legs: from the start to the first checkpoint's exit, then on to the
-next checkpoint's exit. A checkpoint's queue is TomTom's own jam: `JAM` and `ROAD_CLOSURE` sections that overlap
-or touch are one run (TomTom sends some overlapping), and a gap between two jams is kept as TomTom sends it, however
-short. The run that ends inside the checkpoint, or at most 150 m before its entrance, is its queue, cut to its leg:
-it counts through the booths, and a jam that runs on past the exit belongs to the next leg. With two such runs the
-longer is the queue. A queue under 100 m once cut is not called one. `back` is set when its tail is within 150 m of
-the leg's start (the route's start: it may be longer than shown; the first checkpoint's exit: back to back). TomTom's
-jam magnitude is kept in `jams` but not used: TomTom does not document how it is set, and on 2026-12-10 it did not
-follow speed or delay (744 m at 2 km/h with 954 s delay was "minor"). This replaces the website's own rule (traffic
-under 30 km/h walking back from the checkpoint), which called slow-moving Causeway traffic with no TomTom jam a
-2.2 km back-to-back queue, showed a fixed 142 m queue at Tuas Checkpoint in every reading, and merged a stopped jam
-at the checkpoint with a separate slowdown 0.5 km behind it. A display rule on TomTom's data, not a measured queue.
-Calibration (off) leaves `queues` as they are; a refit has to grow them too.
+**Queues (1.9.0; one rule since 1.9.1).** `queuesAndSlowdowns` in [`routemap.js`](routemap.js), with two numbers
+(`QUEUE_RULE`): `slowKmh` 30, slow road (TomTom's own speed over it, from `segs`, under this; the website's green
+line), and `minM` 100, under which anything counts for nothing on its own (a jam, a gap, a stretch of the website's
+line, its notes). Per leg (start to the first checkpoint's exit, on to the next exit, then the road after):
+
+1. TomTom's `JAM` and `ROAD_CLOSURE` sections cut to the leg; pieces closer than `minM` are one; pieces shorter
+   than `minM`, or not slow by TomTom's own speed (it calls 34 km/h on the AYE a jam), are dropped.
+2. Neighbouring pieces are one run unless the road between holds a moving stretch (`slowKmh` or faster) of `minM`
+   or more: that is, unless the website's line would show green there.
+3. The checkpoint counts as a jam (TomTom has no road through its booths): the leg's last run is its queue if it
+   ends inside the checkpoint or joins the entrance by step 2 (it then runs to the entrance). So a queue counts
+   through the booths, and a jam running on past the exit is the next leg's.
+4. `back`: the queue's tail is within `minM` of the leg's start, and then runs to it (the route's start: it may be longer than shown; the
+   previous checkpoint's exit: back to back).
+5. Every other run is in `slow`.
+
+Why step 2: TomTom's jam list breaks where its incident records meet, not where traffic moves. At 20:00 SGT on
+2026-12-10, To Johor into Woodlands had jams of 2.6 km, 306 m and 461 m with gaps of 470 m at 7-20 km/h and 57 m at
+3 km/h; keeping the gaps (1.9.0) showed "Queue 0.5 km" while the cameras showed 3-4 km. With step 2 it is 3.9 km,
+back to the route's start; from 18:00 to 20:00 it reads 3.6-3.9 km where 1.9.0 read 0.1-1.2. A gap where traffic
+moves stays one (16:00 SGT: 587 m at 36 km/h). TomTom's jam magnitude is kept in `jams` but not used: TomTom does not
+document it, and on 2026-12-10 it did not follow speed or delay. A display rule on TomTom's data, not a measured
+queue. Calibration (off) leaves `queues` as they are; a refit has to grow them too.
 
 Positions are shares of the route, not point indexes or metres, because TomTom's line changes slightly between
 replies; a share puts every reading on the newest line. The file is derived for display only: BigQuery still keeps

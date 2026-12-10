@@ -22,14 +22,15 @@ const base = {
   error_message: null,
 };
 
-test('url puts origin:destination in the path and asks for live traffic', () => {
+test('url puts origin:destination in the path; live traffic times the route but does not choose it', () => {
   const url = new URL(tomtomUrl(route, 'k3y'));
   assert.equal(
     url.pathname,
     '/routing/1/calculateRoute/1.4884465059461982,103.78625911225137:1.4401375461664851,103.76842889302142/json'
   );
   assert.equal(url.searchParams.get('key'), 'k3y');
-  assert.equal(url.searchParams.get('traffic'), 'true');
+  // Live traffic times the route but does not choose it (1.9.3): a jam cannot send it off its roads.
+  assert.equal(url.searchParams.get('traffic'), 'false');
   assert.equal(url.searchParams.get('travelMode'), 'car');
   assert.equal(url.searchParams.get('computeTravelTimeFor'), 'all');
   assert.equal(url.searchParams.has('vehicleHeading'), false);
