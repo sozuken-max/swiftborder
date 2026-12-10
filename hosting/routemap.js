@@ -53,6 +53,10 @@
         // map zooms out to the whole routes.
         coreBackM: 600,
         coreMarginM: 100,
+        // Your location: the zoom it flies to, how near the other crossing must be to be offered, the speed from which
+        // the heading is shown (and how long it is kept once slower), the accuracy above which the dot is greyed, the
+        // glide per fix.
+        locate: { zoom: 15, nearM: 5000, headingKmh: 5, headingKeepMs: 60000, roughM: 150, glideMs: 900 },
         scaleMaxPx: 120,            // the scale bar's longest length; it is 1, 2 or 5 x 10^n metres, so never under 48 px
         edgePadPx: 14,              // room between the routes and the header or footer
         sidePx: 16,
@@ -182,10 +186,9 @@
             top: m.top + st.tile.querySelector('.rm-head').offsetHeight - 8,
             bottom: m.bottom - st.tile.querySelector('.rm-foot').offsetHeight - (st.open ? 0 : 12) };
     }
-    // The scale bar's box, kept clear by the banners and labels (none until the map has one).
+    // The scale bar's and the location button's boxes, kept clear by the banners and labels (none while hidden).
     const scaleRect = (st) => {
-        const r = st.scale.el.hidden ? null : st.scale.el.getBoundingClientRect();
-        return r && r.width ? [r] : [];
+        return [st.scale.el, st.locBtn].map((n) => n.getBoundingClientRect()).filter((r) => r.width);
     };
     const inside = (r, a) => r.left >= a.left && r.right <= a.right && r.top >= a.top && r.bottom <= a.bottom;
     const overlaps = (r, list) => list.some((o) => r.left < o.right && r.right > o.left && r.top < o.bottom && r.bottom > o.top);
@@ -414,18 +417,26 @@
         const bar = el('div', 'rm-scale-bar');
         bar.append(el('i'), el('i'));
         scale.append(nums, bar);
+        // Bottom right, above the footer: the location button over the scale bar.
+        const br = el('div', 'rm-br');
+        const locBtn = el('button', 'rm-loc');
+        locBtn.type = 'button';
+        locBtn.dataset.state = 'off';
+        locBtn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 3.5 3.6 10.7l7.1 2.6 2.6 7.1z"/></svg><span aria-live="polite">My location</span>';
+        locBtn.hidden = !geoOk();
+        br.append(locBtn, scale);
         const msg = el('div', 'rm-msg');
         msg.hidden = true;
         const card = el('div', 'rm-leg');
         card.setAttribute('role', 'region');
         card.hidden = true;
 
-        tile.append(mapEl, head, foot, scale, card, msg);
+        tile.append(mapEl, head, foot, br, card, msg);
         host.append(tile);
 
         const st = { key, tile, mapEl, asof: title.querySelector('.rm-asof'), play, range, when, msg, map: null,
             routes: [], frames: [], idx: 0, open: false, timer: null, banners: [], chips: [], cache: [], focus: null,
-            sel: null, card, box: null, scale: { el: scale, half, whole, m: 0 } };
+            sel: null, card, box: null, scale: { el: scale, half, whole, m: 0 }, locBtn, me: null };
         tiles[key] = st;
 
         tile.addEventListener('click', (e) => {
@@ -436,6 +447,7 @@
         });
         close.addEventListener('click', (e) => { e.stopPropagation(); closeMap(st); });
         play.addEventListener('click', () => togglePlay(st));
+        locBtn.addEventListener('click', (e) => { e.stopPropagation(); locClick(st); });
         range.addEventListener('input', () => { stopPlay(st, false); showAt(st, +range.value, true); });
         return st;
     }
@@ -482,6 +494,7 @@
             lock(st);
         }
         showFrame(st, st.idx);
+        if (loc.on && loc.st === st && st.open) renderLoc(st);
     }
 
     // ── Map ─────────────────────────────────────────────────────────────────
@@ -534,12 +547,18 @@
             map.addLayer({ id: 'rm-sel', type: 'line', source: 'sel', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#ffffff', 'line-opacity': 0.75, 'line-blur': 4, 'line-width': halo, 'line-offset': offset } }, firstLabel);
             map.addLayer({ id: 'rm-case', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#05080b', 'line-width': casing, 'line-offset': offset, 'line-opacity': ['get', 'o'] } }, firstLabel);
             map.addLayer({ id: 'rm-line', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': ['get', 'c'], 'line-width': width, 'line-offset': offset, 'line-opacity': ['get', 'o'] } }, firstLabel);
+            // Your location's accuracy: a faint disc under the routes.
+            map.addSource('me', { type: 'geojson', data: empty() });
+            map.addLayer({ id: 'rm-me-acc', type: 'fill', source: 'me', paint: { 'fill-color': '#00f2fe', 'fill-opacity': 0.1 } }, 'rm-sel');
+            map.addLayer({ id: 'rm-me-edge', type: 'line', source: 'me', paint: { 'line-color': '#00f2fe', 'line-opacity': 0.35, 'line-width': 1 } }, 'rm-sel');
             st.ready = true;
             drawBanners(st);
             lock(st);
             showFrame(st, st.idx);
         });
         map.on('move', () => updateScale(st));
+        map.on('dragstart', () => { if (loc.st === st && loc.follow) setFollow(st, false); });
+        map.on('load', () => { if (loc.on && loc.st === st && st.open) showFix(st); });
         map.on('zoomend', () => placeChips(st));
         // A tap on a line opens its leg's card; a tap off the lines closes it. A few pixels' slack for fingers.
         map.on('click', (e) => {
@@ -573,13 +592,18 @@
         const sc = st.scale;
         sc.el.style.setProperty('--w', `${(m / perPx).toFixed(1)}px`);
         sc.el.hidden = false;
-        if (m === sc.m) return;
-        sc.m = m;
-        const km = m >= 1000;
-        const num = (v) => String(km ? +(v / 1000).toFixed(2) : v);
-        sc.half.textContent = num(m / 2);
-        sc.whole.textContent = `${num(m)} ${km ? 'km' : 'm'}`;
-        sc.el.setAttribute('aria-label', `Scale: the bar is ${num(m)} ${km ? (m === 1000 ? 'kilometre' : 'kilometres') : 'metres'}`);
+        if (m !== sc.m) {
+            sc.m = m;
+            const km = m >= 1000;
+            const num = (v) => String(km ? +(v / 1000).toFixed(2) : v);
+            sc.half.textContent = num(m / 2);
+            sc.whole.textContent = `${num(m)} ${km ? 'km' : 'm'}`;
+            sc.el.setAttribute('aria-label', `Scale: the bar is ${num(m)} ${km ? (m === 1000 ? 'kilometre' : 'kilometres') : 'metres'}`);
+        }
+        // The half way mark only where it clears the length beside it (a short bar on a narrow screen).
+        sc.half.style.visibility = '';
+        const h = sc.half.getBoundingClientRect(), w = sc.whole.getBoundingClientRect();
+        if (h.width && w.width && h.right > w.left - 6) sc.half.style.visibility = 'hidden';
     }
 
     function setInteractive(st, on) {
@@ -1342,6 +1366,229 @@
         if (settle) showFrame(st, st.idx); else showAt(st, st.T, true);
     }
 
+    // ── Your location ───────────────────────────────────────────────────────
+    // One button on the open map, bottom right above the scale, and a dot; no other panel. Off: a "My location"
+    // pill. Tapped: the browser asks once for permission, then the map flies to a dot at the user's GPS position and
+    // follows it (solid button). Dragging the map stops following (outlined button: tap to recentre); tapping while
+    // following turns location off. The dot glides from fix to fix, with its accuracy as a shaded circle and a cone
+    // the way it is heading once moving. The button says what it is doing in a word or two: "Locating…", how far
+    // away the crossing is when the user is off the map (tap: turn off), or the other crossing's name when that one
+    // is nearer (tap: show it). The position stays in this page: nothing is sent or stored but an on/off choice in
+    // localStorage, so a later visit shows the dot again (without moving the map) when the browser still allows
+    // it. Location stops when the map closes; it carries over a switch of crossing.
+    const LOC_KEY = 'rm-location';
+    const geoOk = () => !!(window.isSecureContext && navigator.geolocation);
+    const loc = { on: false, follow: false, wantFly: false, watch: null, fix: null, shown: null, anim: null, wake: null,
+        st: null, blocked: false };
+    const store = (v, k = '') => { try { localStorage.setItem(LOC_KEY + k, v); } catch (_) { /* private mode */ } };
+    const stored = (k = '') => { try { return localStorage.getItem(LOC_KEY + k); } catch (_) { return null; } };
+    const distText = (m) => (m < 1000 ? `${Math.max(50, Math.round(m / 50) * 50)} m` : kmText(m));
+
+    function locClick(st) {
+        if (!loc.on) return startLocate(st, true);
+        if (!loc.fix) return; // still finding it
+        if (!inView(st)) {
+            const near = nearer(st);
+            if (near) { loc.follow = true; loc.wantFly = true; return switchTo(st, near.key); }
+            return stopLocate(true);
+        }
+        if (loc.follow) return stopLocate(true);
+        setFollow(st, true);
+        flyToMe(st, false);
+    }
+
+    function startLocate(st, follow) {
+        if (!geoOk() || loc.on) return;
+        loc.on = true;
+        loc.follow = follow;
+        loc.wantFly = follow;
+        loc.st = st;
+        loc.blocked = false;
+        loc.watch = navigator.geolocation.watchPosition(onFix, onFixError, { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
+        if (follow) store('on');
+        keepAwake();
+        renderLoc(st);
+    }
+
+    function stopLocate(byUser) {
+        if (loc.watch != null) navigator.geolocation.clearWatch(loc.watch);
+        cancelAnimationFrame(loc.anim);
+        Object.assign(loc, { on: false, follow: false, wantFly: false, watch: null, fix: null, shown: null });
+        if (byUser) store('off');
+        keepAwake();
+        for (const st of Object.values(tiles)) { detachMe(st); renderLoc(st); }
+    }
+
+    function onFix(pos) {
+        const c = pos.coords;
+        const prev = loc.fix;
+        const moving = c.heading != null && !Number.isNaN(c.heading) && (c.speed || 0) * 3.6 >= CFG.locate.headingKmh;
+        const heading = moving ? c.heading : prev && Date.now() - prev.t < CFG.locate.headingKeepMs ? prev.heading : null;
+        loc.fix = { lng: c.longitude, lat: c.latitude, acc: c.accuracy || 0, heading, t: Date.now() };
+        const st = loc.st;
+        if (st && st.open) showFix(st);
+    }
+
+    function onFixError(err) {
+        const st = loc.st;
+        if (err.code !== 1) return; // no fix yet or a timeout: the watch keeps trying, the button keeps "Locating…"
+        // Permission denied: the button says so for a while, then goes back to off.
+        stopLocate(false);
+        store('off');
+        loc.blocked = true;
+        if (st) renderLoc(st);
+        setTimeout(() => { loc.blocked = false; if (st) renderLoc(st); }, 6000);
+    }
+
+    const inView = (st) => {
+        const b = st.map?.getMaxBounds();
+        return !!(loc.fix && b && b.contains([loc.fix.lng, loc.fix.lat]));
+    };
+
+    // Put the newest fix on this map: glide the dot, follow with the camera, refresh the button and the panel.
+    function showFix(st) {
+        const fix = loc.fix;
+        if (!fix || !st.map) return;
+        if (!st.me) {
+            const node = el('div', 'rm-me');
+            node.append(el('i', 'rm-me-cone'), el('i', 'rm-me-pulse'), el('i', 'rm-me-dot'));
+            st.me = new maplibregl.Marker({ element: node, anchor: 'center' }).setLngLat([fix.lng, fix.lat]).addTo(st.map);
+            loc.shown = null;
+        }
+        const node = st.me.getElement();
+        node.classList.toggle('rm-me--heading', fix.heading != null);
+        node.classList.toggle('rm-me--rough', fix.acc > CFG.locate.roughM);
+        if (fix.heading != null) node.style.setProperty('--h', `${Math.round(fix.heading)}deg`);
+        const to = [fix.lng, fix.lat];
+        const here = inView(st);
+        const smooth = !reducedMotion() && !!loc.shown;
+        glide(st, to, smooth ? CFG.locate.glideMs : 0);
+        if (here && loc.wantFly) {
+            loc.wantFly = false;
+            flyToMe(st, true);
+        } else if (here && loc.follow) {
+            st.map.easeTo({ center: to, duration: smooth ? CFG.locate.glideMs : 0, easing: (t) => t });
+        } else if (!here) {
+            if (loc.follow || loc.wantFly) { loc.follow = false; loc.wantFly = false; keepAwake(); }
+        }
+        renderLoc(st);
+    }
+
+    function flyToMe(st, first) {
+        const fix = loc.fix;
+        if (!fix) return;
+        const zoom = Math.max(st.map.getZoom(), first ? CFG.locate.zoom : CFG.locate.zoom - 1);
+        if (reducedMotion()) st.map.jumpTo({ center: [fix.lng, fix.lat], zoom });
+        else st.map.flyTo({ center: [fix.lng, fix.lat], zoom, duration: 1200, essential: true });
+    }
+
+    // Move the dot (and its accuracy circle) from where it is drawn to `to` over `ms`, in step with the camera.
+    function glide(st, to, ms) {
+        cancelAnimationFrame(loc.anim);
+        const from = loc.shown || to;
+        const t0 = performance.now();
+        const step = (now) => {
+            const k = ms ? Math.min(1, (now - t0) / ms) : 1;
+            loc.shown = [from[0] + (to[0] - from[0]) * k, from[1] + (to[1] - from[1]) * k];
+            st.me?.setLngLat(loc.shown);
+            if (st.ready) st.map.getSource('me')?.setData(circle(loc.shown, loc.fix?.acc || 0));
+            if (k < 1) loc.anim = requestAnimationFrame(step);
+        };
+        step(t0);
+    }
+
+    function circle([lng, lat], m) {
+        if (!m) return empty();
+        const kx = 111320 * Math.cos((lat * Math.PI) / 180), ky = 110540;
+        const ring = [];
+        for (let i = 0; i <= 48; i++) {
+            const a = (i / 48) * 2 * Math.PI;
+            ring.push([lng + (m * Math.cos(a)) / kx, lat + (m * Math.sin(a)) / ky]);
+        }
+        return { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [ring] } };
+    }
+
+    function detachMe(st) {
+        st.me?.remove();
+        st.me = null;
+        if (st.ready) st.map.getSource('me')?.setData(empty());
+    }
+
+    function setFollow(st, on) {
+        loc.follow = on;
+        keepAwake();
+        renderLoc(st);
+    }
+
+    // The button: off (a pill with its name), busy (finding a fix), away (the fix is off this map: how far, or the
+    // nearer crossing's name), free (tap to recentre) and follow. Its short text is announced when it changes.
+    function renderLoc(st) {
+        const b = st.locBtn;
+        const state = loc.blocked ? 'blocked' : !loc.on || loc.st !== st ? 'off' : !loc.fix ? 'busy' : !inView(st) ? 'away' : loc.follow ? 'follow' : 'free';
+        let text = { off: 'My location', busy: 'Locating…', blocked: 'Location blocked' }[state] || '';
+        let label = {
+            off: 'Show my location. It stays on this device.',
+            busy: 'Finding your location',
+            blocked: 'Location is blocked for this site. Allow it in your browser’s site settings, then tap again.',
+            free: 'Centre the map on me',
+            follow: 'Stop showing my location',
+        }[state];
+        if (state === 'away') {
+            const near = nearer(st);
+            const here = crossingDistance(st.key, loc.fix);
+            if (near) {
+                text = `${CROSSINGS[near.key].short} · ${distText(near.m)}`;
+                label = `You are ${distText(near.m)} from ${CROSSINGS[near.key].name}, nearer than this crossing. Show it.`;
+            } else {
+                text = Number.isFinite(here) ? `${distText(here)} away` : 'Off this map';
+                label = `You are ${Number.isFinite(here) ? `${distText(here)} from ${CROSSINGS[st.key].name}` : 'off this map'}. Your dot shows when you are on the map. Turn location off.`;
+            }
+        }
+        b.dataset.state = state;
+        b.classList.toggle('rm-loc--text', !!text);
+        if (b.lastChild.textContent !== text) b.lastChild.textContent = text;
+        b.setAttribute('aria-pressed', String(!['off', 'blocked'].includes(state)));
+        b.setAttribute('aria-label', label);
+        b.title = label;
+    }
+
+    // Screen kept on while following a drive, where the browser allows it.
+    async function keepAwake() {
+        const want = loc.on && loc.follow && document.visibilityState === 'visible';
+        try {
+            if (want && !loc.wake && navigator.wakeLock) {
+                loc.wake = await navigator.wakeLock.request('screen');
+                loc.wake.addEventListener('release', () => { loc.wake = null; });
+            } else if (!want && loc.wake) {
+                await loc.wake.release();
+                loc.wake = null;
+            }
+        } catch (_) { /* refused (battery saver, iframe): the screen sleeps as usual */ }
+    }
+
+    // How far the fix is from a crossing: to the nearest middle of any of its checkpoints.
+    function crossingDistance(key, fix) {
+        let best = Infinity;
+        for (const id of CROSSINGS[key].routes) {
+            const r = snapshot?.routes?.[id];
+            if (!r?.len) continue;
+            for (const z of r.zones || []) {
+                const [lng, lat] = pointAt(r, (z.from + z.to) / 2);
+                best = Math.min(best, metres([fix.lat, fix.lng], [lat, lng]));
+            }
+        }
+        return best;
+    }
+
+    // The other crossing, when the fix is within CFG.locate.nearM of it and clearly nearer to it than to this one.
+    function nearer(st) {
+        if (!loc.fix) return null;
+        const here = crossingDistance(st.key, loc.fix);
+        const key = Object.keys(CROSSINGS).find((k) => k !== st.key);
+        const m = key ? crossingDistance(key, loc.fix) : Infinity;
+        return m <= CFG.locate.nearM && m < here * 0.7 ? { key, m } : null;
+    }
+
     // ── Expand and close ────────────────────────────────────────────────────
     // The open tile moves to <body>: a card's backdrop-filter would otherwise trap a fixed-position child.
     function openMap(st) {
@@ -1359,6 +1606,17 @@
         if (st.map) { st.map.resize(); lock(st, true); setInteractive(st, true); showFrame(st, st.idx); }
         (st.focusSwitch ? st.tile.querySelector('.rm-switch-btn[aria-pressed="true"]') : st.tile.querySelector('.rm-close')).focus();
         st.focusSwitch = false;
+        if (loc.on) {
+            loc.st = st;
+            loc.shown = null;
+            if (loc.fix) showFix(st);
+        } else if (geoOk() && stored() === 'on' && navigator.permissions) {
+            // Turned on before and still allowed: show the dot again, without moving the map.
+            navigator.permissions.query({ name: 'geolocation' })
+                .then((p) => { if (p.state === 'granted' && st.open && !loc.on) startLocate(st, false); })
+                .catch(() => {});
+        }
+        renderLoc(st);
     }
 
     // From one open map to the other in one step: the hash is replaced, not pushed, so Back and the close button
@@ -1389,6 +1647,7 @@
         st.sel = null;
         st.map?.getSource('sel')?.setData(empty());
         st.focus = null;
+        detachMe(st);
         if (st.map) { setInteractive(st, false); st.map.resize(); showFrame(st, st.frames.length - 1); lock(st); }
         st.tile.focus({ preventScroll: true });
     }
@@ -1398,6 +1657,7 @@
         // Close before open, so a switch leaves the page locked for the map now open.
         for (const st of Object.values(tiles)) if (st.open && !(m && m[1] === st.key)) closeMap(st);
         if (m && tiles[m[1]]) openMap(tiles[m[1]]);
+        else if (loc.on) stopLocate(false); // no map open: stop the GPS
     }
 
     // ── Start ───────────────────────────────────────────────────────────────
@@ -1424,6 +1684,7 @@
         setInterval(loadSnapshot, CFG.refreshMs);
 
         window.addEventListener('hashchange', syncHash);
+        document.addEventListener('visibilitychange', keepAwake);
         document.addEventListener('click', (e) => {
             const t = e.target.closest('.rm-tile');
             if (t && !t.classList.contains('rm-open')) tiles[t.dataset.crossing].pushed = true;

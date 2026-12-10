@@ -2,6 +2,13 @@
 
 Repo and deploy changes that are not worth repeating in long-lived READMEs. For what is live in GCP, query project `swiftborder` and refresh [docs/inventory.md](docs/inventory.md).
 
+## 2026-12-11 (route maps: your location)
+
+- `hosting/routemap.js`, `hosting/style.css`: the open map has a location button, bottom right above the scale, and no other new panel. Off, it is a "My location" pill. A tap asks the browser for permission once, then flies to a dot at the GPS position (cyan in a white ring, a shaded accuracy circle, a cone the way it heads from 5 km/h) and follows it, gliding from fix to fix; the button turns solid. Dragging the map stops following (outlined button: tap to recentre); a tap while following turns location off. The button names what it is doing in a word or two: "Locating…", "Location blocked" (permission refused), "34.2 km away" when the fix is off the map (tap: off), or "Tuas · 300 m" when the other crossing is within 5 km and nearer (tap: switch to it, following). Location carries over a switch of crossing and stops when the map closes. While following, the screen is kept on where the browser allows it (Screen Wake Lock).
+- Privacy: the position is used in the page only; nothing is sent or stored except an on/off choice in `localStorage` (`rm-location`). On a later visit, with that choice on and the browser's permission still granted, the dot comes back without moving the map.
+- Fixed: on a narrow screen the scale bar's half way mark ran into the length ("250500 m"); it is hidden where it would touch it.
+- Checked in a local Chromium (390x844 phone) with simulated GPS on the live file: on the To Johor line at Woodlands Checkpoint (fly, follow, glide over three fixes), drag then recentre, 300 m from Tuas (switch offered and taken), in Tampines (34.2 km away; tap turns it off), permission refused, and a revisit with permission granted.
+
 ## 2026-12-10 (route maps: crossing switch, scale bar, tighter crop)
 
 - `hosting/routemap.js`, `hosting/style.css`: the open map has a Woodlands | Tuas switch in its header, so one tap moves from one crossing to the other. The hash is replaced, not pushed, so Back and the close button still return to the summary.
