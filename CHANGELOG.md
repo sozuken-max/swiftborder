@@ -2,6 +2,10 @@
 
 Repo and deploy changes that are not worth repeating in long-lived READMEs. For what is live in GCP, query project `swiftborder` and refresh [docs/inventory.md](docs/inventory.md).
 
+## 2026-12-10 (route maps: To Singapore pinned to the Woodlands cars road)
+
+- `gmapfetcher/` 1.9.2: `jb_to_woodlands`'s TomTom pin inside the Woodlands Checkpoint moved from 1.44863, 103.77035 (where the zones split) to 1.44481, 103.76939, on OpenStreetMap's "Woodlands border checkpoint (cars)" road. A TomTom call on 2026-12-10 with the old pin hooked back at it and ran down the lorry road beside the bus lanes (7,262 m); with the new pin it runs down the cars road to the BKE (7,175 m, 33 m from the pin). The off-route band (7,170 m) is unchanged. Takes effect from the fetcher's first run after deploy; earlier rows keep the old line.
+
 ## 2026-12-10 (route maps: one queue rule, gaps joined on TomTom's own speeds)
 
 - `gmapfetcher/` 1.9.1: one queue rule with two numbers, `slowKmh` 30 (the map's green line) and `minM` 100 (shorter counts for nothing on its own), in `routemap.js` `queuesAndSlowdowns` and sent in the snapshot as `queue_rule`. Per leg: TomTom's jams cut to the leg, pieces under 100 m apart one, pieces under 100 m or not under 30 km/h dropped; neighbouring pieces join unless the road between holds 100 m or more at 30 km/h or faster; the checkpoint counts as a jam, so the leg's last run is its queue if it ends inside it or joins its entrance the same way; `back` when its tail is within 100 m of the leg's start (it then runs to it, as the front runs to the entrance); every other run is a slowdown. It replaces 1.9.0's 0.7 m touch, 150 m "near the checkpoint", 150 m `back` and gaps kept as sent.
