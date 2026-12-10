@@ -2,6 +2,14 @@
 
 Repo and deploy changes that are not worth repeating in long-lived READMEs. For what is live in GCP, query project `swiftborder` and refresh [docs/inventory.md](docs/inventory.md).
 
+## 2026-12-10 (route maps: TomTom's queues and stretch colours)
+
+- `gmapfetcher/` 1.9.0: `route-map-tomtom.json` readings carry `queues` and `slow`, taken from TomTom's own jam sections (`routemap.js` `queuesOf`, `slowdownsOf`). Jams that overlap or touch are one run; a gap is kept as TomTom sends it. A checkpoint's queue is the run ending inside it or up to 150 m before its entrance, cut to its leg (start to first checkpoint exit, then on), so it counts through the booths. TomTom's magnitude is not used. BigQuery is unchanged.
+- `hosting/` route maps: the line draws each TomTom stretch in its own speed colour (stretches under 60 m folded into a neighbour), instead of at most two colours per road with everything behind the queue green. A queue has a light edge along it (new "queue" legend item). Labels and the leg card read the fetcher's queues; the card names the part of the queue inside the checkpoint and TomTom's other jams in the leg. The website's own queue rule (under 30 km/h, walking back from the checkpoint) is gone.
+- Why, on the 12:40–15:20 SGT file of 10 Dec: the old rule showed "Back to back 2.2 km" on the Causeway into JB CIQ in 6 of 9 readings with no TomTom jam there, a 142 m queue at Tuas Checkpoint (To Johor) in 7 of 9 with none, and at 15:20 one 2.6 km queue at about 11 km/h into Woodlands where TomTom had 0.74 km stopped at 3 km/h and a separate 1.6 km at 19 km/h behind a 0.5 km gap. It also stopped queues at the checkpoint entrance (0.43 km for TomTom's 0.74).
+- Known effect of keeping TomTom's gaps: at 15:00 a 43 m gap splits the To Johor jam, so the queue reads 1.2 km with a 1.5 km jam behind it; at 13:00 To Singapore TomTom's jam stopped 490 m short of Woodlands Checkpoint, so that reading has no queue and the card names the jam.
+- Checked in a local Chromium against the live 15:20 SGT file, rebuilt with the new fetcher code: Woodlands and Tuas, desktop and phone, card, mid-reading blend, and an older file without `queues` (labels say the queue is not in the reading). Deploy order: the fetcher writes `queues` on its next run; until then the page shows that message.
+
 ## 2026-12-10 (route maps: leg labels with headers, fixed sides, softer dimming)
 
 - `hosting/` route maps: each queue label now has a header naming its direction and checkpoint country (for example "To Johor · SG clearance"), and its text is split over two lines: the queue and its length, then its speed and minutes. Labels keep to their direction's side of the screen (To Johor on the left, To Singapore on the right, `DIRS.side`) and no longer swap to the other side of the line when crowded; a label that would still run off the map is slid back inside.
