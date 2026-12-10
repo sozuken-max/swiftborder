@@ -5,7 +5,7 @@ Repo and deploy changes that are not worth repeating in long-lived READMEs. For 
 ## 2026-12-10 (route maps: leg labels with headers, fixed sides, softer dimming)
 
 - `hosting/` route maps: each queue label now has a header naming its direction and checkpoint country (for example "To Johor · SG clearance"), and its text is split over two lines: the queue and its length, then its speed and minutes. Labels keep to their direction's side of the screen (To Johor on the left, To Singapore on the right, `DIRS.side`) and no longer swap to the other side of the line when crowded; a label that would still run off the map is slid back inside.
-- When one direction is in focus, the other's line is 60% desaturated and a quarter darker (`CFG.dim`), drawn solid rather than flat grey, and its banner and labels are 60% desaturated at 70% opacity; its labels stay visible instead of being hidden.
+- When one direction is in focus, the other's line is 75% desaturated and a quarter darker (`CFG.dim`), drawn solid rather than flat grey, and its banner and labels are 75% desaturated at 70% opacity; its labels stay visible instead of being hidden.
 - The coloured line now has round ends like its casing, closing the dark notches that showed where one colour met the next on a bend.
 
 ## 2026-12-10 (route maps: explanatory note removed)

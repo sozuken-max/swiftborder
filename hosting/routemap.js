@@ -66,7 +66,7 @@
         // The other direction while one is in focus: its colours keep these shares of their saturation and
         // lightness, so it reads as set aside, not gone. Drawn solid: the round line ends overlap at each change of
         // colour, and a see-through line would show a bead there. Banners and labels match in style.css.
-        dim: { saturation: 0.4, lightness: 0.75 },
+        dim: { saturation: 0.25, lightness: 0.75 },
         readingMaxAgeMin: 30,       // a frame shows a route's newest reading up to this old
     };
 
