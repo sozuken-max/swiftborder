@@ -1,8 +1,10 @@
-// LinkPulse mobile preview: state, routing between tabs, header controls and sheets.
+// LinkPulse mobile preview: state, routing between sections, the header (direction and menu) and the about sheet.
+//
+// Sections are #/overview, #/forecast, #/map, #/cameras and #/trips, picked from the menu.
 import { DIRS, TUNING } from './config.js';
 import { refreshAll, onData, dataStatus, feedTime } from './data.js';
 import { $, $$, esc, store, clock, ago } from './util.js';
-import { initSheets, openSheet, toast, icon } from './ui.js';
+import { initSheets, openSheet, icon } from './ui.js';
 import * as overview from './overview.js';
 import * as forecast from './forecast.js';
 import * as mapView from './map.js';
@@ -11,6 +13,8 @@ import * as trips from './trips.js';
 
 const VIEWS = { overview, forecast, map: mapView, cameras: camerasView, trips };
 const PREFS_KEY = 'lp.prefs';
+// The direction changes nothing on these sections, so the header hides its switch there.
+const NO_DIR = new Set(['cameras']);
 
 const saved = store.get(PREFS_KEY, {});
 const state = {
@@ -35,9 +39,8 @@ const ctx = {
 };
 
 function renderCurrent() {
-    syncControls();
-    const view = VIEWS[state.tab];
-    view.render($(`#view-${state.tab}`), ctx);
+    syncHeader();
+    VIEWS[state.tab].render($(`#view-${state.tab}`), ctx);
 }
 
 function route() {
@@ -48,81 +51,83 @@ function route() {
     state.tab = next;
     $('#app').dataset.tab = next;
     $$('.view').forEach((v) => { v.hidden = v.dataset.view !== next; });
-    $$('.tabbar a').forEach((a) => (a.dataset.tab === next ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
-    window.scrollTo(0, 0);
+    $$('#menu [data-tab]').forEach((a) => (a.dataset.tab === next ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
+    if (prev !== next) window.scrollTo(0, 0);
     const view = VIEWS[next];
-    if (view.enter) { syncControls(); view.enter($(`#view-${next}`), ctx); }
+    if (view.enter) { syncHeader(); view.enter($(`#view-${next}`), ctx); }
     else renderCurrent();
 }
 
-function syncControls() {
-    $$('#seg-dir button').forEach((b) => b.setAttribute('aria-selected', b.dataset.dir === state.dir));
-    $('#brand-sub').textContent = `${DIRS[state.dir].short} crossing`;
+// ── Header: direction and menu ─────────────────────────────────────────────
+function syncHeader() {
+    const d = DIRS[state.dir], other = DIRS[state.dir === 'SG_TO_MY' ? 'MY_TO_SG' : 'SG_TO_MY'];
+    $('#dir-text').textContent = d.short;
+    $('#dir-pill').hidden = NO_DIR.has(state.tab);
+    $('#dir-pill').setAttribute('aria-label', `${d.label} (${d.short}). Switch to ${other.label}.`);
 }
 
-function initControls() {
-    $$('#seg-dir button').forEach((b) => b.addEventListener('click', () => {
-        if (b.dataset.dir === state.dir) return;
-        ctx.set({ dir: b.dataset.dir, focus: null });
-    }));
-    $('#btn-alerts').addEventListener('click', alertsSheet);
-    $('#btn-settings').addEventListener('click', settingsSheet);
-    if (store.get('lp.seenAlerts', false)) $('#alerts-dot').hidden = true;
+function setMenu(open) {
+    const menu = $('#menu'), btn = $('#menu-btn');
+    if (open === !menu.hidden) return;
+    menu.hidden = !open;
+    btn.setAttribute('aria-expanded', String(open));
+    if (open) (menu.querySelector('[aria-current]') || menu.querySelector('[role="menuitem"]')).focus();
 }
 
-// ── Sheets ──────────────────────────────────────────────────────────────────
-const ALERTS = [
-    { key: 'woodlands-under', title: 'Woodlands drops under 30 min', sub: 'When the Causeway clears' },
-    { key: 'surge', title: 'Evening surge heads-up', sub: '30 min before the usual peak' },
-    { key: 'leave', title: 'Best time to leave', sub: 'From the forecast, on days you cross' },
-    { key: 'switch', title: 'Other crossing is faster', sub: 'When Tuas beats Woodlands by 15 min' },
-];
-function alertsSheet() {
-    store.set('lp.seenAlerts', true);
-    $('#alerts-dot').hidden = true;
-    const on = store.get('lp.alerts', { 'woodlands-under': true });
-    openSheet({
-        kicker: 'Smart alerts',
-        title: 'Tell me when…',
-        html: `${ALERTS.map((a) => `<div class="switch-row"><div><b>${esc(a.title)}</b><small>${esc(a.sub)}</small></div>
-                <button type="button" class="switch" role="switch" aria-checked="${!!on[a.key]}" data-alert="${a.key}" aria-label="${esc(a.title)}"></button></div>`).join('')}
-            <div class="private" style="margin-top:6px">${icon('info')}<span>Preview: choices are saved on this device and no notifications are sent yet.</span></div>`,
-        onMount(body) {
-            body.querySelectorAll('[data-alert]').forEach((b) => b.addEventListener('click', () => {
-                const v = b.getAttribute('aria-checked') !== 'true';
-                b.setAttribute('aria-checked', v);
-                on[b.dataset.alert] = v;
-                store.set('lp.alerts', on);
-            }));
-        },
+function initHeader() {
+    $('#dir-pill').addEventListener('click', () => {
+        ctx.set({ dir: state.dir === 'SG_TO_MY' ? 'MY_TO_SG' : 'SG_TO_MY', focus: null });
+    });
+    $('#menu-btn').addEventListener('click', (e) => { e.stopPropagation(); setMenu($('#menu').hidden); });
+    $('#menu').addEventListener('click', (e) => {
+        const item = e.target.closest('[role="menuitem"]');
+        if (!item) return;
+        setMenu(false);
+        if (item.hasAttribute('data-about')) aboutSheet();
+    });
+    // Closes on a tap outside, Escape (focus back on the button) and Tab out; arrow keys move through it.
+    document.addEventListener('click', (e) => { if (!e.target.closest('.menu-wrap')) setMenu(false); });
+    $('#menu').addEventListener('keydown', (e) => {
+        const items = $$('#menu [role="menuitem"]');
+        const i = items.indexOf(document.activeElement);
+        if (e.key === 'Escape') { setMenu(false); $('#menu-btn').focus(); }
+        else if (e.key === 'Tab') setMenu(false);
+        else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            e.preventDefault();
+            items[(i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus();
+        }
     });
 }
 
-function settingsSheet() {
+// ── About and data sources ─────────────────────────────────────────────────
+function aboutSheet() {
     const st = dataStatus();
     const row = (name, key, note) => `<div class="sheet-sec"><h3>${icon(st.errors[key] ? 'x' : 'check')}${esc(name)}</h3><p>${esc(note)}${st.errors[key] ? ` <b style="color:var(--lv-danger)">Not answering (${esc(st.errors[key])}).</b>` : ''}</p></div>`;
     const ft = feedTime();
     openSheet({
-        kicker: 'About this preview',
-        title: 'LinkPulse',
+        kicker: 'Data and about',
+        title: 'LinkPulse preview',
         html: `
-            <div class="sheet-sec"><h3>${icon('spark')}What this is</h3><p>A mobile-first design preview built on live crossing data. It only reads public data; trips, alerts and settings stay in this browser.</p></div>
+            <div class="sheet-sec"><h3>${icon('spark')}What this is</h3><p>A mobile-first design preview built on live crossing data. It only reads public data; trips and settings stay in this browser.</p></div>
             ${row('Woodlands travel times', 'traffic', 'Both directions, every 5 minutes.')}
             ${row('Road speeds and queues', 'routes', 'Woodlands and Tuas: live time, speeds along the road and queues, every 20 minutes.')}
             ${row('Forecast and typical day', 'baseline', 'Exploratory model for Woodlands and the typical-day profile.')}
-            ${row('LTA traffic cameras', 'cameras', 'data.gov.sg, refreshed every minute on the Cameras tab.')}
-            <div class="sheet-sec"><h3>${icon('map')}Maps</h3><p>Map data © OpenStreetMap contributors, tiles by OpenFreeMap, drawn with MapLibre.</p></div>
-            <div class="sheet-sec"><h3>${icon('info')}Sample and preview parts</h3><p>Trip tracking is simulated, trip history is sample data and alerts send nothing.</p></div>
-            <p class="card-note" style="margin:8px 2px 14px">${ft ? `Feeds updated ${clock(ft)} (${ago(ft)}).` : ''}</p>
-            <a class="btn btn-ghost btn-block" href="../">${icon('ext')}Open the classic dashboard</a>`,
+            ${row('LTA traffic cameras', 'cameras', 'data.gov.sg, refreshed every minute on Cameras.')}
+            <div class="sheet-sec"><h3>${icon('map')}Maps</h3><p>Map data © OpenStreetMap contributors, tiles by OpenFreeMap, drawn with MapLibre. Your location, if you turn it on in the map, stays on this device.</p></div>
+            <div class="sheet-sec"><h3>${icon('info')}Sample parts</h3><p>Trip tracking is simulated and trip history is sample data.</p></div>
+            <p class="card-note" style="margin:8px 2px 0">${ft ? `Feeds updated ${clock(ft)} (${ago(ft)}).` : ''}</p>`,
     });
 }
 
 // ── Boot ────────────────────────────────────────────────────────────────────
 initSheets();
-initControls();
+initHeader();
 onData(() => renderCurrent());
 window.addEventListener('hashchange', route);
+// The header is clear over the overview's photo and turns to glass once the page scrolls.
+const onScroll = () => $('.top').classList.toggle('scrolled', scrollY > 8);
+window.addEventListener('scroll', onScroll, { passive: true });
+onScroll();
 let resizeTimer = null, lastW = innerWidth;
 window.addEventListener('resize', () => {
     clearTimeout(resizeTimer);

@@ -3,7 +3,7 @@ import { DIRS } from './config.js';
 import { crossing, forecastMeta, dataStatus, refreshCurve } from './data.js';
 import { esc, fmtDur, clock, level, hourLabel, sgtHour, weekday } from './util.js';
 import { trendChart, barChart, levelLegend, chartWidth } from './charts.js';
-import { icon } from './ui.js';
+import { icon, crossingSwitch } from './ui.js';
 
 const HOUR = 3600000;
 
@@ -14,11 +14,9 @@ export function render(root, ctx) {
     const st = dataStatus();
 
     root.innerHTML = `
-        <h2 class="page-title">When to cross</h2>
-        <p class="page-sub">${esc(DIRS[state.dir].label)} · ${weekday(Date.now())}</p>
-        <div class="seg seg-sm" role="tablist" aria-label="Crossing">
-            <button type="button" role="tab" data-fc="woodlands" aria-selected="${cKey === 'woodlands'}">Woodlands</button>
-            <button type="button" role="tab" data-fc="tuas" aria-selected="${cKey === 'tuas'}">Tuas</button>
+        <div class="page-head">
+            <div><h2 class="page-title">When to cross</h2><p class="page-sub">${esc(DIRS[state.dir].label)} · ${weekday(Date.now())}</p></div>
+            ${crossingSwitch(cKey, 'fc')}
         </div>
         ${cKey === 'woodlands' ? woodlands(c, st, state, chartWidth(root)) : tuas(c, state, chartWidth(root))}`;
 

@@ -2,7 +2,7 @@
 //
 // Every endpoint here is public and read-only, and is the same one the classic
 // SwiftBorder dashboard (../app.js, ../routemap.js) already reads. This front end
-// writes nothing to any backend: trips, alerts and settings stay in this browser.
+// writes nothing to any backend: trips and settings stay in this browser.
 
 export const API = {
     // Woodlands travel times, both directions, 5-min samples over 24 h.
@@ -22,6 +22,21 @@ export const MAP = {
     js: 'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js',
     css: 'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css',
     cssIntegrity: 'sha384-MinO0mNliZ3vwppuPOUnGa+iq619pfMhLVUXfC4LHwSCvF9H+6P/KO4Q7qBOYV5V',
+    // Panning and zooming stay within Singapore plus about 25 km round it (0.225 degrees), which takes in both
+    // crossings' Johor ends and the drive to them.
+    bounds: [[103.6 - 0.225, 1.16 - 0.225], [104.09 + 0.225, 1.48 + 0.225]],
+    minZoom: 9,
+    // Below this zoom the queue labels shrink to the crossing's name and minutes.
+    detailZoom: 11.6,
+    // Your location: the zoom it flies to, the speed from which the heading cone shows, the accuracy above
+    // which the dot is greyed.
+    locate: { zoom: 14.5, headingKmh: 5, roughM: 150 },
+};
+
+// Which country a checkpoint is in, for the queue breakdown ("SG", "MY").
+export const CHECKPOINT_COUNTRY = {
+    'Woodlands Checkpoint': 'SG', 'Tuas Checkpoint': 'SG',
+    'JB CIQ (BSI)': 'MY', 'Sultan Abu Bakar CIQ': 'MY',
 };
 
 export const SGT = 'Asia/Singapore';
@@ -70,13 +85,19 @@ export const CROSSINGS = {
 // Congestion level on whole minutes (classic site: <30 / 30-50 / >50).
 export const LEVEL = { warn: 30, danger: 50 };
 
-// Road-speed colours, the classic route map's fixed scale (km/h).
+// Road-speed colours, the classic route map's scale (km/h): green from 30, which is also the queue rule's slow
+// speed, so nothing counted as queue is green; dark red below 3 (stopped). Same hues as the classic map.
 export const SPEED = [
-    { min: 30, color: '#22c55e' },
-    { min: 20, color: '#eab308' },
-    { min: 10, color: '#f97316' },
-    { min: 0, color: '#ef4444' },
+    { min: 30, color: '#22c98a', label: '30+' },
+    { min: 20, color: '#f3c445', label: '20–30' },
+    { min: 10, color: '#f0643a', label: '10–20' },
+    { min: 3, color: '#d01c36', label: '<10' },
+    { min: 0, color: '#7a0a1c', label: null },     // drawn, not in the legend (as on the classic map)
 ];
+
+// The fetcher's queue rule (gmapfetcher QUEUE_RULE); the route feed sends it as `queue_rule` and these are the
+// fallback for an older file. slowKmh: slow road; minM: shortest stretch; gapM, gapKmh: the moving gap filled.
+export const QUEUE_RULE = { slowKmh: 30, minM: 100, gapM: 1000, gapKmh: 50 };
 
 export const TUNING = {
     sameWithinMin: 5,          // crossings closer than this: "either"

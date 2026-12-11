@@ -21,8 +21,7 @@ export function render(root, ctx) {
     ctxRef = ctx;
     const trips = allTrips();
     root.innerHTML = `
-        <h2 class="page-title">Your crossings</h2>
-        <p class="page-sub">Live tracking and history</p>
+        <div class="page-head"><div><h2 class="page-title">Your crossings</h2><p class="page-sub">Live tracking and history</p></div></div>
         <section class="card track-card" id="track-card">${trackHtml(ctx)}</section>
         ${statsHtml(trips)}
         ${scatterHtml(trips)}

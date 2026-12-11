@@ -7,21 +7,30 @@ Plain HTML, CSS and ES modules, with no build step. All paths are relative, so t
 ## Product rules
 
 - **Branding:** the UI names no data vendor (no Google Maps, TomTom) and no NUS-ISS; it is headed for commercial use. The one credit is the map's: © OpenStreetMap contributors (OpenFreeMap tiles, MapLibre), which the licence requires. LTA cameras keep their data.gov.sg credit. The route feed's file name (`route-map-tomtom.json`) is set by the backend and appears only in the source.
-- **Layout:** portrait column (600 px max). The page scrolls itself rather than an inner box. Under 1000 px wide the tabs are a floating bottom bar; from 1000 px they move into a sticky top bar, and the camera photo spans the window. No phone frame.
+- **Layout:** portrait column (600 px max). The page scrolls itself rather than an inner box. One compact sticky header at every width: the brand, a direction pill (one tap swaps SG → MY and MY → SG; hidden on Cameras, where it changes nothing) and a menu button. The menu holds the sections, "Data and about" and the classic dashboard. There is no bottom tab bar and no alerts bell. No phone frame.
 - **Charts:** every chart has a minutes axis from 0 and faint bands for the congestion levels (<30 smooth, 30–50 busy, >50 heavy), drawn at their real pixel width.
 - **Navigate:** hands off to the device's maps app (`geo:` on Android, the system maps link on iOS) and falls back to OpenStreetMap directions on desktop.
 
 ## Screens
 
-| Tab | What it shows | Data |
+| Section | What it shows | Data |
 | --- | --- | --- |
-| Overview | Best crossing now (Woodlands vs Tuas), minutes, trend, gap to typical, live trend chart, cameras strip. The header photo is the live LTA frame of the recommended crossing. | Live |
-| Forecast | Best time to go in the next 5 h, half-hour strip, forecast vs typical chart, typical next 24 h. Woodlands only; Tuas shows an empty state and its last 3 h. | Live (model is exploratory) |
-| Map | TomTom routes for both crossings coloured by live speed, minutes per crossing, camera pins. MapLibre + OpenFreeMap, loaded on first visit. | Live |
+| Overview | The answer (best crossing now, its minutes, the gap), both crossings in one card (minutes, trend, queue, gap to usual; a tap picks one; a link to the map), the trend chart of the one picked. The header photo is the live LTA frame of the recommended crossing. | Live |
+| Forecast | Best time to go in the next 5 h, half-hour strip, forecast vs typical chart, typical next 24 h. Woodlands only; Tuas shows an empty state and its last 3 h. A small Woodlands \| Tuas switch beside the title. | Live (model is exploratory) |
+| Map | Both crossings in the chosen direction on a light map, each stretch in its speed colour, with a queue card per crossing (minutes, then SG and MY clearance: queue and minutes), clickable camera pins, small chips to zoom to a crossing and a location button. Pans and zooms freely within Singapore and about 25 km round it. MapLibre + OpenFreeMap, loaded on first visit. | Live |
 | Cameras | LTA cameras per crossing, refreshed every minute, tap for full view. | Live |
 | Trips | Live tracking card and crossing history. | **Preview / sample** |
 
-Alerts (bell) are a design placeholder. Only car crossings are covered; there is no travel-mode picker.
+Only car crossings are covered; there is no travel-mode picker.
+
+## Map rules (same as the classic route map)
+
+- **Line:** the classic map's steps (`data.js` `lineRuns`, after `routemap.js` `runsOf`): a stretch under `minM` is folded into its longer neighbour; a moving gap between two slow stretches, up to `gapM` and under `gapKmh` (or under 2 x `minM` at any speed), takes the faster neighbour's speed, except behind a checkpoint. The numbers are the feed's `queue_rule`.
+- **Colours:** green from 30 km/h (the queue rule's slow speed, so no queue is green), yellow 20–30, orange 10–20, red under 10, dark red under 3 (drawn, not in the key). Same hues as the classic map.
+- **Queues:** the fetcher's (`queues` in the feed): the slow line reaching a checkpoint, yellow included. LinkPulse works out none of its own and draws no queue outline.
+- **Breakdown:** two clearances per direction, from the start to the first checkpoint's exit, then on to the end, named by the checkpoint's country. All the map's minutes are the route reading's (TomTom), as on the classic map: the card's total is the reading's trip time, and each clearance's minutes are its share of it by the reading's time on each part, so they add up to the total. Each clearance's minutes are coloured against half the trip thresholds (green under 15, amber 15–25, red over 25). "Back to back" when the second queue reaches the first checkpoint's exit.
+- **Woodlands has two numbers until the move to TomTom:** the overview and forecast use the Google Maps 5-minute travel time; the map uses the TomTom reading. They come from different providers and can be far apart (11 Dec 09:20 SGT, To Johor: 51 min Google, 36 min TomTom). Tuas is TomTom everywhere.
+- **Location:** a tap asks for permission, then follows a blue dot (accuracy circle, heading cone from 5 km/h). Dragging stops following (tap to recentre); a tap while following turns it off. Outside the map's area the button says so. The position stays in the page; only an on/off choice is saved (`lp.location`), and the GPS stops when you leave the Map.
 
 ## Where the numbers come from
 
@@ -34,7 +43,6 @@ Alerts (bell) are a design placeholder. Only car crossings are covered; there is
 
 - **Trip tracking** moves a dot along today's TomTom route in 40 s. It does not use GPS.
 - **Trip history** is fixed sample data, plus preview trips saved to `localStorage` (`lp.trips`).
-- **Alerts** are switches saved to `localStorage` (`lp.alerts`). No notifications are sent.
 - Everything sample is marked "Sample" or "Preview" in the UI.
 
 ## Run locally
@@ -55,8 +63,8 @@ The channel URL ends in `/linkpulse/`. This deploys the whole `hosting/` folder 
 
 ## Moving it out
 
-Copy this folder to the new site's public root. The one link outside it, "classic dashboard" (`../`), needs pointing at the old site's URL. Nothing else refers outside the folder.
+Copy this folder to the new site's public root. The one link outside it, "Classic dashboard" (`../`), needs pointing at the old site's URL. Nothing else refers outside the folder.
 
 ## Files
 
-`js/config.js` endpoints, crossings, cameras, thresholds · `js/data.js` fetch + model · `js/main.js` state, tabs, sheets · one module per tab (`overview`, `forecast`, `map`, `cameras`, `trips`) · `js/charts.js` SVG trend chart · `css/app.css`.
+`js/config.js` endpoints, crossings, cameras, thresholds · `js/data.js` fetch + model · `js/main.js` state, routing, header (direction, menu), about sheet · one module per section (`overview`, `forecast`, `map`, `cameras`, `trips`) · `js/charts.js` SVG trend chart · `css/app.css`.
