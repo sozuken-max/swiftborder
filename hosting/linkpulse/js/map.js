@@ -41,6 +41,7 @@ export function render(root, ctx) {
     if (!root.querySelector('#map')) {
         root.innerHTML = `
             <div class="map-wrap"><div id="map"></div><div class="map-loading" id="map-loading">Loading map…</div></div>
+            <button type="button" class="map-close" id="map-close" aria-label="Close the map" title="Close the map">${icon('x')}</button>
             <div class="map-float">
                 <div class="map-float-l">
                     <div class="map-legend" aria-label="Colour is road speed">${SPEED.filter((s) => s.label).map((s) => `<span><i style="background:${s.color}"></i>${s.label}</span>`).join('')}<span>km/h</span></div>
@@ -49,6 +50,7 @@ export function render(root, ctx) {
                 <button type="button" class="map-loc" id="map-loc" data-state="off" aria-pressed="false">${icon('nav')}<span aria-live="polite"></span></button>
             </div>`;
         root.querySelector('#map-loc').addEventListener('click', locClick);
+        root.querySelector('#map-close').addEventListener('click', () => ctxRef.back());
         root.querySelector('#map-loc').hidden = !geoOk();
     }
     renderChips(root, ctx);

@@ -460,6 +460,27 @@ img { display: block; }
 .view-map { flex: 1; padding: 0; min-height: 0; position: relative; }
 .map-wrap { position: absolute; inset: 0; overflow: hidden; background: #e5edf5; }
 #map { position: absolute; inset: 0; }
+/* Close: top left over the map, as full-screen maps do; back to where the person came from. */
+.map-close {
+    position: absolute;
+    top: 12px;
+    left: max(12px, calc((100% - var(--col)) / 2 + 12px));
+    z-index: 4;
+    width: 44px;
+    height: 44px;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    color: var(--ink);
+    background: var(--glass-strong);
+    -webkit-backdrop-filter: var(--blur);
+    backdrop-filter: var(--blur);
+    border: 1px solid var(--glass-edge);
+    box-shadow: 0 6px 18px -8px rgba(15, 23, 42, .35);
+}
+.map-close .ic { width: 20px; height: 20px; stroke-width: 2.4; }
+.map-close:active { transform: scale(.94); }
+.map-close:focus-visible { outline: 2px solid var(--green-2); outline-offset: 2px; }
 .map-loading { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-size: 13px; font-weight: 600; }
 .map-float {
     position: absolute;

@@ -35,6 +35,9 @@ const ctx = {
         if (rerender) renderCurrent();
     },
     go(tab) { location.hash = `#/${tab}`; },
+    // Out of a full-screen section (the map's close button, Escape): to the section the person came from, or the
+    // overview when they landed here from a link. It replaces the entry, so it never leaves LinkPulse.
+    back() { location.replace(`#/${prevTab && prevTab !== state.tab ? prevTab : 'overview'}`); },
     rerender: () => renderCurrent(),
     viewCamera: (id) => camerasView.viewCamera(id),
 };
@@ -44,12 +47,15 @@ function renderCurrent() {
     VIEWS[state.tab].render($(`#view-${state.tab}`), ctx);
 }
 
+// The section open before this one, for back().
+let prevTab = null;
+
 function route() {
     const [, tab, sub] = location.hash.match(/^#\/(\w+)(?:\/(\w+))?/) || [];
     const next = VIEWS[tab] ? tab : 'overview';
     if (next === 'map' && CROSSINGS[sub]) state.mapFocus = sub;
     const prev = state.tab;
-    if (prev !== next) VIEWS[prev].leave?.();
+    if (prev !== next) { VIEWS[prev].leave?.(); prevTab = prev; }
     state.tab = next;
     $('#app').dataset.tab = next;
     $$('.view').forEach((v) => { v.hidden = v.dataset.view !== next; });
@@ -126,6 +132,10 @@ initSheets();
 initHeader();
 onData(() => renderCurrent());
 window.addEventListener('hashchange', route);
+// Escape leaves the map, unless a sheet or the menu is what it closes.
+document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && state.tab === 'map' && $('#sheet').hidden && $('#menu').hidden) ctx.back();
+});
 // The header is clear over the overview's photo and turns to glass once the page scrolls.
 const onScroll = () => $('.top').classList.toggle('scrolled', scrollY > 8);
 window.addEventListener('scroll', onScroll, { passive: true });
