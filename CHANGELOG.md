@@ -2,6 +2,10 @@
 
 Repo and deploy changes that are not worth repeating in long-lived READMEs. For what is live in GCP, query project `swiftborder` and refresh [docs/inventory.md](docs/inventory.md).
 
+## 2026-12-11 (LinkPulse header scene: grounded)
+
+- `hosting/linkpulse/` header scene: the back skyline was lifted 14 px above the shoreline, so in the gaps of the front row its buildings hung over open sky; it now stands on the shoreline. The far lane sat 5 px above the deck and looked airborne; it now sits 3 px lower than the near lane, wheels just behind the deck's edge. The car silhouette is mirrored (lights unchanged) so the long bonnet leads and the short boot trails; it read as driving backwards. Checked at 744 and 393 px wide.
+
 ## 2026-12-11 (LinkPulse: real readings only)
 
 - `hosting/linkpulse/js/data.js`: Woodlands' history skips the points `traffic-24h.json` marks `interpolated` (the straight-line 5-minute fill `gmapfetcher/snapshot.js` keeps for the classic dashboard's old grid). On the 11 Dec 17:20 SGT file that leaves 72 real readings of 285 per direction, 20 minutes apart, the same spacing as Tuas. Charts, the crosshair, the trend and "now" all read real readings only.

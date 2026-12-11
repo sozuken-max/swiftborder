@@ -118,7 +118,7 @@ img { display: block; }
     background: radial-gradient(circle, #ffe2b8 0 34%, rgba(255, 196, 140, .55) 46%, rgba(255, 170, 120, 0) 70%);
 }
 .scene .skyline { position: absolute; left: 0; width: 100%; height: 140px; top: calc(var(--deck) - 140px); }
-.scene .skyline.far { fill: #4f5878; opacity: .75; transform: translateY(-14px); }
+.scene .skyline.far { fill: #4f5878; opacity: .75; } /* base on the shoreline, like the near row: never lifted, so no building floats */
 .scene .skyline.near { fill: #222c44; }
 .scene .water {
     position: absolute;
@@ -149,7 +149,9 @@ img { display: block; }
     box-shadow: 0 6px 14px -4px rgba(6, 10, 20, .55);
 }
 .scene .lane { position: absolute; left: 0; width: 100%; height: 24px; top: calc(var(--deck) - 24px); }
-.scene .lane-far { width: calc(100% / .72); transform: translateY(-5px) scale(.72); transform-origin: left bottom; opacity: .78; color: #1a2338; }
+/* The far lane sits a little lower than the near one, its wheels just behind the deck's edge, so it reads as the
+   other carriageway of the same deck rather than traffic in the air. */
+.scene .lane-far { width: calc(100% / .72); transform: translateY(3px) scale(.72); transform-origin: left bottom; opacity: .78; color: #1a2338; }
 .scene .lane-near { top: calc(var(--deck) - 22px); }
 .veh { position: absolute; inset: 0; animation: drive var(--dur) linear var(--delay) infinite; will-change: transform; }
 .veh.rtl { animation-direction: reverse; }
