@@ -21,16 +21,17 @@ const saved = store.get(PREFS_KEY, {});
 const state = {
     tab: 'overview',
     dir: DIRS[saved.dir] ? saved.dir : 'SG_TO_MY',
-    fcCrossing: null,
+    // The crossing the person uses: the overview's headline, and Forecast and Cameras open on it. Most drivers keep
+    // to one, so it is saved.
+    crossing: CROSSINGS[saved.crossing] ? saved.crossing : 'woodlands',
     mapFocus: null,           // crossing the map zooms to when it next draws (#/map/<crossing>)
-    camCrossing: null,
 };
 
 const ctx = {
     state,
     set(patch, rerender = true) {
         Object.assign(state, patch);
-        store.set(PREFS_KEY, { dir: state.dir });
+        store.set(PREFS_KEY, { dir: state.dir, crossing: state.crossing });
         if (rerender) renderCurrent();
     },
     go(tab) { location.hash = `#/${tab}`; },

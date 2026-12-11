@@ -22,6 +22,36 @@
 
 <body>
     <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+        <defs>
+            <linearGradient id="v-beam" x1="0" x2="1" y1="0" y2="0"><stop offset="0" stop-color="#ffe9a8" stop-opacity=".55"/><stop offset="1" stop-color="#ffe9a8" stop-opacity="0"/></linearGradient>
+        <symbol id="v-car" viewBox="0 0 46 24" style="overflow:visible"><g transform="translate(0 5)">
+            <path d="M45 9.6 74 5.5v11L45 11z" fill="url(#v-beam)"/>
+            <path d="M1 14.5V11q0-2.4 2.6-3L12 6.6l6-4.4Q19.6 1 22 1h9q2.2 0 3.8 1.6L39 6.6l4 1q2 .6 2 2.8v4.1z" fill="currentColor"/>
+            <path d="M19 3.2q1-.8 2.6-.8H26v4H14.6zM27.4 2.4H31q1.6 0 2.6 1l3 3h-9.2z" fill="#2a3756"/>
+            <circle cx="11.5" cy="14.5" r="3.6" fill="currentColor"/><circle cx="35" cy="14.5" r="3.6" fill="currentColor"/>
+            <circle cx="44.2" cy="10" r="1" fill="#ffe9a8"/><rect x=".6" y="9" width="1.4" height="2" rx=".5" fill="#ff6b6b"/></g></symbol>
+        <symbol id="v-bus" viewBox="0 0 76 24" style="overflow:visible">
+            <path d="M75 13.4 104 9.5v11L75 15z" fill="url(#v-beam)"/>
+            <path d="M1 19V4q0-3 3-3h66q3 0 4 2.6l1.6 5V19z" fill="currentColor"/>
+            <path d="M6 4.6h56v6H6zM65 4.6h5.4l2 6H65z" fill="#2a3756"/>
+            <path d="M14 4.6h1.4v6H14zM24 4.6h1.4v6H24zM34 4.6h1.4v6H34zM44 4.6h1.4v6H44zM54 4.6h1.4v6H54z" fill="currentColor"/>
+            <circle cx="16" cy="19" r="4" fill="currentColor"/><circle cx="60" cy="19" r="4" fill="currentColor"/>
+            <circle cx="74.6" cy="15" r="1.1" fill="#ffe9a8"/><rect x=".4" y="13" width="1.4" height="2.6" rx=".5" fill="#ff6b6b"/></symbol>
+        <symbol id="v-truck" viewBox="0 0 88 24" style="overflow:visible">
+            <path d="M87 14.6 114 10.8v10L87 16.2z" fill="url(#v-beam)"/>
+            <path d="M0 18.5V3.5Q0 2 1.5 2h59Q62 2 62 3.5v15zM62 13h4.5v4H62zM66 19.5V8q0-2 2-2h10q2 0 3.4 1.8l4.2 4.8q1.4 1.6 1.4 3.8v3.1z" fill="currentColor"/>
+            <path d="M71 8h7.4l4 4.4H71z" fill="#2a3756"/>
+            <circle cx="10" cy="19.5" r="3.6" fill="currentColor"/><circle cx="19" cy="19.5" r="3.6" fill="currentColor"/><circle cx="52" cy="19.5" r="3.6" fill="currentColor"/><circle cx="77" cy="19.5" r="3.6" fill="currentColor"/>
+            <circle cx="86.4" cy="15.4" r="1" fill="#ffe9a8"/><rect x="0" y="12" width="1.4" height="2.4" rx=".5" fill="#ff6b6b"/></symbol>
+        <symbol id="v-moto" viewBox="0 0 30 24" style="overflow:visible"><g transform="translate(0 1.2)">
+            <path d="M23.6 7.2 46 4v8.4L23.6 8.8z" fill="url(#v-beam)"/>
+            <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="5" cy="17.4" r="3.9" stroke-width="2.2"/><circle cx="24" cy="17.4" r="3.9" stroke-width="2.2"/>
+                <path d="M5 17.4 11 11.4h8l5 6M19 11.4l3-4.2" stroke-width="2.4"/><path d="M12.4 10.6 15 3.8" stroke-width="4"/><path d="M15 5.4l5.6 2.4" stroke-width="2.2"/>
+            </g>
+            <circle cx="15.8" cy="2.4" r="2.5" fill="currentColor"/><path d="M8 11.4h6.4l-1.4 3.4H9.4z" fill="currentColor"/>
+            <circle cx="23.2" cy="8" r="1" fill="#ffe9a8"/><rect x="1.4" y="10.4" width="1.6" height="1.6" rx=".5" fill="#ff6b6b"/></g></symbol>
+        </defs>
         <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
         <symbol id="i-swap" viewBox="0 0 24 24"><path d="M7 4 3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7"/></symbol>
         <symbol id="i-car" viewBox="0 0 24 24"><path d="M5 13l1.8-4.8A2.5 2.5 0 0 1 9.2 6.5h5.6a2.5 2.5 0 0 1 2.4 1.7L19 13"/><rect x="3" y="12.5" width="18" height="5.5" rx="2.2"/><circle cx="7.5" cy="18" r="1.6"/><circle cx="16.5" cy="18" r="1.6"/></symbol>
@@ -53,36 +83,18 @@
 
     <div class="app" id="app" data-tab="overview">
         <div class="scroller" id="scroller">
-            <!-- Live camera "photo" behind the overview header (falls back to the drawn skyline) -->
             <div class="scene" id="scene" aria-hidden="true">
-                <svg class="scene-art" viewBox="0 0 400 420" preserveAspectRatio="xMidYMid slice">
-                    <defs>
-                        <linearGradient id="sa-sky" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="0" stop-color="#9cc4ea" />
-                            <stop offset=".55" stop-color="#f6d7b8" />
-                            <stop offset="1" stop-color="#cfe3f7" />
-                        </linearGradient>
-                        <linearGradient id="sa-water" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="0" stop-color="#7fb8d9" />
-                            <stop offset="1" stop-color="#4c8fb8" />
-                        </linearGradient>
-                    </defs>
-                    <rect width="400" height="420" fill="url(#sa-sky)" />
-                    <g fill="#8ea5bd" opacity=".55">
-                        <rect x="12" y="196" width="22" height="70" rx="2" /><rect x="38" y="176" width="26" height="90" rx="2" />
-                        <rect x="68" y="210" width="18" height="56" rx="2" /><rect x="300" y="186" width="24" height="80" rx="2" />
-                        <rect x="328" y="166" width="30" height="100" rx="2" /><rect x="362" y="200" width="22" height="66" rx="2" />
-                    </g>
-                    <path d="M0 262 Q200 250 400 262 V420 H0Z" fill="url(#sa-water)" />
-                    <path d="M200 120 190 262M200 120l10 142" stroke="#e2e8f0" stroke-width="5" stroke-linecap="round" />
-                    <g stroke="#e2e8f0" stroke-width="1.3" opacity=".9">
-                        <path d="M200 126 120 262M200 136 150 262M200 126 280 262M200 136 250 262" />
-                    </g>
-                    <path d="M-10 280 Q200 236 410 280" stroke="#475569" stroke-width="12" fill="none" />
-                    <path class="scene-flow" d="M-10 280 Q200 236 410 280" stroke="#fde68a" stroke-width="2.4" fill="none" />
-                </svg>
-                <img class="scene-img" id="scene-img" alt="" decoding="async">
-                <div class="scene-shade"></div>
+                <!-- Dusk over the Strait: both shores in silhouette, the crossing's deck and traffic driving across it
+                     (js/scene.js sets how many and how fast from the live level). Shown on the overview. -->
+                <div class="sky"></div>
+                <div class="sun"></div>
+                <svg class="skyline far" viewBox="0 0 1600 140" preserveAspectRatio="xMidYMax slice"><path d="M0 140V113H32V140ZM32 140V88H56V140ZM60 140V90H83V140ZM83 140V96H118V140ZM118 140V95H157V140ZM161 140V108H186V140ZM190 140V97H213V140ZM214 140V114H237V140ZM238 140V115H277V140ZM281 140V111H324V140ZM328 140V110H370V140ZM374 140V118H418V140ZM422 140V91H450V140ZM453 140V102H499V140ZM502 140V103H535V140ZM536 140V107H580V140ZM582 140V91H620V140ZM625 140V104H661V140ZM661 140V90H686V140ZM692 140V113H724V140ZM727 140V118H750V140ZM870 140V95H900V140ZM904 140V79H939V140ZM939 140V99H961V140ZM966 140V113H988V140ZM990 140V80H1030V140ZM1036 140V98H1070V140ZM1075 140V115H1106V140ZM1108 140V77H1133V140ZM1119.0 77V67H1122.0V77ZM1134 140V98H1178V140ZM1154.5 98V85H1157.5V98ZM1181 140V85H1213V140ZM1195.5 85V68H1198.5V85ZM1216 140V99H1253V140ZM1259 140V81H1292V140ZM1295 140V73H1326V140ZM1327 140V111H1351V140ZM1352 140V102H1393V140ZM1371.0 102V83H1374.0V102ZM1394 140V98H1422V140ZM1406.5 98V82H1409.5V98ZM1426 140V77H1457V140ZM1458 140V84H1500V140ZM1505 140V113H1546V140ZM1552 140V73H1596V140ZM1599 140V91H1631V140Z"/></svg>
+                <svg class="skyline near" viewBox="0 0 1600 140" preserveAspectRatio="xMidYMax slice"><path d="M0 140V129H51V140ZM54 140V125H108V140ZM117 140V127H146V140ZM148 140V100H180V140ZM180 140V103H210V140ZM216 140V110H251V140ZM256 140V115H305V140ZM312 140V115H367V140ZM368 140V127H403V140ZM407 140V104H463V140ZM471 140V124H498V140ZM506 140V126H555V140ZM555 140V110H600V140ZM604 140V101H653V140ZM656 140V120H714V140ZM905 140V102H945V140ZM951 140V97H990V140ZM969.0 97V80H972.0V97ZM995 140V123H1034V140ZM1038 140V93H1069V140ZM1052.0 93V74H1055.0V93ZM1074 140V82H1104V140ZM1109 140V98H1127V140ZM1116.5 98V81H1119.5V98ZM1130 140V100H1156V140ZM1165 140V65H1181V140ZM1186 140V116H1222V140ZM1223 140V101H1251V140ZM1253 140V45H1282V140ZM1288 140V75H1318V140ZM1319 140V106H1358V140ZM1337.0 106V94H1340.0V106ZM1358 140V51H1378V140ZM1388 140V48H1408V140ZM1415 140V82H1452V140ZM1432.0 82V64H1435.0V82ZM1454 140V125H1470V140ZM1480 140V59H1499V140ZM1501 140V102H1530V140ZM1533 140V94H1549V140ZM1539.5 94V76H1542.5V94ZM1552 140V51H1592V140ZM0 140V128Q120 118 260 124T520 122Q620 120 720 132L740 140ZM860 140L880 132Q980 120 1100 124T1360 121Q1480 118 1600 126V140Z"/></svg>
+                <div class="water"></div>
+                <div class="lamps"></div>
+                <div class="lane lane-far" id="lane-far"></div>
+                <div class="deck"></div>
+                <div class="lane lane-near" id="lane-near"></div>
             </div>
 
             <header class="top">
@@ -97,7 +109,7 @@
                         <button type="button" class="icon-btn" id="menu-btn" aria-label="Menu" aria-haspopup="menu" aria-expanded="false" aria-controls="menu"><svg class="ic"><use href="#i-menu" /></svg></button>
                         <div class="menu" id="menu" role="menu" aria-label="Sections" hidden>
                             <a role="menuitem" href="#/overview" data-tab="overview"><svg class="ic"><use href="#i-home" /></svg>Overview</a>
-                            <a role="menuitem" href="#/forecast" data-tab="forecast"><svg class="ic"><use href="#i-forecast" /></svg>Forecast</a>
+                            <a role="menuitem" href="#/forecast" data-tab="forecast"><svg class="ic"><use href="#i-forecast" /></svg>Forecast and history</a>
                             <a role="menuitem" href="#/map" data-tab="map"><svg class="ic"><use href="#i-map" /></svg>Live map</a>
                             <a role="menuitem" href="#/cameras" data-tab="cameras"><svg class="ic"><use href="#i-camera" /></svg>Cameras</a>
                             <a role="menuitem" href="#/trips" data-tab="trips"><svg class="ic"><use href="#i-trips" /></svg>Trips<span class="menu-tag">Preview</span></a>

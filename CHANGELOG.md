@@ -2,6 +2,15 @@
 
 Repo and deploy changes that are not worth repeating in long-lived READMEs. For what is live in GCP, query project `swiftborder` and refresh [docs/inventory.md](docs/inventory.md).
 
+## 2026-12-11 (LinkPulse: your crossing first, a traffic scene, forecast and history)
+
+- `hosting/linkpulse/` overview header: the live camera photo and its chip are gone. In their place is an illustrated dusk silhouette of both shores and the deck (`index.html`, `css/app.css`), with cars, motorbikes, trucks and buses driving across (`js/scene.js`). The near lane is the direction picked (SG → MY left to right, MY → SG right to left) and the far lane the other way. Each lane's live level sets the spacing and speed: smooth is sparse and quick, heavy is close together and crawling. The picture is the same on phone and desktop (laid out in pixels from the top, only wider) and stands still with reduced motion.
+- The top answers one question: how long your crossing takes now. It shows the direction, a Woodlands | Tuas switch, the minutes in big type (hours past 60), the level, the trend, queue and gap to usual, and the reading's time. The crossing is saved (`lp.prefs`), and Forecast and Cameras open on it; their switches set the same choice. Both crossings stay below as rows and on the chart, with no verdict.
+- The level word for 30 to 50 min is "Busy" everywhere (it was "Building", which read like the trend "Building up"), matching the chart legends.
+- Forecast is "Forecast and history": best time to go, then "Today" (6 h back and 5 h ahead: live, forecast, typical day; Tuas has its empty state and last 3 h). The typical next 24 h bars (already the chart's typical-day line) and the "About this forecast" card are gone; one line under the chart says the forecast is unscored.
+- New "Past 7 days" card (`js/history.js`): a day-by-hour grid for the crossing and direction, coloured in two shades per level, the hour now outlined down the week with its range, a tap reading out a cell, and the busiest and calmest daytime hours. **Placeholder:** no past days are stored yet, so the grid is a generated pattern, labelled Sample on the card and in each readout.
+- Checked in a local Chromium on the live feeds at 393x660 and 1440x900: both directions, the switch carried to Forecast, a tapped history cell, reduced motion (vehicles still), and no page errors.
+
 ## 2026-12-11 (LinkPulse overview: no verdict, a map preview, both crossings on one chart)
 
 - `hosting/linkpulse/` overview: the "Take Tuas, 10 min faster" card and its directions button are gone; the app shows both crossings and leaves the choice to the driver. The title is the direction and the time over the live Causeway camera, whose chip (now in the title row) opens it.

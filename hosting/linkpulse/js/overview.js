@@ -1,11 +1,12 @@
-// Overview: both crossings side by side, with no verdict; people know which one they use. A still map of both
-// routes opens the live map; one chart carries both crossings' last three hours and the next three (Woodlands'
-// forecast) and opens the detailed forecast.
+// Overview: how long your crossing takes now, in big type over the dusk scene, with a switch for the other one.
+// Below, both crossings side by side with no verdict (a still map that opens the live map, a row each), and one
+// chart of both crossings' last three hours and the next three that opens the detailed forecast.
 import { DIRS, CROSSINGS } from './config.js';
-import { crossing, heroCamera, dataStatus } from './data.js';
-import { $, esc, fmtDur, clock, level } from './util.js';
+import { crossing, dataStatus } from './data.js';
+import { esc, fmtDur, clock, level } from './util.js';
 import { trendChart, chartWidth, bindCharts } from './charts.js';
-import { icon, openSheet } from './ui.js';
+import { icon, openSheet, crossingSwitch } from './ui.js';
+import { updateScene } from './scene.js';
 import * as thumb from './mapthumb.js';
 
 const HOUR = 3600000;
@@ -13,46 +14,54 @@ const HOUR = 3600000;
 export function render(root, ctx) {
     const { state } = ctx;
     const w = crossing('woodlands', state.dir), t = crossing('tuas', state.dir);
+    const mine = state.crossing === 'tuas' ? t : w;
+    const back = crossing(mine.key, state.dir === 'SG_TO_MY' ? 'MY_TO_SG' : 'SG_TO_MY');
     const st = dataStatus();
 
-    updateScene('woodlands');
+    updateScene(state.dir, level(mine.now).key, level(back.now).key);
 
     root.innerHTML = `
-        <div class="hero-spacer"></div>
-        ${titleHtml(w, t, state.dir)}
+        ${heroHtml(mine, state.dir, st)}
         ${routesHtml(w, t, st)}
         ${trendHtml(w, t, st, chartWidth(root))}
         <p class="foot">Times cover each crossing's road stretch, not door to door. Woodlands updates every 5 min, Tuas every 20 min.</p>`;
     thumb.mount(root.querySelector('[data-thumb]'), state.dir);
     bindCharts(root);
+    root.querySelectorAll('[data-mine]').forEach((b) => b.addEventListener('click', () => ctx.set({ crossing: b.dataset.mine })));
     root.querySelector('[data-info]')?.addEventListener('click', () => infoSheet(w, t));
-    root.querySelector('[data-cam]')?.addEventListener('click', (e) => ctx.viewCamera(e.currentTarget.dataset.cam));
 }
 
-// Live LTA frame of the Causeway behind the header; the title row carries its chip (cameraChip).
-let sceneSrc = null;
-function updateScene(cKey) {
-    const cam = heroCamera(cKey);
-    const img = $('#scene-img');
-    if (!cam || cam.image === sceneSrc) return;
-    sceneSrc = cam.image;
-    img.classList.remove('loaded');
-    img.onload = () => img.classList.add('loaded');
-    img.onerror = () => img.classList.remove('loaded');
-    img.src = cam.image;
+// "72" min reads as "1 h 12 min", as the rows and charts write it.
+function bigTime(min) {
+    const m = Math.round(min), h = Math.floor(m / 60), r = m % 60;
+    if (!h) return `<span class="hero-num">${m}</span><span class="hero-unit">min</span>`;
+    return `<span class="hero-num">${h}</span><span class="hero-unit">h</span>${r ? `<span class="hero-num">${r}</span><span class="hero-unit">min</span>` : ''}`;
 }
 
-const cameraChip = (cKey) => {
-    const cam = heroCamera(cKey);
-    return cam ? `<button type="button" class="scene-tag" data-cam="${esc(cam.id)}" aria-label="Live camera ${esc(cam.id)}, ${esc(CROSSINGS[cKey].short)}, ${clock(cam.at)}. Open it."><span class="live"></span>${esc(CROSSINGS[cKey].short)} · ${clock(cam.at)}</button>` : '';
-};
-
-function titleHtml(w, t, dirKey) {
-    const at = Math.max(w.at || 0, t.at || 0);
-    return `<div class="ov-title">
-        <div><h1>${esc(DIRS[dirKey].label)}</h1><p>${at ? `Right now · ${clock(at)}` : 'Right now'}</p></div>
-        <div class="ov-acts">${cameraChip('woodlands')}<button type="button" class="info" data-info aria-label="How these numbers work">${icon('info')}</button></div>
-    </div>`;
+// The one answer people open the app for: their crossing, their direction, the minutes now.
+function heroHtml(c, dirKey, st) {
+    const lv = level(c.now);
+    const bits = [];
+    if (c.now != null) {
+        bits.push(c.trend.text);
+        if (c.queueM >= 100) bits.push(`${(c.queueM / 1000).toFixed(1)} km queue`);
+        if (c.usual) {
+            const d = Math.round(c.now - c.usual.min);
+            bits.push(Math.abs(d) < 2 ? 'as usual' : `${d > 0 ? '+' : '−'}${fmtDur(Math.abs(d))} vs usual`);
+        }
+    }
+    const big = c.now != null
+        ? `${bigTime(c.now)}<span class="hero-lv lv-${lv.key}">${esc(lv.text)}</span>`
+        : `<span class="hero-none">${st.loading ? 'Checking…' : 'No live time'}</span>`;
+    return `<section class="hero" aria-live="polite">
+        <div class="hero-top">
+            <p class="hero-what">${esc(DIRS[dirKey].label)} via</p>
+            ${crossingSwitch(c.key, 'mine').replace('seg seg-mini', 'seg seg-mini seg-glass')}
+        </div>
+        <div class="hero-time" aria-label="${esc(c.name)}, ${esc(DIRS[dirKey].label.toLowerCase())}: ${c.now != null ? `${fmtDur(c.now)}, ${lv.text.toLowerCase()}` : 'no live time'}">${big}</div>
+        ${bits.length ? `<p class="hero-sub">${esc(bits.join(' · '))}</p>` : ''}
+        <p class="hero-at">${c.at ? `Updated ${clock(c.at)}` : ''}<button type="button" class="info" data-info aria-label="How these numbers work">${icon('info')}</button></p>
+    </section>`;
 }
 
 // The map preview over both crossings, one row each: minutes, trend, queue and the gap to usual. A row opens the
@@ -107,7 +116,7 @@ function trendHtml(w, t, st, width) {
         </div>
         ${chart}
         <p class="card-note" style="margin-top:8px">${next ? `Woodlands in an hour: <b class="lv-${level(next.min).key} lv-text">${fmtDur(next.min)}</b> at ${clock(next.t)} <span class="pill pill-exp">Exploratory</span>` : ''}${next ? '<br>' : ''}No Tuas forecast yet; its line is live readings only.</p>
-        <a class="card-more" href="#/forecast">${icon('forecast')}<span>Detailed forecast<small>Best time to go, hour by hour, typical day</small></span>${icon('chev-right')}</a>
+        <a class="card-more" href="#/forecast">${icon('forecast')}<span>Forecast and history<small>Best time to go, today against a typical day, the past 7 days</small></span>${icon('chev-right')}</a>
     </section>`;
 }
 

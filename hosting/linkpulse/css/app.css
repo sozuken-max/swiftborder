@@ -86,44 +86,76 @@ img { display: block; }
 .view { padding: 0 16px; display: flex; flex-direction: column; gap: 14px; animation: viewIn .35s var(--ease); }
 @keyframes viewIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 
-/* ── Scene (overview photo) + header ────────────────────────────────────── */
+/* ── Scene (overview) + header ──────────────────────────────────────────────
+   Dusk over the Strait, drawn in silhouette: sky, both shores, the deck and traffic on it (js/scene.js). Laid
+   out in pixels from the top, so phone and desktop show the same picture, only wider. --deck is the road's
+   line; the overview's hero ends just under it. */
 .scene {
+    --deck: 300px;
     position: absolute;
     inset: 0 0 auto 0;
-    height: 470px;
+    height: calc(var(--deck) + 150px);
     z-index: 0;
     overflow: hidden;
     display: none;
+    color: #0b1120;
 }
 .app[data-tab="overview"] .scene { display: block; }
-.scene-art, .scene-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.scene-img { opacity: 0; transition: opacity .8s ease; filter: saturate(1.15) contrast(1.05); }
-.scene-img.loaded { opacity: 1; }
-.scene-flow { stroke-dasharray: 5 9; animation: flow 1.2s linear infinite; }
-@keyframes flow { to { stroke-dashoffset: -28; } }
-.scene-shade {
+.scene .sky {
     position: absolute;
-    inset: 0;
+    inset: 0 0 auto 0;
+    height: var(--deck);
+    background: linear-gradient(180deg, #121a2e 0%, #1f2b48 30%, #3b4668 52%, #7a6f8a 70%, #d4927a 88%, #f0b88f 100%);
+}
+.scene .sun {
+    position: absolute;
+    left: 62%;
+    top: calc(var(--deck) - 46px);
+    width: 76px;
+    height: 76px;
+    margin-left: -38px;
+    border-radius: 50%;
+    background: radial-gradient(circle, #ffe2b8 0 34%, rgba(255, 196, 140, .55) 46%, rgba(255, 170, 120, 0) 70%);
+}
+.scene .skyline { position: absolute; left: 0; width: 100%; height: 140px; top: calc(var(--deck) - 140px); }
+.scene .skyline.far { fill: #4f5878; opacity: .75; transform: translateY(-14px); }
+.scene .skyline.near { fill: #222c44; }
+.scene .water {
+    position: absolute;
+    inset: var(--deck) 0 0 0;
     background:
-        linear-gradient(180deg, rgba(15, 23, 42, 0.55) 0%, rgba(15, 23, 42, 0.12) 36%, rgba(15, 23, 42, 0) 55%, rgba(219, 233, 246, 0.0) 70%, #dfecf7 100%);
+        repeating-linear-gradient(180deg, rgba(255, 214, 170, .07) 0 1px, transparent 1px 7px),
+        linear-gradient(180deg, #2a3550 0%, #4b5d7c 30%, rgba(213, 230, 246, 0) 100%);
 }
-.scene-tag {
-    flex: none;
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 5px 10px 5px 8px;
-    border-radius: 999px;
-    background: rgba(15, 23, 42, 0.45);
-    -webkit-backdrop-filter: blur(10px);
-    backdrop-filter: blur(10px);
-    color: #fff;
-    font-size: 11px;
-    font-weight: 700;
-    letter-spacing: .01em;
+/* Lamp posts along the deck, their glow, and the glow's streak on the water. */
+.scene .lamps {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: calc(var(--deck) - 30px);
+    height: 64px;
+    background:
+        radial-gradient(circle at 60px 4px, #ffe9a8 0 2px, rgba(255, 233, 168, .35) 3px, transparent 9px) 0 0 / 120px 30px repeat-x,
+        linear-gradient(90deg, transparent 59px, #0e1626 59px 61px, transparent 61px) 0 4px / 120px 26px repeat-x,
+        radial-gradient(4px 22px at 60px 48px, rgba(255, 220, 160, .28), transparent) 0 0 / 120px 64px repeat-x;
 }
-.scene-tag .live { width: 7px; height: 7px; border-radius: 50%; background: #ef4444; box-shadow: 0 0 0 3px rgba(239, 68, 68, .3); animation: blink 1.6s infinite; }
-@keyframes blink { 50% { opacity: .35; } }
+.scene .deck {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: var(--deck);
+    height: 10px;
+    background: linear-gradient(180deg, #3a4560 0 1.5px, #0e1626 1.5px);
+    box-shadow: 0 6px 14px -4px rgba(6, 10, 20, .55);
+}
+.scene .lane { position: absolute; left: 0; width: 100%; height: 24px; top: calc(var(--deck) - 24px); }
+.scene .lane-far { width: calc(100% / .72); transform: translateY(-5px) scale(.72); transform-origin: left bottom; opacity: .78; color: #1a2338; }
+.scene .lane-near { top: calc(var(--deck) - 22px); }
+.veh { position: absolute; inset: 0; animation: drive var(--dur) linear var(--delay) infinite; will-change: transform; }
+.veh.rtl { animation-direction: reverse; }
+.veh .v { position: absolute; right: 100%; bottom: 0; overflow: visible; }
+.veh.rtl .v { transform: scaleX(-1); }
+@keyframes drive { from { transform: translateX(-20px); } to { transform: translateX(calc(100% + 100px)); } }
 
 /* The header: brand, then the direction and the menu. Sticky; over the overview's photo it is clear until the
    page scrolls (main.js sets .scrolled). */
@@ -293,18 +325,28 @@ img { display: block; }
 .lv-text { color: var(--lv); }
 
 /* ── Overview ───────────────────────────────────────────────────────────── */
-.hero-spacer { height: clamp(64px, calc(100dvh - 700px), 150px); }
-.ov-title { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; padding: 0 2px 2px 6px; color: #fff; text-shadow: 0 2px 14px rgba(15, 23, 42, .45); }
-.ov-title h1 { font-family: var(--font-head); font-size: 28px; line-height: 1.1; font-weight: 700; letter-spacing: -.02em; }
-.ov-title p { margin-top: 2px; font-size: 14px; font-weight: 600; color: rgba(255, 255, 255, .92); }
+/* The hero: your crossing's minutes over the scene, ending just under the deck. */
+.hero { position: relative; height: calc(var(--deck, 300px) - 40px); display: flex; flex-direction: column; justify-content: flex-start; padding: 6px 4px 0; color: #fff; text-shadow: 0 2px 16px rgba(6, 10, 20, .45); }
+.hero-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.hero-what { font-size: 14px; font-weight: 700; color: rgba(255, 255, 255, .88); letter-spacing: .01em; }
+.hero-time { display: flex; align-items: baseline; gap: 6px; margin-top: 10px; }
+.hero-num { font-family: var(--font-head); font-size: 68px; line-height: .95; font-weight: 800; letter-spacing: -.04em; }
+.hero-unit { font-family: var(--font-head); font-size: 22px; font-weight: 700; color: rgba(255, 255, 255, .9); }
+.hero-none { font-family: var(--font-head); font-size: 30px; font-weight: 700; }
+.hero-lv { align-self: center; margin-left: 6px; display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px 4px 8px; border-radius: 999px; background: rgba(6, 10, 20, .42); font-family: var(--font-body); font-size: 12.5px; font-weight: 800; text-shadow: none; }
+.hero-lv::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--lv); box-shadow: 0 0 0 3px color-mix(in srgb, var(--lv) 35%, transparent); }
+.hero-sub { margin-top: 8px; font-size: 14px; font-weight: 600; color: rgba(255, 255, 255, .92); }
+.hero-at { display: flex; align-items: center; gap: 2px; margin-top: 2px; font-size: 12.5px; font-weight: 600; color: rgba(255, 255, 255, .7); }
+.hero-at .info { width: 28px; height: 28px; color: rgba(255, 255, 255, .75); }
+.seg-glass { background: rgba(255, 255, 255, .16); border: 1px solid rgba(255, 255, 255, .28); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+.seg-glass button { color: rgba(255, 255, 255, .85); text-shadow: none; }
+.seg-glass button[aria-pressed="true"] { color: var(--ink); }
 
 /* Both crossings: the map preview on top, a row each below. */
 .routes { padding: 8px; }
 .route-list { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; }
 .info { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%; color: var(--faint); }
 .info .ic { width: 18px; height: 18px; }
-.ov-title .info { color: rgba(255, 255, 255, .9); flex: none; }
-.ov-acts { display: flex; align-items: center; gap: 2px; flex: none; }
 .route-row {
     display: flex;
     align-items: center;
@@ -370,6 +412,13 @@ img { display: block; }
 .chart .yunit { font-size: 10px; fill: var(--faint); font-weight: 700; }
 .chart .mark-lbl { font-size: 11.5px; font-weight: 800; fill: var(--ink); paint-order: stroke; stroke: #fff; stroke-width: 3.5px; stroke-linejoin: round; }
 .chart-wrap { position: relative; touch-action: pan-y; }
+.heat .cell { cursor: pointer; }
+.hist-read { margin-top: 8px; font-size: 13px; color: var(--muted); font-weight: 500; min-height: 22px; }
+.hist-read b { color: var(--ink); }
+.hist-read .pill { margin-left: 4px; vertical-align: 1px; }
+.hist-sum { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin-top: 10px; font-size: 13px; }
+.hist-sum dt { color: var(--muted); font-weight: 600; }
+.hist-sum dd { text-align: right; font-weight: 600; }
 .chart-wrap svg { cursor: crosshair; }
 .chart-tip { position: absolute; top: -6px; z-index: 2; padding: 7px 10px; border-radius: 12px; background: #fff; box-shadow: 0 8px 24px -8px rgba(15, 23, 42, .35); font-size: 12px; color: var(--muted); font-weight: 600; pointer-events: none; white-space: nowrap; }
 .chart-tip .tip-h { font-size: 11px; font-weight: 700; color: var(--faint); margin-bottom: 3px; }
@@ -622,9 +671,11 @@ img { display: block; }
 /* ── Wide screens ──────────────────────────────────────────────────────────
    The same portrait column; the camera photo spans the window. */
 @media (min-width: 1000px) {
-    .hero-spacer { height: 170px; }
+    .scene { --deck: 330px; }
+    .hero { height: 290px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-    *, *::before, *::after { animation: none !important; transition: none !important; }
+    *, *::before, *::after { animation: none !important; transition: none !important; }    .scene .veh { animation: drive var(--dur) linear var(--delay) infinite !important; animation-play-state: paused !important; }
+    .scene .veh.rtl { animation-direction: reverse !important; }
 }
