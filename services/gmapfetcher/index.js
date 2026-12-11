@@ -8,6 +8,8 @@ import { RAW_COLUMNS, applyTomTomResponse, flagOffRoute, tomtomDestination, tomt
 import { routesFor } from './routes.js';
 import { buildRouteMap, parseHours } from './routemap.js';
 import { CALIBRATION_INFO, calibratePoint } from './calibration.js';
+import { readFileSync } from 'node:fs';
+import { APPROACH_TILES, approachLines, buildApproaches, decodeTile, flowTileUrl } from './flowtiles.js';
 
 const MAPS_KEY = process.env.GOOGLE_MAPS_API_KEY;
 const TOMTOM_KEY = process.env.TOMTOM_API_KEY;
@@ -26,6 +28,10 @@ const TOMTOM_SNAPSHOT_OBJECT = process.env.TOMTOM_SNAPSHOT_OBJECT || 'traffic-24
 // The website's live route maps (TomTom only): the last ROUTE_MAP_HOURS of readings, compacted.
 const ROUTE_MAP_OBJECT = process.env.ROUTE_MAP_OBJECT || 'route-map-tomtom.json';
 const ROUTE_MAP_HOURS = parseHours(process.env.ROUTE_MAP_HOURS);
+// LinkPulse's approach roads (flowtiles.js): TomTom flow tiles, off unless set. Needs TOMTOM_ENABLED and the key.
+const APPROACHES_ENABLED = parseFlag('APPROACHES_ENABLED', process.env.APPROACHES_ENABLED, false);
+const APPROACHES_OBJECT = process.env.APPROACHES_OBJECT || 'approaches-tomtom.json';
+const APPROACH_ROADS = JSON.parse(readFileSync(new URL('./approach-roads.json', import.meta.url), 'utf8'));
 // Must match the Cloud Scheduler `Gmap-Woodlands` cadence.
 const FETCH_INTERVAL_MIN = parseInterval(process.env.FETCH_INTERVAL_MIN);
 
@@ -34,6 +40,9 @@ if (TOMTOM_BQ_TABLE === BQ_TABLE) {
 }
 if ([SNAPSHOT_OBJECT, TOMTOM_SNAPSHOT_OBJECT].includes(ROUTE_MAP_OBJECT)) {
   throw new Error(`ROUTE_MAP_OBJECT must differ from both snapshot objects (${ROUTE_MAP_OBJECT})`);
+}
+if ([SNAPSHOT_OBJECT, TOMTOM_SNAPSHOT_OBJECT, ROUTE_MAP_OBJECT].includes(APPROACHES_OBJECT)) {
+  throw new Error(`APPROACHES_OBJECT must differ from the other objects (${APPROACHES_OBJECT})`);
 }
 if (TOMTOM_SNAPSHOT_OBJECT === SNAPSHOT_OBJECT) {
   throw new Error(`TOMTOM_SNAPSHOT_OBJECT must differ from SNAPSHOT_OBJECT (${SNAPSHOT_OBJECT})`);
@@ -351,10 +360,50 @@ async function runProvider(p, observedAt) {
   };
 }
 
+// LinkPulse's approach roads: APPROACH_TILES.xy.length flow tiles (5) per run, matched to approach-roads.json and
+// written as APPROACHES_OBJECT. Never throws: the approaches are a picture beside the routes, not data the
+// forecast uses, so a failure is logged and the run goes on. A tile that fails is left out; none at all writes
+// nothing, so the site keeps the last good file (it shows its age).
+async function runApproaches(observedAt) {
+  const { style, zoom, xy } = APPROACH_TILES;
+  const got = await Promise.all(xy.map(async ([x, y]) => {
+    try {
+      const res = await fetch(flowTileUrl(style, zoom, x, y, TOMTOM_KEY), { signal: AbortSignal.timeout(10000) });
+      if (!res.ok) return { error: `HTTP_${res.status}` };
+      return { features: decodeTile(new Uint8Array(await res.arrayBuffer()), zoom, x, y) };
+    } catch (err) {
+      return { error: String(err?.message || err).split(TOMTOM_KEY).join('***').slice(0, 300) };
+    }
+  }));
+  const ok = got.filter((g) => g.features);
+  const errors = got.filter((g) => g.error).map((g) => g.error);
+  if (!ok.length) return { tiles_ok: 0, tiles_asked: xy.length, errors };
+  try {
+    const lines = approachLines(ok.flatMap((g) => g.features), APPROACH_ROADS);
+    const payload = buildApproaches({ lines, updatedAtSgt: toSgtParts(observedAt).datetime, tilesOk: ok.length, tilesAsked: xy.length });
+    await storage
+      .bucket(SNAPSHOT_BUCKET)
+      .file(APPROACHES_OBJECT)
+      .save(JSON.stringify(payload), {
+        contentType: 'application/json',
+        metadata: { cacheControl: 'public, max-age=300' },
+      });
+    return { tiles_ok: ok.length, tiles_asked: xy.length, lines: lines.length, errors };
+  } catch (err) {
+    const error = String(err?.message || err).slice(0, 500);
+    console.error('[approaches] write failed:', error);
+    return { tiles_ok: ok.length, tiles_asked: xy.length, errors: [...errors, error] };
+  }
+}
+
 http('fetchTravelTimes', async (req, res) => {
   const observedAt = new Date();
   const enabled = PROVIDERS.filter((p) => p.enabled);
-  const results = await Promise.all(enabled.map((p) => runProvider(p, observedAt)));
+  const approachesOn = APPROACHES_ENABLED && TOMTOM_ENABLED && Boolean(TOMTOM_KEY);
+  const [results, approaches] = await Promise.all([
+    Promise.all(enabled.map((p) => runProvider(p, observedAt))),
+    approachesOn ? runApproaches(observedAt) : Promise.resolve(null),
+  ]);
 
   const providers = {};
   enabled.forEach((p, i) => {
@@ -367,12 +416,13 @@ http('fetchTravelTimes', async (req, res) => {
     const { rows, ...rest } = r;
     summary[name] = rest;
   }
-  console.log(JSON.stringify({ observed_at: observedAt.toISOString(), providers: summary }));
+  console.log(JSON.stringify({ observed_at: observedAt.toISOString(), providers: summary, ...(approaches ? { approaches } : {}) }));
 
   // 500 if any enabled provider failed to write; the others have still written their rows.
   const failed = results.some((r) => r.error);
   res.status(failed ? 500 : 200).json({
     observed_at_sgt: toSgtParts(observedAt).datetime,
     providers,
+    ...(approaches ? { approaches } : {}),
   });
 });

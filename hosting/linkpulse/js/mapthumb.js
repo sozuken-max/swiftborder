@@ -48,9 +48,10 @@ function build() {
 }
 
 function draw() {
-    const { casing, speed, bounds } = routeFeatures(dir);
+    const { casing, speed, approach, bounds } = routeFeatures(dir);
     map.getSource('casing').setData(casing);
     map.getSource('speed').setData(speed);
+    map.getSource('approach').setData(approach);
     if (!bounds.isEmpty()) map.fitBounds(bounds, { padding: PAD, duration: 0, maxZoom: 13 });
     // Each crossing's name beside its checkpoints, on the side facing the other crossing, as on the live map.
     labels.forEach((m) => m.remove());
