@@ -10,13 +10,15 @@
 
 export const FLOW_TILE_URL = 'https://api.tomtom.com/traffic/map/4/tile/flow';
 
-// Zoom 12 tiles that hold every approach road (approach-roads.json), found from LTA's link geometry. Zoom 11 would
-// need 3 and zoom 13 12; on 2026-12-11 zoom 11 and 13 gave the same value at 107 of 130 points on these roads
-// and one BKE point differed by a quarter, so the middle zoom is used.
+// The zoom 11 tiles that hold every approach road (approach-roads.json: the BKE from just south of the KJE, the
+// KJE and SLE within 4 km of the BKE, Woodlands Road, Woodlands Centre Road, Turf Club Avenue). Two, because every
+// zoom from 0 to 10 has a tile edge at latitude 1.4061, between the KJE junction and Mandai Road; zoom 12 needs 2
+// too, zoom 13 6. One zoom 9 tile holds the area but lost the KJE and most of the BKE on 2026-12-12 (one tile unit
+// is about 19 m, the gap between carriageways). Zoom 11 and 13 agreed at 107 of 130 points on 2026-12-11.
 export const APPROACH_TILES = {
   style: 'absolute',
-  zoom: 12,
-  xy: [[3227, 2032], [3228, 2031], [3228, 2032], [3229, 2031], [3229, 2032]],
+  zoom: 11,
+  xy: [[1614, 1015], [1614, 1016]],
 };
 
 export function flowTileUrl(style, z, x, y, key) {

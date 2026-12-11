@@ -25,8 +25,8 @@ function tile(lines, { keys, values, extent = 4096, name = 'Traffic flow' }) {
 }
 
 test('flowTileUrl encodes the key and the tile', () => {
-  assert.equal(flowTileUrl('absolute', 12, 3228, 2031, 'a b'), 'https://api.tomtom.com/traffic/map/4/tile/flow/absolute/12/3228/2031.pbf?key=a%20b');
-  assert.equal(APPROACH_TILES.xy.length, 5);
+  assert.equal(flowTileUrl('absolute', 11, 1614, 1015, 'a b'), 'https://api.tomtom.com/traffic/map/4/tile/flow/absolute/11/1614/1015.pbf?key=a%20b');
+  assert.deepEqual(APPROACH_TILES, { style: 'absolute', zoom: 11, xy: [[1614, 1015], [1614, 1016]] });
 });
 
 test('decodeTile reads props and places pixels on the map', () => {
@@ -82,16 +82,20 @@ test('buildApproaches indexes roads and rounds to 5 decimals', () => {
   assert.deepEqual(p.roads, ['A', 'B']);
   assert.deepEqual(p.lines[0], [1, 13, 1, [[1.4, 103.77], [1.41, 103.77]]]);
   assert.equal(p.direction, 'SG_TO_MY');
-  assert.deepEqual(p.tiles, { style: 'absolute', zoom: 12, ok: 5, asked: 5 });
+  assert.deepEqual(p.tiles, { style: 'absolute', zoom: 11, ok: 5, asked: 5 });
 });
 
-test('approach-roads.json holds the six roads, each pointing toward the checkpoint', async () => {
+test('approach-roads.json holds the six roads inside the two tiles, each pointing toward the checkpoint', async () => {
   const roads = JSON.parse(await readFile(new URL('../approach-roads.json', import.meta.url), 'utf8'));
   assert.deepEqual(Object.keys(roads.roads).sort(), ['BUKIT TIMAH EXPRESSWAY', 'KRANJI EXPRESSWAY', 'SELETAR EXPRESSWAY', 'TURF CLUB AVENUE', 'WOODLANDS CENTRE ROAD', 'WOODLANDS ROAD']);
   const [cl, co] = roads.checkpoint;
   const d = (a, o) => Math.hypot(a - cl, (o - co) * Math.cos((cl * Math.PI) / 180));
   for (const segs of Object.values(roads.roads)) {
     assert.ok(segs.length > 10);
-    for (const [a, b, c, e] of segs) assert.ok(d(c, e) < d(a, b));
+    for (const [a, b, c, e] of segs) {
+      assert.ok(d(c, e) < d(a, b));
+      // Tile (1614, 1015) and (1614, 1016) at zoom 11: lng 103.7109-103.8867, lat 1.2304-1.5818.
+      for (const [lat, lng] of [[a, b], [c, e]]) assert.ok(lng > 103.7109 && lng < 103.8867 && lat > 1.2304 && lat < 1.5818);
+    }
   }
 });
