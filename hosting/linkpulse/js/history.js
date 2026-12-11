@@ -84,7 +84,7 @@ export function historyCard(cKey, dirKey, width, now = Date.now()) {
         </div>
         ${svg}
         <p class="hist-read" data-read>Around ${hourLabel(now)} this past week: <b>${fmtDur(Math.min(...col))}</b> to <b>${fmtDur(Math.max(...col))}</b>. Tap an hour for its time.</p>
-        <div class="legend">${levelLegend()}</div>
+        <div class="legend">${levelLegend('cell')}</div>
         <dl class="hist-sum">
             <dt>Busiest</dt><dd>${longFmt.format(busiest.day)}, ${hourLabel(busiest.t)} · <b class="lv-${level(busiest.min).key} lv-text">${fmtDur(busiest.min)}</b></dd>
             <dt>Calmest daytime</dt><dd>${longFmt.format(calmest.day)}, ${hourLabel(calmest.t)} · <b class="lv-${level(calmest.min).key} lv-text">${fmtDur(calmest.min)}</b></dd>

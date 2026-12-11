@@ -2,6 +2,13 @@
 
 Repo and deploy changes that are not worth repeating in long-lived READMEs. For what is live in GCP, query project `swiftborder` and refresh [docs/inventory.md](docs/inventory.md).
 
+## 2026-12-11 (LinkPulse charts: level-coloured lines, a quieter window, rounded throughout)
+
+- `hosting/linkpulse/js/charts.js`: the tinted smooth / busy / heavy bands behind every chart are gone. With the line always the app's green on top of them, a 78-minute peak read as fine. The two thresholds are now dashed reference lines named "busy" and "heavy" in a margin right of the plot, and a crossing's live and forecast line takes its level's colour where it crosses them (green under 30, amber 30-50, red over 50). The same goes for the "Now" dot and bubble and the crosshair's keys. The typical day is a grey dotted line. The legend keys say "Line colour". The overview's two-crossing chart keeps blue and plum for identity, with the same reference lines.
+- Lines are rounded at every cadence: readings closer than 12 px on screen are averaged before the curve is drawn, so Woodlands' 5-minute series no longer looks jagged beside Tuas' 20-minute one. The first and latest readings stay exact, and the crosshair still reads the raw readings.
+- Forecast and history: the "Best time to go" card and its half-hour strip are merged into the "Today" chart. The quieter window is the forecast points within 3 min of the lowest in the next 5 h, shaded on the chart with a "Quieter window, 9:20-9:50 PM · ~42 min" label (on a second row when it would touch the "Now" bubble) and said in a line above the chart ("now" when nothing ahead beats it). No expected-range band: forecast-api gives one value per point, not an interval. `barChart` is removed (unused).
+- Checked in a local Chromium on the live feeds at 393x660: Woodlands and Tuas charts, the window label beside the bubble, the crosshair by tap and the overview chart; no page errors.
+
 ## 2026-12-11 (LinkPulse: your crossing first, a traffic scene, forecast and history)
 
 - `hosting/linkpulse/` overview header: the live camera photo and its chip are gone. In their place is an illustrated dusk silhouette of both shores and the deck (`index.html`, `css/app.css`), with cars, motorbikes, trucks and buses driving across (`js/scene.js`). The near lane is the direction picked (SG → MY left to right, MY → SG right to left) and the far lane the other way. Each lane's live level sets the spacing and speed: smooth is sparse and quick, heavy is close together and crawling. The picture is the same on phone and desktop (laid out in pixels from the top, only wider) and stands still with reduced motion.
