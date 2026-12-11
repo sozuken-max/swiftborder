@@ -2,6 +2,12 @@
 
 Repo and deploy changes that are not worth repeating in long-lived READMEs. For what is live in GCP, query project `swiftborder` and refresh [docs/inventory.md](docs/inventory.md).
 
+## 2026-12-11 (LinkPulse: real readings only)
+
+- `hosting/linkpulse/js/data.js`: Woodlands' history skips the points `traffic-24h.json` marks `interpolated` (the straight-line 5-minute fill `gmapfetcher/snapshot.js` keeps for the classic dashboard's old grid). On the 11 Dec 17:20 SGT file that leaves 72 real readings of 285 per direction, 20 minutes apart, the same spacing as Tuas. Charts, the crosshair, the trend and "now" all read real readings only.
+- `js/charts.js`: the 12 px averaging that hid the fill is removed; lines go through every reading as it is. A gap of more than 2.5 times a series' median spacing (at least 30 min) breaks the line instead of curving across it.
+- Copy no longer says "every 5 min" or "every 20 min": the overview footnote, the "How to read this" sheet and the data sheet give each feed's spacing from its own readings (`cadenceMin`), so a move to 10 minutes needs no change.
+
 ## 2026-12-11 (LinkPulse map: a close button)
 
 - `hosting/linkpulse/`: the full-screen map has a round close (X) button at its top left (in line with the page column on desktop), and Escape does the same when no sheet or menu is open. It returns to the section the map was opened from (overview, Forecast and history, ...), or to the overview after a direct link to `#/map`. It replaces the map's history entry, so it never takes the person off LinkPulse. Checked: overview row → map → X (overview), Forecast → map → Escape (Forecast), a direct `#/map` link → X (overview), at 393x660 and 1440x900.

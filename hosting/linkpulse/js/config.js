@@ -5,9 +5,9 @@
 // writes nothing to any backend: trips and settings stay in this browser.
 
 export const API = {
-    // Woodlands travel times, both directions, 5-min samples over 24 h.
+    // Woodlands travel times, both directions, 24 h. LinkPulse reads only the real readings (data.gmapsSeries).
     traffic: 'https://storage.googleapis.com/swiftborder-public/traffic-24h.json',
-    // Route readings (time, road speeds, queues) for Woodlands and Tuas, every 20 min over 3 h.
+    // Route readings (time, road speeds, queues) for Woodlands and Tuas over the last 3 h.
     routes: 'https://storage.googleapis.com/swiftborder-public/route-map-tomtom.json',
     // forecast-api: ?curve=forecast (model, Woodlands) and ?baseline=profile (typical day).
     forecast: 'https://forecast-api-1095552466513.asia-southeast1.run.app/',

@@ -53,26 +53,19 @@ function levelGradient(id, y, top, base) {
         <stop offset="${d}" stop-color="${LV.danger}"/><stop offset="1" stop-color="${LV.danger}"/></linearGradient>`;
 }
 
-// Readings closer than THIN_PX on screen are averaged into one point before the curve is drawn, so a 5-minute
-// series (Woodlands) is as rounded as a 20-minute one (Tuas) instead of bending at every wobble. The first and
-// latest readings stay exact, so the line still meets the "now" dot; the crosshair reads the raw readings.
-const THIN_PX = 12;
-function thin(points, x) {
-    if (points.length < 4) return points;
-    const out = [];
-    let bucket = [], key = null;
-    const flush = () => {
-        if (!bucket.length) return;
-        out.push({ t: bucket.reduce((a, p) => a + p.t, 0) / bucket.length, min: bucket.reduce((a, p) => a + p.min, 0) / bucket.length });
-        bucket = [];
-    };
-    for (const p of points.slice(1, -1)) {
-        const k = Math.floor(x(p.t) / THIN_PX);
-        if (k !== key) { flush(); key = k; }
-        bucket.push(p);
+// Lines go through the readings as they are: no averaging and no in-between points. A gap of more than
+// 2.5 times the series' usual spacing (a missed fetch) breaks the line, so the curve never draws a stretch
+// nobody read. The spacing comes from the series itself, so a 10- or 20-minute feed both work.
+function segments(points) {
+    if (points.length < 3) return [points];
+    const gaps = points.slice(1).map((p, i) => p.t - points[i].t).sort((a, b) => a - b);
+    const limit = Math.max(2.5 * gaps[gaps.length >> 1], 30 * 60000);
+    const out = [[points[0]]];
+    for (let i = 1; i < points.length; i++) {
+        if (points[i].t - points[i - 1].t > limit) out.push([]);
+        out.at(-1).push(points[i]);
     }
-    flush();
-    return [points[0], ...out, points.at(-1)];
+    return out;
 }
 
 // Legend keys for the levels. 'line': short strokes, for charts whose line takes the level colour; 'cell': swatches
@@ -128,13 +121,15 @@ export function trendChart({ t0, t1, series, now, marks = [], windows = [], widt
         out += `<text class="soft" x="${(nx + width - padR) / 2}" y="${padT + 14}" text-anchor="middle">${futureNote}</text>`;
     }
     for (const s of series) {
-        const pts = thin(s.points.filter((p) => p.t >= t0 - 15 * 60000 && p.t <= t1 + 15 * 60000), x).map((p) => [clamp(x(p.t), padL, width - padR), y(p.min)]);
-        if (pts.length < 2) continue;
-        const d = monotonePath(pts);
-        if (s.area) out += `<path d="${d} L${pts.at(-1)[0].toFixed(1)},${base} L${pts[0][0].toFixed(1)},${base}Z" fill="url(#${id}-area)"/>`;
         const dash = s.kind === 'dash' ? ' stroke-dasharray="5 5"' : s.kind === 'dot' ? ' stroke-dasharray="1.5 4.5"' : '';
         const w = s.width || (s.kind === 'solid' ? 3 : 2.4);
-        out += `<path d="${d}" fill="none" stroke="${s.levelColor ? `url(#${id}-lv)` : s.color}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"${dash}/>`;
+        for (const seg of segments(s.points.filter((p) => p.t >= t0 - 15 * 60000 && p.t <= t1 + 15 * 60000))) {
+            const pts = seg.map((p) => [clamp(x(p.t), padL, width - padR), y(p.min)]);
+            if (pts.length < 2) continue;
+            const d = monotonePath(pts);
+            if (s.area) out += `<path d="${d} L${pts.at(-1)[0].toFixed(1)},${base} L${pts[0][0].toFixed(1)},${base}Z" fill="url(#${id}-area)"/>`;
+            out += `<path d="${d}" fill="none" stroke="${s.levelColor ? `url(#${id}-lv)` : s.color}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"${dash}/>`;
+        }
     }
 
     // Hour ticks; one near "now" gives way to the "Now" label.

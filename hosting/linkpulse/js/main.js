@@ -3,7 +3,7 @@
 // Sections are #/overview, #/forecast, #/map, #/cameras and #/trips, picked from the menu. #/map/woodlands and
 // #/map/tuas open the map zoomed to that crossing.
 import { DIRS, CROSSINGS, TUNING } from './config.js';
-import { refreshAll, onData, dataStatus, feedTime } from './data.js';
+import { refreshAll, onData, dataStatus, feedTime, crossing } from './data.js';
 import { $, $$, esc, store, clock, ago } from './util.js';
 import { initSheets, openSheet, icon } from './ui.js';
 import * as overview from './overview.js';
@@ -117,8 +117,8 @@ function aboutSheet() {
         title: 'LinkPulse preview',
         html: `
             <div class="sheet-sec"><h3>${icon('spark')}What this is</h3><p>A mobile-first design preview built on live crossing data. It only reads public data; trips and settings stay in this browser.</p></div>
-            ${row('Woodlands travel times', 'traffic', 'Both directions, every 5 minutes.')}
-            ${row('Road speeds and queues', 'routes', 'Woodlands and Tuas: live time, speeds along the road and queues, every 20 minutes.')}
+            ${row('Woodlands travel times', 'traffic', `Both directions${(() => { const m = crossing('woodlands', 'SG_TO_MY').everyMin; return m ? `, every ${m} minutes` : ''; })()}. Real readings only.`)}
+            ${row('Road speeds and queues', 'routes', 'Woodlands and Tuas: live time, speeds along the road and queues.')}
             ${row('Forecast and typical day', 'baseline', 'Exploratory model for Woodlands and the typical-day profile.')}
             ${row('LTA traffic cameras', 'cameras', 'data.gov.sg, refreshed every minute on Cameras.')}
             <div class="sheet-sec"><h3>${icon('map')}Maps</h3><p>Map data © OpenStreetMap contributors, tiles by OpenFreeMap, drawn with MapLibre. Your location, if you turn it on in the map, stays on this device.</p></div>

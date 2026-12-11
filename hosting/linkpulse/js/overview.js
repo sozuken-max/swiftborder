@@ -24,7 +24,7 @@ export function render(root, ctx) {
         ${heroHtml(mine, state.dir, st)}
         ${routesHtml(w, t, st)}
         ${trendHtml(w, t, st, chartWidth(root))}
-        <p class="foot">Times cover each crossing's road stretch, not door to door. Woodlands updates every 5 min, Tuas every 20 min.</p>`;
+        <p class="foot">Times cover each crossing's road stretch, not door to door.${everyText(w, t)}</p>`;
     thumb.mount(root.querySelector('[data-thumb]'), state.dir);
     bindCharts(root);
     root.querySelectorAll('[data-mine]').forEach((b) => b.addEventListener('click', () => ctx.set({ crossing: b.dataset.mine })));
@@ -120,10 +120,19 @@ function trendHtml(w, t, st, width) {
     </section>`;
 }
 
+// "Both update every 20 min" (or each one's own), from the readings' spacing (data.cadenceMin), so the
+// copy follows the feeds when their schedules change.
+function everyText(w, t) {
+    if (w.everyMin && w.everyMin === t.everyMin) return ` Both update every ${w.everyMin} min.`;
+    const parts = [w, t].filter((c) => c.everyMin).map((c) => `${c.short} every ${c.everyMin} min`);
+    return parts.length ? ` Updates: ${parts.join(', ')}.` : '';
+}
+
 function infoSheet(w, t) {
+    const every = (c) => (c.everyMin ? `, a new reading every ${c.everyMin} minutes` : '');
     const src = (c) => c.key === 'woodlands'
-        ? 'Live travel time from Mandai Rd, through Woodlands Checkpoint and over the Causeway to past the JB CIQ (and back), updated every 5 minutes.'
-        : 'Live travel time along the AYE, through Tuas Checkpoint and over the Second Link to past the Sultan Abu Bakar CIQ (and back), updated every 20 minutes.';
+        ? `Live travel time from Mandai Rd, through Woodlands Checkpoint and over the Causeway to past the JB CIQ (and back)${every(c)}.`
+        : `Live travel time along the AYE, through Tuas Checkpoint and over the Second Link to past the Sultan Abu Bakar CIQ (and back)${every(c)}.`;
     openSheet({
         kicker: 'How to read this',
         title: 'Where the numbers come from',
