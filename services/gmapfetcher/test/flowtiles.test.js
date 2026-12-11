@@ -85,9 +85,9 @@ test('buildApproaches indexes roads and rounds to 5 decimals', () => {
   assert.deepEqual(p.tiles, { style: 'absolute', zoom: 11, ok: 5, asked: 5 });
 });
 
-test('approach-roads.json holds the six roads inside the two tiles, each pointing toward the checkpoint', async () => {
+test('approach-roads.json holds the seven roads inside the two tiles, each pointing toward the checkpoint', async () => {
   const roads = JSON.parse(await readFile(new URL('../approach-roads.json', import.meta.url), 'utf8'));
-  assert.deepEqual(Object.keys(roads.roads).sort(), ['BUKIT TIMAH EXPRESSWAY', 'KRANJI EXPRESSWAY', 'SELETAR EXPRESSWAY', 'TURF CLUB AVENUE', 'WOODLANDS CENTRE ROAD', 'WOODLANDS ROAD']);
+  assert.deepEqual(Object.keys(roads.roads).sort(), ['BUKIT TIMAH EXPRESSWAY', 'KRANJI EXPRESSWAY', 'MANDAI ROAD', 'SELETAR EXPRESSWAY', 'TURF CLUB AVENUE', 'WOODLANDS CENTRE ROAD', 'WOODLANDS ROAD']);
   const [cl, co] = roads.checkpoint;
   const d = (a, o) => Math.hypot(a - cl, (o - co) * Math.cos((cl * Math.PI) / 180));
   for (const segs of Object.values(roads.roads)) {

@@ -375,8 +375,8 @@ Tests: `npm test` (Node's built-in runner, no install needed for `test/`).
 ## Approach roads for LinkPulse (1.10.0)
 
 LinkPulse's map shows the main approaches to Woodlands from Singapore beside the route, toward the checkpoint only
-(To Johor): the BKE from just south of the KJE junction, the KJE and SLE within 4 km of the BKE (as far as peak
-queues usually reach), Woodlands Road, Woodlands Centre Road and Turf Club Avenue.
+(To Johor): the BKE from just south of the KJE junction, the KJE, SLE and Mandai Road within 4 km of the BKE (as
+far as peak queues usually reach), Woodlands Road, Woodlands Centre Road and Turf Club Avenue.
 With `APPROACHES_ENABLED` (and `TOMTOM_ENABLED`), each run also:
 
 1. Fetches 2 TomTom Traffic Flow **vector tiles** (`tile/flow/absolute/11/1614/{1015,1016}.pbf`, `APPROACH_TILES`

@@ -8,13 +8,14 @@ CRAWL is a list of pages, each {"raw": {"value": [link, ...]}} or a plain list o
 import gzip, json, math, sys
 
 ROADS = ['BUKIT TIMAH EXPRESSWAY', 'KRANJI EXPRESSWAY', 'SELETAR EXPRESSWAY', 'WOODLANDS ROAD',
-         'WOODLANDS CENTRE ROAD', 'TURF CLUB AVENUE']
+         'WOODLANDS CENTRE ROAD', 'TURF CLUB AVENUE', 'MANDAI ROAD']
 # Woodlands Checkpoint's car arrival, the point every approach drives toward.
 CK = (1.4440, 103.7680)
 # How much of each road: at peak the queues toward Woodlands reach a few km up the roads feeding the BKE, so the
-# KJE and SLE keep the links within 4 km of their BKE junctions, and the BKE and Woodlands Road start just south of
+# KJE, SLE and Mandai Road keep the links within 4 km of their BKE junctions, and the BKE and Woodlands Road start just south of
 # the KJE junction. The rest are kept whole.
-NEAR_KM = {'KRANJI EXPRESSWAY': ((1.3907, 103.7659), 4.0), 'SELETAR EXPRESSWAY': ((1.4250, 103.7761), 4.0)}
+NEAR_KM = {'KRANJI EXPRESSWAY': ((1.3907, 103.7659), 4.0), 'SELETAR EXPRESSWAY': ((1.4250, 103.7761), 4.0),
+           'MANDAI ROAD': ((1.4056, 103.7728), 4.0)}
 FROM_LAT = {'BUKIT TIMAH EXPRESSWAY': 1.37, 'WOODLANDS ROAD': 1.37}
 
 
