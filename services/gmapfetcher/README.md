@@ -34,7 +34,8 @@ sits on the right carriageway, not a TomTom or Google reading.
   (5,000 a month). Tuas on Google would add about the same again, roughly USD 37 a month.
 - **TomTom budget:** 4 calls a run. Every 20 minutes that is 288 a day, about 8,900 in a 31-day month,
   under half of a 20,000-a-month quota. Every 10 minutes would be about 17,900 (89%); keep TomTom at 20.
-  Manual test calls count against the same quota.
+  Manual test calls count against the same quota. The approach roads (1.10.0, below) add 5 flow-tile calls a
+  run, which TomTom counts against its own allowance, not this one.
 - **Woodlands Checkpoint car lanes (1.7.1):** TomTom's lines through the Woodlands Checkpoint ran 35 m
   (`mandai_to_shell_jb`) and 16 m (`jb_to_woodlands`) from the car lanes, through lanes cars cannot use (bus
   lanes), which is one reason TomTom read faster than Google. Each route now passes a pin on a car lane (zone 3/4):
@@ -371,6 +372,48 @@ Interpolated points are deliberately **not** written to BigQuery: a 12:05 point 
 
 Tests: `npm test` (Node's built-in runner, no install needed for `test/`).
 
+## Approach roads for LinkPulse (1.10.0)
+
+LinkPulse's map shows the main approaches to Woodlands from Singapore beside the route: the BKE from the PIE,
+the KJE, the SLE, Woodlands Road, Woodlands Centre Road and Turf Club Avenue, toward the checkpoint only (To Johor).
+With `APPROACHES_ENABLED` (and `TOMTOM_ENABLED`), each run also:
+
+1. Fetches 5 TomTom Traffic Flow **vector tiles** (`tile/flow/absolute/12/{x}/{y}.pbf`, `APPROACH_TILES` in
+   [`flowtiles.js`](flowtiles.js)). Each holds every road TomTom covers in that square, one line per direction,
+   with its live speed in km/h (`traffic_level`) and a closure flag. Zoom 12 is the smallest set that holds all six
+   roads (zoom 11: 3 tiles, zoom 13: 12); zoom 11 and 13 agreed at 107 of 130 points on these roads on 2026-12-11.
+2. Decodes them (`decodeTile`, no library), keeping each tile's own square (tiles repeat a margin of their
+   neighbours').
+3. Keeps the pieces that lie within 15 m of a road in [`approach-roads.json`](approach-roads.json) and head the same
+   way (within 45°), so the opposite carriageway never matches (`approachLines`). Tiles carry no road names, so
+   that file names the roads: LTA DataMall links on each road pointing toward the checkpoint, built once by
+   [`tools/build_approach_roads.py`](tools/build_approach_roads.py) from a saved LTA crawl.
+4. Writes `gs://swiftborder-public/approaches-tomtom.json` (`APPROACHES_OBJECT`, about 20 KB):
+   `updated_at_sgt`, `unit` km/h, `direction` SG_TO_MY, `tiles` {style, zoom, ok, asked}, `roads`, and
+   `lines` as `[road index, km/h, closed 0/1, [[lat, lng], ...]]` at 5 decimals.
+
+A failed tile is left out; no tile at all writes nothing (the site then hides the layer once the file is an hour
+old). The step never fails the run, and runs beside the providers, not after them.
+
+**Budget.** Flow tiles are a separate TomTom product with their own free allowance (200,000 a month on TomTom's
+pricing page, 2026-12-11; the page does not say whether going over is blocked or billed). 5 tiles a run:
+
+| Runs every | Tiles a month (31 days) | Share of 200,000 |
+| --- | --- | --- |
+| 20 min | 11,160 | 6% |
+| 10 min | 22,320 | 11% |
+| 5 min | 44,640 | 22% |
+
+The Routing calls (4 a run) are unchanged. Tiles expire 60 s after TomTom serves them, so a run reads the
+current minute.
+
+**Same scale as the route.** Both are TomTom's live speeds in km/h and LinkPulse colours both with the same
+thresholds (green from 30). They are not the same reading: the route's speed is TomTom's average between its
+progress points (one covered the first 2.6 km of `mandai_to_shell_jb`), the tiles' is per stretch and per lane. On
+the 4.8 km both cover (BKE from Mandai Road to the checkpoint), 77% of the length had the same colour (route
+reading 01:20, tiles 01:33 SGT, 12 Dec); the tiles showed a queue in the checkpoint lane starting about 1 km
+before the route's. LinkPulse draws the approaches under the route, so on the route's own stretch its colours show.
+
 ## Configuration (names only; values live in Cloud Run)
 
 | Env var | Default |
@@ -381,6 +424,8 @@ Tests: `npm test` (Node's built-in runner, no install needed for `test/`).
 | `TOMTOM_BQ_TABLE` | `travel_times_tomtom` (must differ from `BQ_TABLE`) |
 | `TOMTOM_SNAPSHOT_OBJECT` | `traffic-24h-tomtom.json` (must differ from `SNAPSHOT_OBJECT`) |
 | `FETCH_INTERVAL_MIN` | `20` (must match the scheduler) |
+| `APPROACHES_ENABLED` | `false`; with `TOMTOM_ENABLED`, fetches the approach roads' flow tiles (5 calls a run) |
+| `APPROACHES_OBJECT` | `approaches-tomtom.json` (must differ from the other objects) |
 | `BQ_DATASET` / `BQ_TABLE` | `causeway` / `travel_times` |
 | `BQ_LOCATION` | `US` |
 | `SNAPSHOT_BUCKET` / `SNAPSHOT_OBJECT` | `swiftborder-public` / `traffic-24h.json` |

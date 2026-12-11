@@ -2,6 +2,11 @@
 
 Repo and deploy changes that are not worth repeating in long-lived READMEs. For what is live in GCP, query project `swiftborder` and refresh [docs/inventory.md](docs/inventory.md).
 
+## 2026-12-12 (Approach roads to Woodlands on LinkPulse's map)
+
+- `gmapfetcher/` 1.10.0: with `APPROACHES_ENABLED` (off by default, so the deploy alone makes no calls), each run fetches 5 TomTom Traffic Flow vector tiles (zoom 12, km/h), decodes them (`flowtiles.js`, no new dependency) and keeps the stretches on the BKE, KJE, SLE, Woodlands Road, Woodlands Centre Road and Turf Club Avenue that head toward the checkpoint, matched to LTA links in `approach-roads.json` (built by `tools/build_approach_roads.py`). It writes `gs://swiftborder-public/approaches-tomtom.json` and never fails the run. Tiles have their own TomTom allowance (200,000 a month free); 5 a run is 11,160 a month at 20-minute runs, 22,320 at 10. Tests: `test/flowtiles.test.js` (hand-built tiles). Checked on 8 real tiles fetched 12 Dec 01:31-01:34 SGT: matched lengths within 10% of LTA's for the BKE, KJE and SLE; 77% of the 4.8 km shared with the route had the route's colour.
+- `hosting/linkpulse/`: the map and the overview's still map draw those roads under the route in the same speed colours, in SG → MY only; hidden when the file is over an hour old. "Data and about" lists the feed. Until the fetcher writes the file, the layer is empty and the sheet shows the feed as not answering. Checked locally with that night's file at 430x860: map, zoomed out, overview and MY → SG; no page errors.
+
 ## 2026-12-11 (LinkPulse header scene: grounded)
 
 - `hosting/linkpulse/` header scene: the back skyline was lifted 14 px above the shoreline, so in the gaps of the front row its buildings hung over open sky; it now stands on the shoreline. The far lane sat 5 px above the deck and looked airborne; it now sits 3 px lower than the near lane, wheels just behind the deck's edge. The car silhouette is mirrored (lights unchanged) so the long bonnet leads and the short boot trails; it read as driving backwards. Checked at 744 and 393 px wide.

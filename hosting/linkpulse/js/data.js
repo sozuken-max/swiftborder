@@ -3,7 +3,7 @@
 import { API, CROSSINGS, DIRS, TUNING, QUEUE_RULE, CHECKPOINT_COUNTRY } from './config.js';
 import { parseSgt, fetchJson, mean, polyMeasure } from './util.js';
 
-const raw = { traffic: null, routes: null, curve: null, baseline: null, cameras: null };
+const raw = { traffic: null, routes: null, approaches: null, curve: null, baseline: null, cameras: null };
 const status = { loading: true, curve: 'idle', errors: {}, fetchedAt: 0 };
 const listeners = new Set();
 
@@ -28,6 +28,7 @@ export async function refreshAll() {
     await Promise.all([
         grab('traffic', API.traffic),
         grab('routes', API.routes),
+        grab('approaches', API.approaches),
         grab('baseline', `${API.forecast}?baseline=profile&hours=24`, 60000),
         grab('cameras', API.cameras),
     ]);
@@ -215,6 +216,16 @@ export function routeGeometry(cKey, dirKey) {
     const r = routeFeed(CROSSINGS[cKey].routes[dirKey]);
     if (!r || r.shape.length < 2) return null;
     return { ...r, pm: polyMeasure(r.shape), latest: r.readings.at(-1) || null };
+}
+
+// The approach roads to Woodlands, as { kmh, closed, c: [[lat, lng], ...] }: toward the checkpoint only, so only
+// for SG → MY, and none once the file is older than TUNING.staleAfterMin (it then shows nothing, not old colours).
+export function approachLines(dirKey, now = Date.now()) {
+    const a = raw.approaches;
+    if (dirKey !== (a?.direction || 'SG_TO_MY') || !Array.isArray(a?.lines)) return [];
+    const t = parseSgt(a.updated_at_sgt);
+    if (!t || now - t > TUNING.staleAfterMin * 60000) return [];
+    return a.lines.map(([, kmh, closed, c]) => ({ kmh, closed: closed === 1, c }));
 }
 
 export const feedTime = () => parseSgt(raw.traffic?.updated_at_sgt) || parseSgt(raw.routes?.updated_at_sgt);

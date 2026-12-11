@@ -9,6 +9,9 @@ export const API = {
     traffic: 'https://storage.googleapis.com/swiftborder-public/traffic-24h.json',
     // Route readings (time, road speeds, queues) for Woodlands and Tuas over the last 3 h.
     routes: 'https://storage.googleapis.com/swiftborder-public/route-map-tomtom.json',
+    // Road speeds on the main approaches to Woodlands from Singapore (BKE, KJE, SLE, Woodlands Rd, Woodlands Centre
+    // Rd, Turf Club Ave), toward the checkpoint only, from the fetcher's traffic-flow tiles (gmapfetcher flowtiles.js).
+    approaches: 'https://storage.googleapis.com/swiftborder-public/approaches-tomtom.json',
     // forecast-api: ?curve=forecast (model, Woodlands) and ?baseline=profile (typical day).
     forecast: 'https://forecast-api-1095552466513.asia-southeast1.run.app/',
     // LTA traffic cameras via data.gov.sg.
