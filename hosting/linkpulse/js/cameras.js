@@ -7,7 +7,7 @@ import { icon, openSheet, crossingSwitch } from './ui.js';
 let timer = null;
 
 export function render(root, ctx) {
-    const cKey = ctx.state.camCrossing || ctx.state.focus || 'woodlands';
+    const cKey = ctx.state.crossing;
     const cams = cameras(cKey);
     root.innerHTML = `
         <div class="page-head">
@@ -21,7 +21,7 @@ export function render(root, ctx) {
             </button>`).join('')}</div>`
         : `<section class="card empty"><div class="art">${icon('camera')}</div><h3>No camera images</h3><p>data.gov.sg did not return these cameras just now.</p></section>`}
         <p class="card-note" style="text-align:center">Images from LTA via data.gov.sg. Some cameras go offline from time to time.</p>`;
-    root.querySelectorAll('[data-cc]').forEach((b) => b.addEventListener('click', () => ctx.set({ camCrossing: b.dataset.cc })));
+    root.querySelectorAll('[data-cc]').forEach((b) => b.addEventListener('click', () => ctx.set({ crossing: b.dataset.cc })));
     root.querySelectorAll('[data-cam]').forEach((b) => b.addEventListener('click', () => ctx.viewCamera(b.dataset.cam)));
 }
 

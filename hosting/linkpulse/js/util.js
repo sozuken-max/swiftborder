@@ -57,7 +57,7 @@ export function level(min) {
     if (min == null) return { key: 'none', text: 'No data' };
     const m = Math.round(min);
     if (m > LEVEL.danger) return { key: 'danger', text: 'Heavy' };
-    if (m >= LEVEL.warn) return { key: 'warn', text: 'Building' };
+    if (m >= LEVEL.warn) return { key: 'warn', text: 'Busy' };
     return { key: 'ok', text: 'Smooth' };
 }
 export const speedColor = (kmh) => SPEED.find((s) => kmh >= s.min).color;

@@ -5,9 +5,9 @@
 // writes nothing to any backend: trips and settings stay in this browser.
 
 export const API = {
-    // Woodlands travel times, both directions, 5-min samples over 24 h.
+    // Woodlands travel times, both directions, 24 h. LinkPulse reads only the real readings (data.gmapsSeries).
     traffic: 'https://storage.googleapis.com/swiftborder-public/traffic-24h.json',
-    // Route readings (time, road speeds, queues) for Woodlands and Tuas, every 20 min over 3 h.
+    // Route readings (time, road speeds, queues) for Woodlands and Tuas over the last 3 h.
     routes: 'https://storage.googleapis.com/swiftborder-public/route-map-tomtom.json',
     // forecast-api: ?curve=forecast (model, Woodlands) and ?baseline=profile (typical day).
     forecast: 'https://forecast-api-1095552466513.asia-southeast1.run.app/',
@@ -55,6 +55,9 @@ export const CROSSINGS = {
         key: 'woodlands',
         name: 'Woodlands Causeway',
         short: 'Woodlands',
+        // Series colour wherever both crossings share a chart: blue and plum, clear of the speed and congestion colours
+        // and checked for colour blindness (with direct labels as the second cue).
+        color: '#257de0',
         routes: { SG_TO_MY: 'mandai_to_shell_jb', MY_TO_SG: 'jb_to_woodlands' },
         hero: '2701',
         cameras: {
@@ -70,6 +73,7 @@ export const CROSSINGS = {
         key: 'tuas',
         name: 'Tuas Second Link',
         short: 'Tuas',
+        color: '#9b2fae',
         routes: { SG_TO_MY: 'tuas_sg_to_my', MY_TO_SG: 'tuas_my_to_sg' },
         hero: '4703',
         cameras: {

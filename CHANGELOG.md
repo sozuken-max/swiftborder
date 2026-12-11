@@ -2,6 +2,45 @@
 
 Repo and deploy changes that are not worth repeating in long-lived READMEs. For what is live in GCP, query project `swiftborder` and refresh [docs/inventory.md](docs/inventory.md).
 
+## 2026-12-11 (LinkPulse header scene: grounded)
+
+- `hosting/linkpulse/` header scene: the back skyline was lifted 14 px above the shoreline, so in the gaps of the front row its buildings hung over open sky; it now stands on the shoreline. The far lane sat 5 px above the deck and looked airborne; it now sits 3 px lower than the near lane, wheels just behind the deck's edge. The car silhouette is mirrored (lights unchanged) so the long bonnet leads and the short boot trails; it read as driving backwards. Checked at 744 and 393 px wide.
+
+## 2026-12-11 (LinkPulse: real readings only)
+
+- `hosting/linkpulse/js/data.js`: Woodlands' history skips the points `traffic-24h.json` marks `interpolated` (the straight-line 5-minute fill `gmapfetcher/snapshot.js` keeps for the classic dashboard's old grid). On the 11 Dec 17:20 SGT file that leaves 72 real readings of 285 per direction, 20 minutes apart, the same spacing as Tuas. Charts, the crosshair, the trend and "now" all read real readings only.
+- `js/charts.js`: the 12 px averaging that hid the fill is removed; lines go through every reading as it is. A gap of more than 2.5 times a series' median spacing (at least 30 min) breaks the line instead of curving across it.
+- Copy no longer says "every 5 min" or "every 20 min": the overview footnote, the "How to read this" sheet and the data sheet give each feed's spacing from its own readings (`cadenceMin`), so a move to 10 minutes needs no change.
+
+## 2026-12-11 (LinkPulse map: a close button)
+
+- `hosting/linkpulse/`: the full-screen map has a round close (X) button at its top left (in line with the page column on desktop), and Escape does the same when no sheet or menu is open. It returns to the section the map was opened from (overview, Forecast and history, ...), or to the overview after a direct link to `#/map`. It replaces the map's history entry, so it never takes the person off LinkPulse. Checked: overview row → map → X (overview), Forecast → map → Escape (Forecast), a direct `#/map` link → X (overview), at 393x660 and 1440x900.
+
+## 2026-12-11 (LinkPulse charts: level-coloured lines, a quieter window, rounded throughout)
+
+- `hosting/linkpulse/js/charts.js`: the tinted smooth / busy / heavy bands behind every chart are gone. With the line always the app's green on top of them, a 78-minute peak read as fine. The two thresholds are now dashed reference lines named "busy" and "heavy" in a margin right of the plot, and a crossing's live and forecast line takes its level's colour where it crosses them (green under 30, amber 30-50, red over 50). The same goes for the "Now" dot and bubble and the crosshair's keys. The typical day is a grey dotted line. The legend keys say "Line colour". The overview's two-crossing chart keeps blue and plum for identity, with the same reference lines.
+- Lines are rounded at every cadence: readings closer than 12 px on screen are averaged before the curve is drawn, so Woodlands' 5-minute series no longer looks jagged beside Tuas' 20-minute one. The first and latest readings stay exact, and the crosshair still reads the raw readings.
+- Forecast and history: the "Best time to go" card and its half-hour strip are merged into the "Today" chart. The quieter window is the forecast points within 3 min of the lowest in the next 5 h, shaded on the chart with a "Quieter window, 9:20-9:50 PM · ~42 min" label (on a second row when it would touch the "Now" bubble) and said in a line above the chart ("now" when nothing ahead beats it). No expected-range band: forecast-api gives one value per point, not an interval. `barChart` is removed (unused).
+- Checked in a local Chromium on the live feeds at 393x660: Woodlands and Tuas charts, the window label beside the bubble, the crosshair by tap and the overview chart; no page errors.
+
+## 2026-12-11 (LinkPulse: your crossing first, a traffic scene, forecast and history)
+
+- `hosting/linkpulse/` overview header: the live camera photo and its chip are gone. In their place is an illustrated dusk silhouette of both shores and the deck (`index.html`, `css/app.css`), with cars, motorbikes, trucks and buses driving across (`js/scene.js`). The near lane is the direction picked (SG → MY left to right, MY → SG right to left) and the far lane the other way. Each lane's live level sets the spacing and speed: smooth is sparse and quick, heavy is close together and crawling. The picture is the same on phone and desktop (laid out in pixels from the top, only wider) and stands still with reduced motion.
+- The top answers one question: how long your crossing takes now. It shows the direction, a Woodlands | Tuas switch, the minutes in big type (hours past 60), the level, the trend, queue and gap to usual, and the reading's time. The crossing is saved (`lp.prefs`), and Forecast and Cameras open on it; their switches set the same choice. Both crossings stay below as rows and on the chart, with no verdict.
+- The level word for 30 to 50 min is "Busy" everywhere (it was "Building", which read like the trend "Building up"), matching the chart legends.
+- Forecast is "Forecast and history": best time to go, then "Today" (6 h back and 5 h ahead: live, forecast, typical day; Tuas has its empty state and last 3 h). The typical next 24 h bars (already the chart's typical-day line) and the "About this forecast" card are gone; one line under the chart says the forecast is unscored.
+- New "Past 7 days" card (`js/history.js`): a day-by-hour grid for the crossing and direction, coloured in two shades per level, the hour now outlined down the week with its range, a tap reading out a cell, and the busiest and calmest daytime hours. **Placeholder:** no past days are stored yet, so the grid is a generated pattern, labelled Sample on the card and in each readout.
+- Checked in a local Chromium on the live feeds at 393x660 and 1440x900: both directions, the switch carried to Forecast, a tapped history cell, reduced motion (vehicles still), and no page errors.
+
+## 2026-12-11 (LinkPulse overview: no verdict, a map preview, both crossings on one chart)
+
+- `hosting/linkpulse/` overview: the "Take Tuas, 10 min faster" card and its directions button are gone; the app shows both crossings and leaves the choice to the driver. The title is the direction and the time over the live Causeway camera, whose chip (now in the title row) opens it.
+- The crossings card opens with a still map of both routes in road-speed colours (`js/mapthumb.js`, MapLibre with `interactive: false`), labelled with each crossing's chart colour. A tap anywhere on it opens the live map, and each crossing's row opens the map zoomed to it (`#/map/woodlands`, `#/map/tuas`), where its time splits into the two clearances. The preview never pans or zooms, so a swipe over it scrolls the page: the pattern of Google's lite-mode maps and of cooperative gestures on web maps.
+- One chart carries both crossings: the last 3 h of each, Woodlands' forecast dashed for the next 3 h (Tuas has no forecast yet, said under the chart), each line labelled at its latest reading, and Woodlands' minutes in an hour. Woodlands is blue and Tuas plum, away from the speed and congestion colours and checked for colour blindness (deutan ΔE 8.4 with the direct labels). The card ends in "Detailed forecast", the Forecast section. The per-crossing chart, its "Typical" toggle and picking a crossing on the overview are gone.
+- Trend charts here and on Forecast have a crosshair: hover, or tap on a phone, snaps to the nearest reading and lists every line's minutes there.
+- Map: the chips no longer mark the faster crossing.
+- Checked in a local Chromium on the live feeds at 393x660 (iPhone 14 Pro) and 1440x900: overview, the crosshair by tap, a row into the map on Tuas, the preview into the map, the forecast link, and every section with no page errors.
+
 ## 2026-12-11 (LinkPulse: one header and menu; queue breakdown and location on its own map)
 
 - `hosting/linkpulse/`: the header is one compact sticky bar: the brand, a direction pill (one tap swaps SG → MY and MY → SG; hidden on Cameras) and a menu button. The menu holds Overview, Forecast, Map, Cameras, Trips (Preview), "Data and about" and the classic dashboard, and replaces the bottom tab bar, the settings gear and the full-width direction switch. The alerts bell and its sheet are gone (they sent nothing).

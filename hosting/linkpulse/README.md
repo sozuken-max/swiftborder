@@ -8,15 +8,17 @@ Plain HTML, CSS and ES modules, with no build step. All paths are relative, so t
 
 - **Branding:** the UI names no data vendor (no Google Maps, TomTom) and no NUS-ISS; it is headed for commercial use. The one credit is the map's: © OpenStreetMap contributors (OpenFreeMap tiles, MapLibre), which the licence requires. LTA cameras keep their data.gov.sg credit. The route feed's file name (`route-map-tomtom.json`) is set by the backend and appears only in the source.
 - **Layout:** portrait column (600 px max). The page scrolls itself rather than an inner box. One compact sticky header at every width: the brand, a direction pill (one tap swaps SG → MY and MY → SG; hidden on Cameras, where it changes nothing) and a menu button. The menu holds the sections, "Data and about" and the classic dashboard. There is no bottom tab bar and no alerts bell. No phone frame.
-- **Charts:** every chart has a minutes axis from 0 and faint bands for the congestion levels (<30 smooth, 30–50 busy, >50 heavy), drawn at their real pixel width.
-- **Navigate:** hands off to the device's maps app (`geo:` on Android, the system maps link on iOS) and falls back to OpenStreetMap directions on desktop.
+- **Your crossing, no verdict:** most drivers always use the same crossing (the detour is rarely worth it short of a long trip), so the app keeps one saved crossing (`lp.prefs`), shows its minutes first and opens Forecast and Cameras on it. It never tells people which crossing to take; the other one is a row and a line beside it.
+- **Header scene:** an illustrated dusk silhouette of both shores and the deck, with cars, motorbikes, trucks and buses driving across (`js/scene.js`). The near lane is the direction picked, the far lane the other way; each lane's live level sets how close and how fast they drive. It is a picture of the level, not of real vehicles, and stands still with reduced motion. No camera photo behind the header.
+- **Charts:** every chart has a minutes axis from 0 on a neutral grid and the two level thresholds as dashed reference lines, named "busy" and "heavy" in a margin right of the plot (no tinted background bands: they read as the chart's own colour). A crossing's live and forecast line takes its level's colour as it crosses each threshold (green under 30, amber to 50, red over 50), so a heavy hour looks heavy; the typical day is a quiet grey dotted line. Lines are rounded curves through the real readings and nothing else: no in-between points and no averaging, and a gap of more than 2.5 times a series' usual spacing (a missed fetch) breaks the line. Trend charts have a crosshair (hover, or tap on a phone) that reads every named line at the nearest reading. Where both crossings share a chart (the overview), colour is identity instead: Woodlands blue (`#257de0`), Tuas plum (`#9b2fae`), each line labelled at its latest reading.
+- **Maps in the page:** a still preview (no pan or zoom, so a swipe always scrolls the page) that opens the live map on a tap, as with Google's lite-mode maps. Only the live map moves. The live map fills the window under the header and has a close (X) button at its top left (and Escape) back to the section it was opened from.
 
 ## Screens
 
 | Section | What it shows | Data |
 | --- | --- | --- |
-| Overview | The answer (best crossing now, its minutes, the gap), both crossings in one card (minutes, trend, queue, gap to usual; a tap picks one; a link to the map), the trend chart of the one picked. The header photo is the live LTA frame of the recommended crossing. | Live |
-| Forecast | Best time to go in the next 5 h, half-hour strip, forecast vs typical chart, typical next 24 h. Woodlands only; Tuas shows an empty state and its last 3 h. A small Woodlands \| Tuas switch beside the title. | Live (model is exploratory) |
+| Overview | Your crossing's minutes now, in big type over the scene: direction, a Woodlands \| Tuas switch, the level, trend, queue, gap to usual and the reading's time. One card: a still map of both routes in road-speed colours (a tap opens the live map) and a row per crossing (minutes, trend, queue, gap to usual; a tap opens the map zoomed to it, `#/map/<crossing>`). One chart of both crossings, 3 h back and 3 h ahead (Woodlands' forecast dashed; Tuas has none yet), ending in a link to Forecast and history. | Live |
+| Forecast and history | One chart of today, 6 h back and 5 h ahead (live, forecast, typical day), with the quieter window shaded and labelled on it and said in a line above (the forecast points within 3 min of the lowest in the next 5 h); Woodlands only, Tuas shows an empty state and its last 3 h. Then the past 7 days as a day-by-hour grid coloured by level, the hour now outlined, a tap reading out a cell, the busiest and calmest daytime hours. A small Woodlands \| Tuas switch beside the title. | Live (model is exploratory); **7 days is a generated sample** until past days are stored (`js/history.js`, labelled Sample) |
 | Map | Both crossings in the chosen direction on a light map, each stretch in its speed colour, with a queue card per crossing (minutes, then SG and MY clearance: queue and minutes), clickable camera pins, small chips to zoom to a crossing and a location button. Pans and zooms freely within Singapore and about 25 km round it. MapLibre + OpenFreeMap, loaded on first visit. | Live |
 | Cameras | LTA cameras per crossing, refreshed every minute, tap for full view. | Live |
 | Trips | Live tracking card and crossing history. | **Preview / sample** |
@@ -29,7 +31,7 @@ Only car crossings are covered; there is no travel-mode picker.
 - **Colours:** green from 30 km/h (the queue rule's slow speed, so no queue is green), yellow 20–30, orange 10–20, red under 10, dark red under 3 (drawn, not in the key). Same hues as the classic map.
 - **Queues:** the fetcher's (`queues` in the feed): the slow line reaching a checkpoint, yellow included. LinkPulse works out none of its own and draws no queue outline.
 - **Breakdown:** two clearances per direction, from the start to the first checkpoint's exit, then on to the end, named by the checkpoint's country. All the map's minutes are the route reading's (TomTom), as on the classic map: the card's total is the reading's trip time, and each clearance's minutes are its share of it by the reading's time on each part, so they add up to the total. Each clearance's minutes are coloured against half the trip thresholds (green under 15, amber 15–25, red over 25). "Back to back" when the second queue reaches the first checkpoint's exit.
-- **Woodlands has two numbers until the move to TomTom:** the overview and forecast use the Google Maps 5-minute travel time; the map uses the TomTom reading. They come from different providers and can be far apart (11 Dec 09:20 SGT, To Johor: 51 min Google, 36 min TomTom). Tuas is TomTom everywhere.
+- **Woodlands has two numbers until the move to TomTom:** the overview and forecast use the Google Maps travel time (its real readings only; the straight-line 5-minute fill in `traffic-24h.json` is for the classic dashboard and is skipped); the map uses the TomTom reading. They come from different providers and can be far apart (11 Dec 09:20 SGT, To Johor: 51 min Google, 36 min TomTom). Tuas is TomTom everywhere.
 - **Location:** a tap asks for permission, then follows a blue dot (accuracy circle, heading cone from 5 km/h). Dragging stops following (tap to recentre); a tap while following turns it off. Outside the map's area the button says so. The position stays in the page; only an on/off choice is saved (`lp.location`), and the GPS stops when you leave the Map.
 
 ## Where the numbers come from
@@ -43,6 +45,8 @@ Only car crossings are covered; there is no travel-mode picker.
 
 - **Trip tracking** moves a dot along today's TomTom route in 40 s. It does not use GPS.
 - **Trip history** is fixed sample data, plus preview trips saved to `localStorage` (`lp.trips`).
+- **Past 7 days** on Forecast and history is a generated pattern (weekday peaks plus noise, `js/history.js` `sampleMin`). Nothing stores past days yet; replace `sampleMin` with stored hourly means and drop the Sample label.
+- **The header's traffic** is an illustration paced by the live level, not a count of vehicles.
 - Everything sample is marked "Sample" or "Preview" in the UI.
 
 ## Run locally
@@ -67,4 +71,4 @@ Copy this folder to the new site's public root. The one link outside it, "Classi
 
 ## Files
 
-`js/config.js` endpoints, crossings, cameras, thresholds · `js/data.js` fetch + model · `js/main.js` state, routing, header (direction, menu), about sheet · one module per section (`overview`, `forecast`, `map`, `cameras`, `trips`) · `js/charts.js` SVG trend chart · `css/app.css`.
+`js/config.js` endpoints, crossings, cameras, thresholds · `js/data.js` fetch + model · `js/main.js` state, routing, header (direction, menu), about sheet · one module per section (`overview`, `forecast`, `map`, `cameras`, `trips`) · `js/mapthumb.js` the overview's still map · `js/charts.js` SVG charts and crosshair · `css/app.css`.

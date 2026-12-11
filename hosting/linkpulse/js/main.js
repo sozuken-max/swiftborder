@@ -1,8 +1,9 @@
 // LinkPulse mobile preview: state, routing between sections, the header (direction and menu) and the about sheet.
 //
-// Sections are #/overview, #/forecast, #/map, #/cameras and #/trips, picked from the menu.
-import { DIRS, TUNING } from './config.js';
-import { refreshAll, onData, dataStatus, feedTime } from './data.js';
+// Sections are #/overview, #/forecast, #/map, #/cameras and #/trips, picked from the menu. #/map/woodlands and
+// #/map/tuas open the map zoomed to that crossing.
+import { DIRS, CROSSINGS, TUNING } from './config.js';
+import { refreshAll, onData, dataStatus, feedTime, crossing } from './data.js';
 import { $, $$, esc, store, clock, ago } from './util.js';
 import { initSheets, openSheet, icon } from './ui.js';
 import * as overview from './overview.js';
@@ -20,20 +21,23 @@ const saved = store.get(PREFS_KEY, {});
 const state = {
     tab: 'overview',
     dir: DIRS[saved.dir] ? saved.dir : 'SG_TO_MY',
-    focus: null,              // crossing picked on the overview; null = the recommended one
-    fcCrossing: null,
-    camCrossing: null,
-    showTypical: saved.showTypical ?? true,
+    // The crossing the person uses: the overview's headline, and Forecast and Cameras open on it. Most drivers keep
+    // to one, so it is saved.
+    crossing: CROSSINGS[saved.crossing] ? saved.crossing : 'woodlands',
+    mapFocus: null,           // crossing the map zooms to when it next draws (#/map/<crossing>)
 };
 
 const ctx = {
     state,
     set(patch, rerender = true) {
         Object.assign(state, patch);
-        store.set(PREFS_KEY, { dir: state.dir, showTypical: state.showTypical });
+        store.set(PREFS_KEY, { dir: state.dir, crossing: state.crossing });
         if (rerender) renderCurrent();
     },
     go(tab) { location.hash = `#/${tab}`; },
+    // Out of a full-screen section (the map's close button, Escape): to the section the person came from, or the
+    // overview when they landed here from a link. It replaces the entry, so it never leaves LinkPulse.
+    back() { location.replace(`#/${prevTab && prevTab !== state.tab ? prevTab : 'overview'}`); },
     rerender: () => renderCurrent(),
     viewCamera: (id) => camerasView.viewCamera(id),
 };
@@ -43,11 +47,15 @@ function renderCurrent() {
     VIEWS[state.tab].render($(`#view-${state.tab}`), ctx);
 }
 
+// The section open before this one, for back().
+let prevTab = null;
+
 function route() {
-    const tab = (location.hash.match(/^#\/(\w+)/) || [])[1];
+    const [, tab, sub] = location.hash.match(/^#\/(\w+)(?:\/(\w+))?/) || [];
     const next = VIEWS[tab] ? tab : 'overview';
+    if (next === 'map' && CROSSINGS[sub]) state.mapFocus = sub;
     const prev = state.tab;
-    if (prev !== next) VIEWS[prev].leave?.();
+    if (prev !== next) { VIEWS[prev].leave?.(); prevTab = prev; }
     state.tab = next;
     $('#app').dataset.tab = next;
     $$('.view').forEach((v) => { v.hidden = v.dataset.view !== next; });
@@ -76,7 +84,7 @@ function setMenu(open) {
 
 function initHeader() {
     $('#dir-pill').addEventListener('click', () => {
-        ctx.set({ dir: state.dir === 'SG_TO_MY' ? 'MY_TO_SG' : 'SG_TO_MY', focus: null });
+        ctx.set({ dir: state.dir === 'SG_TO_MY' ? 'MY_TO_SG' : 'SG_TO_MY' });
     });
     $('#menu-btn').addEventListener('click', (e) => { e.stopPropagation(); setMenu($('#menu').hidden); });
     $('#menu').addEventListener('click', (e) => {
@@ -109,8 +117,8 @@ function aboutSheet() {
         title: 'LinkPulse preview',
         html: `
             <div class="sheet-sec"><h3>${icon('spark')}What this is</h3><p>A mobile-first design preview built on live crossing data. It only reads public data; trips and settings stay in this browser.</p></div>
-            ${row('Woodlands travel times', 'traffic', 'Both directions, every 5 minutes.')}
-            ${row('Road speeds and queues', 'routes', 'Woodlands and Tuas: live time, speeds along the road and queues, every 20 minutes.')}
+            ${row('Woodlands travel times', 'traffic', `Both directions${(() => { const m = crossing('woodlands', 'SG_TO_MY').everyMin; return m ? `, every ${m} minutes` : ''; })()}. Real readings only.`)}
+            ${row('Road speeds and queues', 'routes', 'Woodlands and Tuas: live time, speeds along the road and queues.')}
             ${row('Forecast and typical day', 'baseline', 'Exploratory model for Woodlands and the typical-day profile.')}
             ${row('LTA traffic cameras', 'cameras', 'data.gov.sg, refreshed every minute on Cameras.')}
             <div class="sheet-sec"><h3>${icon('map')}Maps</h3><p>Map data © OpenStreetMap contributors, tiles by OpenFreeMap, drawn with MapLibre. Your location, if you turn it on in the map, stays on this device.</p></div>
@@ -124,6 +132,10 @@ initSheets();
 initHeader();
 onData(() => renderCurrent());
 window.addEventListener('hashchange', route);
+// Escape leaves the map, unless a sheet or the menu is what it closes.
+document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && state.tab === 'map' && $('#sheet').hidden && $('#menu').hidden) ctx.back();
+});
 // The header is clear over the overview's photo and turns to glass once the page scrolls.
 const onScroll = () => $('.top').classList.toggle('scrolled', scrollY > 8);
 window.addEventListener('scroll', onScroll, { passive: true });

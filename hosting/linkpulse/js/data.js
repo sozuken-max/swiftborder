@@ -54,12 +54,23 @@ export function refreshCurve() {
 }
 
 // ── Series ──────────────────────────────────────────────────────────────────
+// Real readings only. The file also carries straight-line points between readings (4th field `interpolated`
+// true) to keep the classic dashboard's old 5-minute grid; LinkPulse skips them, so every point it draws or
+// reads out was fetched. A point without the field (an older file) counts as real.
 function gmapsSeries(dirKey) {
     const s = raw.traffic?.series?.[DIRS[dirKey].gmaps];
     if (!s) return [];
     return s.points
+        .filter((p) => p[3] !== true)
         .map(([ts, sec]) => ({ t: parseSgt(ts), min: sec == null ? null : sec / 60 }))
         .filter((p) => p.t != null && p.min != null);
+}
+
+// How often a series is read, in minutes: the median gap between its recent readings, so the copy follows the
+// feed if its schedule changes. null with fewer than 3 readings.
+export function cadenceMin(points) {
+    const gaps = points.slice(-13).map((p, i, a) => (i ? (p.t - a[i - 1].t) / 60000 : null)).slice(1).sort((a, b) => a - b);
+    return gaps.length >= 2 ? Math.round(gaps[gaps.length >> 1]) : null;
 }
 
 function routeFeed(routeId) {
@@ -146,6 +157,7 @@ export function crossing(cKey, dirKey, now = Date.now()) {
         typicalPast,
         usual,
         trend: last ? trendOf(history, last.t) : { key: 'flat', text: 'Steady' },
+        everyMin: cadenceMin(history),
         queueM: queueMetres(latest),
         route,
         latest,
@@ -280,7 +292,7 @@ function splitMinutes(secs, total) {
 // the line to the first checkpoint's exit, then on to the end, each with its checkpoint's country, the queue into
 // it and its minutes. All from the route reading (TomTom), as on the classic map: `min` is the reading's trip
 // time, and each clearance's minutes are its share of it by the reading's time on each part, so they add up to
-// `min`. For Woodlands this is not the 5-minute travel time the rest of LinkPulse shows (a different provider;
+// `min`. For Woodlands this is not the Google travel time the rest of LinkPulse shows (a different provider;
 // LinkPulse moves to the route feed everywhere later). null without geometry, or a reading older than
 // TUNING.staleAfterMin.
 export function breakdown(cKey, dirKey, now = Date.now()) {
