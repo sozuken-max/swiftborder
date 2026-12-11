@@ -5,7 +5,7 @@
 // folded in, short moving gaps filled, the queue being the slow line reaching a checkpoint (from the fetcher), the
 // same speed scale, and each clearance's minutes coloured against half the trip's thresholds. Drawn in LinkPulse's
 // own light style; the map pans and zooms freely within Singapore and about 25 km round it (MAP.bounds).
-import { MAP, SPEED } from './config.js';
+import { MAP, SPEED, CROSSINGS, TUNING } from './config.js';
 import { recommend, routeGeometry, cameras, lineRuns, breakdown } from './data.js';
 import { esc, fmtDur, level, slice, pointAt, speedColor, store } from './util.js';
 import { icon, toast } from './ui.js';
@@ -182,6 +182,7 @@ function placeMarkers(ctx) {
     // (Woodlands' to the west, Tuas' to the east), so both sit over the Straits rather than off the screen; zoomed
     // out, a small card above it, reaching the same way.
     for (const c of [rec.w, rec.t]) {
+        const b = breakdown(c.key, dir);
         const g = routeGeometry(c.key, dir);
         if (!g?.zones.length) continue;
         const zs = [...g.zones].sort((a, b) => a.from - b.from);
@@ -190,9 +191,9 @@ function placeMarkers(ctx) {
         const west = c.key === 'woodlands';
         const el = document.createElement('button');
         el.type = 'button';
-        el.className = `map-q lv-${level(c.now).key}`;
-        el.innerHTML = queueCard(c, breakdown(c.key, dir, c.now));
-        el.setAttribute('aria-label', queueLabel(c, breakdown(c.key, dir, c.now)));
+        el.className = `map-q lv-${level(b?.min).key}`;
+        el.innerHTML = queueCard(c, b);
+        el.setAttribute('aria-label', queueLabel(c, b));
         el.addEventListener('click', (e) => { e.stopPropagation(); flyTo(c.key); });
         const place = far ? { anchor: west ? 'bottom-right' : 'bottom-left', offset: [west ? 14 : -14, -10] } : { anchor: west ? 'right' : 'left', offset: [west ? -16 : 16, 0] };
         markers.push(new window.maplibregl.Marker({ element: el, ...place }).setLngLat([lon, lat]).addTo(map));
@@ -204,27 +205,30 @@ const queueText = (l, known) => (!known ? 'Queue not in reading' : !l.queueM ? '
 // A clearance's minutes take the trip's colours against half its thresholds (a trip has two clearances).
 const legLevel = (l) => level(l.min * 2).key;
 
+// The map's minutes are all the route reading's (TomTom), as on the classic map: the card's total and its two
+// clearances, which add up to it. Woodlands' total can differ from the overview's (data.js breakdown).
 function queueCard(c, b) {
-    const head = `<span class="q-head"><b>${esc(c.short)}</b><span class="q-min lv-${level(c.now).key}">${c.now != null ? fmtDur(c.now) : '—'}</span></span>`;
-    if (!b || c.now == null) return head;
+    const head = `<span class="q-head"><b>${esc(c.short)}</b><span class="q-min lv-${level(b?.min).key}">${b ? fmtDur(b.min) : '—'}</span></span>`;
+    if (!b) return head;
     return head + b.legs.map((l) => `<span class="q-row"><i>${esc(l.country)}</i><span>${esc(queueText(l, b.known))}</span><b class="lv-${legLevel(l)}">${l.min} min</b></span>`).join('');
 }
 function queueLabel(c, b) {
-    const parts = [`${c.name}: ${c.now != null ? fmtDur(c.now) : 'no live time'}`];
-    if (b && c.now != null) for (const l of b.legs) parts.push(`${l.country} clearance ${queueText(l, b.known).toLowerCase()}, ${l.min} min`);
+    const parts = [`${c.name}: ${b ? fmtDur(b.min) : 'no live time'}`];
+    if (b) for (const l of b.legs) parts.push(`${l.country} clearance ${queueText(l, b.known).toLowerCase()}, ${l.min} min`);
     return `${parts.join('. ')}. Zoom to it.`;
 }
 
-// Small chips under the legend: each crossing's minutes; a tap zooms to it.
+// Small chips under the legend: each crossing's minutes, the same as its card; a tap zooms to it. The faster one
+// is marked when the two are TUNING.sameWithinMin or more apart, as on the overview.
 function renderChips(root, ctx) {
-    const rec = recommend(ctx.state.dir);
-    const chip = (c) => {
-        const best = rec.best === c && !rec.same && rec.diff != null;
-        return `<button type="button" class="map-chip ${best ? 'best' : ''}" data-fly="${c.key}" aria-label="Zoom to ${esc(c.name)}">
-            ${esc(c.short)} <b class="lv-${level(c.now).key}">${c.now != null ? fmtDur(c.now, { compact: true }) : '—'}</b></button>`;
-    };
+    const dir = ctx.state.dir;
+    const t = { woodlands: breakdown('woodlands', dir), tuas: breakdown('tuas', dir) };
+    const both = t.woodlands && t.tuas;
+    const bestKey = both && Math.abs(t.woodlands.min - t.tuas.min) >= TUNING.sameWithinMin ? (t.woodlands.min < t.tuas.min ? 'woodlands' : 'tuas') : null;
+    const chip = (key) => `<button type="button" class="map-chip ${key === bestKey ? 'best' : ''}" data-fly="${key}" aria-label="Zoom to ${esc(CROSSINGS[key].name)}">
+            ${esc(CROSSINGS[key].short)} <b class="lv-${level(t[key]?.min).key}">${t[key] ? fmtDur(t[key].min, { compact: true }) : '—'}</b></button>`;
     const box = root.querySelector('#map-chips');
-    box.innerHTML = chip(rec.w) + chip(rec.t);
+    box.innerHTML = chip('woodlands') + chip('tuas');
     box.querySelectorAll('[data-fly]').forEach((b) => b.addEventListener('click', () => flyTo(b.dataset.fly)));
 }
 

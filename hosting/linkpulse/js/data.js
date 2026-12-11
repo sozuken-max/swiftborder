@@ -278,19 +278,22 @@ function splitMinutes(secs, total) {
 
 // The queue breakdown for one crossing and direction, as on the classic map: two clearances, from the start of
 // the line to the first checkpoint's exit, then on to the end, each with its checkpoint's country, the queue into
-// it and its minutes. The minutes share out the crossing's minutes as shown in LinkPulse (`totalMin`; for
-// Woodlands the 5-minute travel time, for Tuas the route's own), in proportion to the route reading's time on
-// each part, so the two add up to the number shown beside them. null without geometry or a reading.
-export function breakdown(cKey, dirKey, totalMin) {
+// it and its minutes. All from the route reading (TomTom), as on the classic map: `min` is the reading's trip
+// time, and each clearance's minutes are its share of it by the reading's time on each part, so they add up to
+// `min`. For Woodlands this is not the 5-minute travel time the rest of LinkPulse shows (a different provider;
+// LinkPulse moves to the route feed everywhere later). null without geometry, or a reading older than
+// TUNING.staleAfterMin.
+export function breakdown(cKey, dirKey, now = Date.now()) {
     const r = routeFeed(CROSSINGS[cKey].routes[dirKey]);
     const reading = r?.readings.at(-1);
-    if (!reading || !r.zones.length) return null;
+    if (!reading || !r.zones.length || now - reading.t > TUNING.staleAfterMin * 60000) return null;
     const zones = [...r.zones].sort((a, b) => a.from - b.from);
     const legs = [{ from: 0, to: zones[0].to, cp: zones[0] }];
     if (zones[0].to < 1) legs.push({ from: zones[0].to, to: 1, cp: zones[1] || null });
-    const total = Math.round(totalMin ?? reading.min);
+    const total = Math.round(reading.min);
     const mins = splitMinutes(legs.map((l) => partOf(reading, l.from, l.to).sec), total);
     return {
+        min: total,
         at: reading.t,
         known: !!reading.queues,
         legs: legs.map((l, i) => {
