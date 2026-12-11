@@ -8,14 +8,15 @@ Plain HTML, CSS and ES modules, with no build step. All paths are relative, so t
 
 - **Branding:** the UI names no data vendor (no Google Maps, TomTom) and no NUS-ISS; it is headed for commercial use. The one credit is the map's: © OpenStreetMap contributors (OpenFreeMap tiles, MapLibre), which the licence requires. LTA cameras keep their data.gov.sg credit. The route feed's file name (`route-map-tomtom.json`) is set by the backend and appears only in the source.
 - **Layout:** portrait column (600 px max). The page scrolls itself rather than an inner box. One compact sticky header at every width: the brand, a direction pill (one tap swaps SG → MY and MY → SG; hidden on Cameras, where it changes nothing) and a menu button. The menu holds the sections, "Data and about" and the classic dashboard. There is no bottom tab bar and no alerts bell. No phone frame.
-- **Charts:** every chart has a minutes axis from 0 and faint bands for the congestion levels (<30 smooth, 30–50 busy, >50 heavy), drawn at their real pixel width.
-- **Navigate:** hands off to the device's maps app (`geo:` on Android, the system maps link on iOS) and falls back to OpenStreetMap directions on desktop.
+- **No verdict:** the app never tells people which crossing to take; it shows both side by side. Most drivers already use one.
+- **Charts:** every chart has a minutes axis from 0 and faint bands for the congestion levels (<30 smooth, 30–50 busy, >50 heavy), drawn at their real pixel width. Trend charts have a crosshair (hover, or tap on a phone) that reads every named line at the nearest reading. Where both crossings share a chart, Woodlands is blue (`#257de0`) and Tuas plum (`#9b2fae`): clear of the speed and congestion colours, checked for colour blindness, and each line labelled at its latest reading.
+- **Maps in the page:** a still preview (no pan or zoom, so a swipe always scrolls the page) that opens the live map on a tap, as with Google's lite-mode maps. Only the live map moves.
 
 ## Screens
 
 | Section | What it shows | Data |
 | --- | --- | --- |
-| Overview | The answer (best crossing now, its minutes, the gap), both crossings in one card (minutes, trend, queue, gap to usual; a tap picks one; a link to the map), the trend chart of the one picked. The header photo is the live LTA frame of the recommended crossing. | Live |
+| Overview | The direction and time over the live Causeway camera (its chip opens it). One card: a still map of both routes in road-speed colours (a tap opens the live map) and a row per crossing (minutes, trend, queue, gap to usual; a tap opens the map zoomed to it, `#/map/<crossing>`). One chart of both crossings, 3 h back and 3 h ahead (Woodlands' forecast dashed; Tuas has none yet), ending in a link to the detailed forecast. | Live |
 | Forecast | Best time to go in the next 5 h, half-hour strip, forecast vs typical chart, typical next 24 h. Woodlands only; Tuas shows an empty state and its last 3 h. A small Woodlands \| Tuas switch beside the title. | Live (model is exploratory) |
 | Map | Both crossings in the chosen direction on a light map, each stretch in its speed colour, with a queue card per crossing (minutes, then SG and MY clearance: queue and minutes), clickable camera pins, small chips to zoom to a crossing and a location button. Pans and zooms freely within Singapore and about 25 km round it. MapLibre + OpenFreeMap, loaded on first visit. | Live |
 | Cameras | LTA cameras per crossing, refreshed every minute, tap for full view. | Live |
@@ -67,4 +68,4 @@ Copy this folder to the new site's public root. The one link outside it, "Classi
 
 ## Files
 
-`js/config.js` endpoints, crossings, cameras, thresholds · `js/data.js` fetch + model · `js/main.js` state, routing, header (direction, menu), about sheet · one module per section (`overview`, `forecast`, `map`, `cameras`, `trips`) · `js/charts.js` SVG trend chart · `css/app.css`.
+`js/config.js` endpoints, crossings, cameras, thresholds · `js/data.js` fetch + model · `js/main.js` state, routing, header (direction, menu), about sheet · one module per section (`overview`, `forecast`, `map`, `cameras`, `trips`) · `js/mapthumb.js` the overview's still map · `js/charts.js` SVG charts and crosshair · `css/app.css`.

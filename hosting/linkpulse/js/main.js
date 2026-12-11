@@ -1,7 +1,8 @@
 // LinkPulse mobile preview: state, routing between sections, the header (direction and menu) and the about sheet.
 //
-// Sections are #/overview, #/forecast, #/map, #/cameras and #/trips, picked from the menu.
-import { DIRS, TUNING } from './config.js';
+// Sections are #/overview, #/forecast, #/map, #/cameras and #/trips, picked from the menu. #/map/woodlands and
+// #/map/tuas open the map zoomed to that crossing.
+import { DIRS, CROSSINGS, TUNING } from './config.js';
 import { refreshAll, onData, dataStatus, feedTime } from './data.js';
 import { $, $$, esc, store, clock, ago } from './util.js';
 import { initSheets, openSheet, icon } from './ui.js';
@@ -20,17 +21,16 @@ const saved = store.get(PREFS_KEY, {});
 const state = {
     tab: 'overview',
     dir: DIRS[saved.dir] ? saved.dir : 'SG_TO_MY',
-    focus: null,              // crossing picked on the overview; null = the recommended one
     fcCrossing: null,
+    mapFocus: null,           // crossing the map zooms to when it next draws (#/map/<crossing>)
     camCrossing: null,
-    showTypical: saved.showTypical ?? true,
 };
 
 const ctx = {
     state,
     set(patch, rerender = true) {
         Object.assign(state, patch);
-        store.set(PREFS_KEY, { dir: state.dir, showTypical: state.showTypical });
+        store.set(PREFS_KEY, { dir: state.dir });
         if (rerender) renderCurrent();
     },
     go(tab) { location.hash = `#/${tab}`; },
@@ -44,8 +44,9 @@ function renderCurrent() {
 }
 
 function route() {
-    const tab = (location.hash.match(/^#\/(\w+)/) || [])[1];
+    const [, tab, sub] = location.hash.match(/^#\/(\w+)(?:\/(\w+))?/) || [];
     const next = VIEWS[tab] ? tab : 'overview';
+    if (next === 'map' && CROSSINGS[sub]) state.mapFocus = sub;
     const prev = state.tab;
     if (prev !== next) VIEWS[prev].leave?.();
     state.tab = next;
@@ -76,7 +77,7 @@ function setMenu(open) {
 
 function initHeader() {
     $('#dir-pill').addEventListener('click', () => {
-        ctx.set({ dir: state.dir === 'SG_TO_MY' ? 'MY_TO_SG' : 'SG_TO_MY', focus: null });
+        ctx.set({ dir: state.dir === 'SG_TO_MY' ? 'MY_TO_SG' : 'SG_TO_MY' });
     });
     $('#menu-btn').addEventListener('click', (e) => { e.stopPropagation(); setMenu($('#menu').hidden); });
     $('#menu').addEventListener('click', (e) => {

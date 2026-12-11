@@ -7,7 +7,7 @@ import { icon, openSheet, crossingSwitch } from './ui.js';
 let timer = null;
 
 export function render(root, ctx) {
-    const cKey = ctx.state.camCrossing || ctx.state.focus || 'woodlands';
+    const cKey = ctx.state.camCrossing || 'woodlands';
     const cams = cameras(cKey);
     root.innerHTML = `
         <div class="page-head">

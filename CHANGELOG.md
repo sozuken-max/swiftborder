@@ -2,6 +2,15 @@
 
 Repo and deploy changes that are not worth repeating in long-lived READMEs. For what is live in GCP, query project `swiftborder` and refresh [docs/inventory.md](docs/inventory.md).
 
+## 2026-12-11 (LinkPulse overview: no verdict, a map preview, both crossings on one chart)
+
+- `hosting/linkpulse/` overview: the "Take Tuas, 10 min faster" card and its directions button are gone; the app shows both crossings and leaves the choice to the driver. The title is the direction and the time over the live Causeway camera, whose chip (now in the title row) opens it.
+- The crossings card opens with a still map of both routes in road-speed colours (`js/mapthumb.js`, MapLibre with `interactive: false`), labelled with each crossing's chart colour. A tap anywhere on it opens the live map, and each crossing's row opens the map zoomed to it (`#/map/woodlands`, `#/map/tuas`), where its time splits into the two clearances. The preview never pans or zooms, so a swipe over it scrolls the page: the pattern of Google's lite-mode maps and of cooperative gestures on web maps.
+- One chart carries both crossings: the last 3 h of each, Woodlands' forecast dashed for the next 3 h (Tuas has no forecast yet, said under the chart), each line labelled at its latest reading, and Woodlands' minutes in an hour. Woodlands is blue and Tuas plum, away from the speed and congestion colours and checked for colour blindness (deutan ΔE 8.4 with the direct labels). The card ends in "Detailed forecast", the Forecast section. The per-crossing chart, its "Typical" toggle and picking a crossing on the overview are gone.
+- Trend charts here and on Forecast have a crosshair: hover, or tap on a phone, snaps to the nearest reading and lists every line's minutes there.
+- Map: the chips no longer mark the faster crossing.
+- Checked in a local Chromium on the live feeds at 393x660 (iPhone 14 Pro) and 1440x900: overview, the crosshair by tap, a row into the map on Tuas, the preview into the map, the forecast link, and every section with no page errors.
+
 ## 2026-12-11 (LinkPulse: one header and menu; queue breakdown and location on its own map)
 
 - `hosting/linkpulse/`: the header is one compact sticky bar: the brand, a direction pill (one tap swaps SG → MY and MY → SG; hidden on Cameras) and a menu button. The menu holds Overview, Forecast, Map, Cameras, Trips (Preview), "Data and about" and the classic dashboard, and replaces the bottom tab bar, the settings gear and the full-width direction switch. The alerts bell and its sheet are gone (they sent nothing).

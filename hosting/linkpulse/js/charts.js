@@ -1,6 +1,6 @@
 // SVG charts, drawn as strings. Every chart has a minutes axis from 0 and faint
 // congestion bands (smooth / busy / heavy) so the level can be read off the chart.
-import { monotonePath, hourLabel, fmtDur, clamp } from './util.js';
+import { monotonePath, hourLabel, fmtDur, clamp, clock } from './util.js';
 import { LEVEL } from './config.js';
 
 // Chart width in CSS pixels for a card inside `root` (view padding 16 + card padding 16 each side),
@@ -45,19 +45,25 @@ function yAxis({ x0, x1, y, ticks, top, bottom }) {
 export const levelLegend = () =>
     `<span class="lvkey"><b style="--c:#16a34a"></b>&lt;${LEVEL.warn} smooth</span><span class="lvkey"><b style="--c:#d97706"></b>${LEVEL.warn}–${LEVEL.danger} busy</span><span class="lvkey"><b style="--c:#dc2626"></b>&gt;${LEVEL.danger} heavy</span>`;
 
-// Time-series chart with a "now" marker and bubble.
-// series: [{ points: [{ t, min }], color, kind: 'solid'|'dash'|'dot', area }]
-export function trendChart({ t0, t1, series, now, width = 340, height = 170, futureNote = '', bubble = true, tickEvery }) {
-    const padL = 30, padR = 6, padT = bubble ? 40 : 22, padB = 22;
+// Time-series chart with a "now" line. now: { t, min? }; with a minute value it also gets a dot and (bubble) a
+// "Now 32 min" bubble. marks: [{ t, min, color, label }] are dots with a direct label to their right, for
+// charts that carry more than one crossing.
+// series: [{ points: [{ t, min }], color, kind: 'solid'|'dash'|'dot', area, width, name }]; a named series shows
+// in the crosshair readout (bindCharts).
+export function trendChart({ t0, t1, series, now, marks = [], width = 340, height = 170, futureNote = '', bubble = true, tickEvery }) {
+    const hasBubble = bubble && now?.min != null;
+    const padL = 30, padR = 6, padT = hasBubble ? 40 : 22, padB = 22;
     const W = width - padL - padR, H = height - padT - padB;
     const all = series.flatMap((s) => s.points.filter((p) => p.t >= t0 && p.t <= t1).map((p) => p.min));
     if (now?.min != null) all.push(now.min);
+    marks.forEach((m) => all.push(m.min));
     if (!all.length) return `<svg class="chart" viewBox="0 0 ${width} ${height}"><text x="${width / 2}" y="${height / 2}" text-anchor="middle">No readings in this window</text></svg>`;
     const { lo, hi, ticks } = yScale(Math.max(...all));
     const x = (t) => padL + ((t - t0) / (t1 - t0)) * W;
     const y = (m) => padT + H - ((m - lo) / (hi - lo)) * H;
     const base = padT + H;
-    let out = `<svg class="chart" viewBox="0 0 ${width} ${height}" role="img">`;
+    const id = register({ t0, t1, width, padL, padR, padT, base, x, y, series: series.filter((s) => s.name) });
+    let out = `<div class="chart-wrap" data-cid="${id}"><svg class="chart" viewBox="0 0 ${width} ${height}" role="img">`;
     out += `<defs><linearGradient id="cg-area" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#10b981" stop-opacity=".22"/><stop offset="1" stop-color="#10b981" stop-opacity="0"/></linearGradient></defs>`;
     out += yAxis({ x0: padL, x1: width - padR, y, ticks, top: padT, bottom: base });
 
@@ -85,12 +91,15 @@ export function trendChart({ t0, t1, series, now, width = 340, height = 170, fut
         out += `<text x="${tx}" y="${height - 4}" text-anchor="middle">${hourLabel(t, true)}</text>`;
     }
 
+    if (now) {
+        const nx = x(now.t);
+        out += `<line x1="${nx}" x2="${nx}" y1="${hasBubble ? 32 : padT - 6}" y2="${base}" stroke="#334155" stroke-opacity=".45" stroke-width="1.25" stroke-dasharray="3 3"/>`;
+        out += `<text class="now-lbl" x="${nx}" y="${height - 4}" text-anchor="middle">Now</text>`;
+    }
     if (now?.min != null) {
         const nx = x(now.t), ny = y(now.min);
-        out += `<line x1="${nx}" x2="${nx}" y1="${bubble ? 32 : padT}" y2="${base}" stroke="#059669" stroke-width="1.5" stroke-dasharray="3 3"/>`;
         out += `<circle cx="${nx}" cy="${ny}" r="9" fill="#10b981" opacity=".18"/><circle cx="${nx}" cy="${ny}" r="5" fill="#fff" stroke="#059669" stroke-width="3"/>`;
-        out += `<text class="now-lbl" x="${nx}" y="${height - 4}" text-anchor="middle">Now</text>`;
-        if (bubble) {
+        if (hasBubble) {
             const label = 'Now ', val = fmtDur(now.min);
             const bw = 22 + (label.length + val.length) * 6.6;
             const bx = clamp(nx - bw / 2, padL, width - bw - 2);
@@ -98,7 +107,83 @@ export function trendChart({ t0, t1, series, now, width = 340, height = 170, fut
             out += `<text class="bubble-t" x="${bx + bw / 2}" y="19.5" text-anchor="middle">${label}<tspan class="v">${val}</tspan></text>`;
         }
     }
-    return out + '</svg>';
+    // Dots with their labels to the right, nudged apart so two close values never overlap.
+    const placed = marks.filter((m) => m.min != null && m.t >= t0 && m.t <= t1)
+        .map((m) => ({ ...m, cx: x(m.t), cy: y(m.min), ly: y(m.min) }))
+        .sort((p, q) => p.cy - q.cy);
+    for (let i = 1; i < placed.length; i++) placed[i].ly = Math.max(placed[i].ly, placed[i - 1].ly + 15);
+    const over = placed.length ? placed.at(-1).ly - (base - 4) : 0;
+    if (over > 0) placed.forEach((p) => { p.ly -= over; });
+    for (const p of placed) {
+        out += `<circle cx="${p.cx}" cy="${p.cy}" r="5" fill="${p.color}" stroke="#fff" stroke-width="2"/>`;
+        if (p.label) out += `<text class="mark-lbl" x="${p.cx + 9}" y="${p.ly + 4}">${p.label}</text>`;
+    }
+    out += '<g class="xh"></g></svg><div class="chart-tip" hidden></div></div>';
+    return out;
+}
+
+// ── Crosshair ───────────────────────────────────────────────────────────────
+// Pointer over a trend chart: a hairline snaps to the nearest reading and a readout lists every named series
+// there. A tap does the same on a phone. The values it shows are also on the page (rows, labels, forecast list).
+const charts = new Map();
+let nextId = 0;
+function register(meta) {
+    const id = `c${++nextId}`;
+    charts.set(id, meta);
+    if (charts.size > 24) charts.delete(charts.keys().next().value);
+    return id;
+}
+
+const NEAR = 25 * 60000;
+function nearest(points, t) {
+    let best = null;
+    for (const p of points) if (!best || Math.abs(p.t - t) < Math.abs(best.t - t)) best = p;
+    return best && Math.abs(best.t - t) <= NEAR ? best : null;
+}
+
+export function bindCharts(root) {
+    root.querySelectorAll('.chart-wrap[data-cid]').forEach((wrap) => {
+        const meta = charts.get(wrap.dataset.cid);
+        if (!meta || !meta.series.length) return;
+        const svg = wrap.querySelector('svg'), g = svg.querySelector('.xh'), tip = wrap.querySelector('.chart-tip');
+        const hide = () => { g.innerHTML = ''; tip.hidden = true; };
+        const show = (e) => {
+            const r = svg.getBoundingClientRect();
+            const k = meta.width / r.width;
+            const px = (e.clientX - r.left) * k;
+            if (px < meta.padL - 4 || px > meta.width - meta.padR + 4) return hide();
+            const t = meta.t0 + ((px - meta.padL) / (meta.x(meta.t1) - meta.padL)) * (meta.t1 - meta.t0);
+            // Snap to the reading closest to the pointer, across every series.
+            const inWin = meta.series.flatMap((s) => s.points.filter((p) => p.t >= meta.t0 && p.t <= meta.t1));
+            const snap = nearest(inWin, t);
+            if (!snap) return hide();
+            const rows = meta.series.map((s) => ({ s, p: nearest(s.points, snap.t) })).filter((r) => r.p);
+            const sx = meta.x(snap.t);
+            g.innerHTML = `<line x1="${sx}" x2="${sx}" y1="${meta.padT - 6}" y2="${meta.base}" stroke="#0f172a" stroke-opacity=".35" stroke-width="1"/>`
+                + rows.map(({ s, p }) => `<circle cx="${meta.x(p.t)}" cy="${meta.y(p.min)}" r="4" fill="${s.color}" stroke="#fff" stroke-width="2"/>`).join('');
+            tip.replaceChildren();
+            const head = document.createElement('div');
+            head.className = 'tip-h';
+            head.textContent = clock(snap.t);
+            tip.append(head);
+            for (const { s, p } of rows) {
+                const row = document.createElement('div');
+                const key = document.createElement('i');
+                key.className = s.kind === 'dash' ? 'dash' : s.kind === 'dot' ? 'dot' : '';
+                key.style.setProperty('--c', s.color);
+                const v = document.createElement('b');
+                v.textContent = `${Math.round(p.min)} min`;
+                row.append(key, v, ` ${s.name}`);
+                tip.append(row);
+            }
+            tip.hidden = false;
+            const left = sx / k, w = tip.offsetWidth;
+            tip.style.left = `${clamp(left - w / 2, 0, r.width - w)}px`;
+        };
+        svg.addEventListener('pointermove', show);
+        svg.addEventListener('pointerdown', show);
+        svg.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') hide(); });
+    });
 }
 
 // One bar per hour, coloured by level, on the same minutes axis.

@@ -2,14 +2,14 @@
 import { DIRS } from './config.js';
 import { crossing, forecastMeta, dataStatus, refreshCurve } from './data.js';
 import { esc, fmtDur, clock, level, hourLabel, sgtHour, weekday } from './util.js';
-import { trendChart, barChart, levelLegend, chartWidth } from './charts.js';
+import { trendChart, barChart, levelLegend, chartWidth, bindCharts } from './charts.js';
 import { icon, crossingSwitch } from './ui.js';
 
 const HOUR = 3600000;
 
 export function render(root, ctx) {
     const { state } = ctx;
-    const cKey = state.fcCrossing || state.focus || 'woodlands';
+    const cKey = state.fcCrossing || 'woodlands';
     const c = crossing(cKey, state.dir);
     const st = dataStatus();
 
@@ -20,6 +20,7 @@ export function render(root, ctx) {
         </div>
         ${cKey === 'woodlands' ? woodlands(c, st, state, chartWidth(root)) : tuas(c, state, chartWidth(root))}`;
 
+    bindCharts(root);
     root.querySelectorAll('[data-fc]').forEach((b) => b.addEventListener('click', () => ctx.set({ fcCrossing: b.dataset.fc })));
     root.querySelector('[data-retry]')?.addEventListener('click', () => { refreshCurve(); ctx.rerender(); });
 }
@@ -53,9 +54,9 @@ function woodlands(c, st, state, width) {
     }
 
     const now = c.at || Date.now();
-    const series = [{ points: c.history, color: '#10b981', kind: 'solid', area: true }];
-    if (c.forecast.length && c.now != null) series.push({ points: [{ t: c.at, min: c.now }, ...c.forecast], color: '#10b981', kind: 'dash' });
-    if (c.typicalAhead.length) series.push({ points: c.typicalAhead, color: '#0284c7', kind: 'dot', width: 2.2 });
+    const series = [{ points: c.history, color: '#10b981', kind: 'solid', area: true, name: 'Live' }];
+    if (c.forecast.length && c.now != null) series.push({ points: [{ t: c.at, min: c.now }, ...c.forecast], color: '#10b981', kind: 'dash', name: 'Forecast' });
+    if (c.typicalAhead.length) series.push({ points: c.typicalAhead, color: '#0284c7', kind: 'dot', width: 2.2, name: 'Typical' });
     const chart = trendChart({ t0: now - 6 * HOUR, t1: now + 5 * HOUR, series, now: c.now != null ? { t: c.at, min: c.now } : null, height: 200, width, tickEvery: 2 });
 
     const meta = forecastMeta();
@@ -101,8 +102,8 @@ function typicalBars(c, width) {
 
 function tuas(c, state, width) {
     const now = c.at || Date.now();
-    const series = [{ points: c.history, color: '#10b981', kind: 'solid', area: true }];
-    if (c.typicalPast.length) series.push({ points: c.typicalPast, color: '#0284c7', kind: 'dot', width: 2.2 });
+    const series = [{ points: c.history, color: '#10b981', kind: 'solid', area: true, name: 'Live' }];
+    if (c.typicalPast.length) series.push({ points: c.typicalPast, color: '#0284c7', kind: 'dot', width: 2.2, name: 'Typical' });
     const chart = trendChart({ t0: now - 3 * HOUR, t1: now + 15 * 60000, series, now: c.now != null ? { t: c.at, min: c.now } : null, height: 190, width });
     return `<section class="card empty">
             <div class="art">${icon('forecast')}</div>

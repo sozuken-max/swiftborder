@@ -55,6 +55,9 @@ export const CROSSINGS = {
         key: 'woodlands',
         name: 'Woodlands Causeway',
         short: 'Woodlands',
+        // Series colour wherever both crossings share a chart: blue and plum, clear of the speed and congestion colours
+        // and checked for colour blindness (with direct labels as the second cue).
+        color: '#257de0',
         routes: { SG_TO_MY: 'mandai_to_shell_jb', MY_TO_SG: 'jb_to_woodlands' },
         hero: '2701',
         cameras: {
@@ -70,6 +73,7 @@ export const CROSSINGS = {
         key: 'tuas',
         name: 'Tuas Second Link',
         short: 'Tuas',
+        color: '#9b2fae',
         routes: { SG_TO_MY: 'tuas_sg_to_my', MY_TO_SG: 'tuas_my_to_sg' },
         hero: '4703',
         cameras: {

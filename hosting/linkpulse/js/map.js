@@ -5,7 +5,7 @@
 // folded in, short moving gaps filled, the queue being the slow line reaching a checkpoint (from the fetcher), the
 // same speed scale, and each clearance's minutes coloured against half the trip's thresholds. Drawn in LinkPulse's
 // own light style; the map pans and zooms freely within Singapore and about 25 km round it (MAP.bounds).
-import { MAP, SPEED, CROSSINGS, TUNING } from './config.js';
+import { MAP, SPEED, CROSSINGS } from './config.js';
 import { recommend, routeGeometry, cameras, lineRuns, breakdown } from './data.js';
 import { esc, fmtDur, level, slice, pointAt, speedColor, store } from './util.js';
 import { icon, toast } from './ui.js';
@@ -16,7 +16,7 @@ const BOTH_PAD = { top: 110, left: 50, right: 50, bottom: 150 };
 const LOC_KEY = 'lp.location';
 let map = null, loading = null, ready = false, ctxRef = null, markers = [], lastDir = null, rootRef = null, fitted = false, far = null;
 
-function loadLib() {
+export function loadLib() {
     if (window.maplibregl) return Promise.resolve();
     if (loading) return loading;
     loading = new Promise((resolve, reject) => {
@@ -57,8 +57,8 @@ export function render(root, ctx) {
 }
 
 export async function enter(root, ctx) {
+    if (map) { map.resize(); render(root, ctx); resumeLocate(); return; }
     render(root, ctx);
-    if (map) { map.resize(); resumeLocate(); return; }
     try {
         await loadLib();
     } catch (e) {
@@ -84,10 +84,7 @@ export async function enter(root, ctx) {
         map.addSource('me', { type: 'geojson', data: empty() });
         map.addLayer({ id: 'me-acc', type: 'fill', source: 'me', paint: { 'fill-color': '#0284c7', 'fill-opacity': 0.12 } });
         map.addLayer({ id: 'me-edge', type: 'line', source: 'me', paint: { 'line-color': '#0284c7', 'line-opacity': 0.35, 'line-width': 1 } });
-        map.addSource('casing', { type: 'geojson', data: empty() });
-        map.addSource('speed', { type: 'geojson', data: empty() });
-        map.addLayer({ id: 'casing', type: 'line', source: 'casing', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 9, 15, 16] } });
-        map.addLayer({ id: 'speed', type: 'line', source: 'speed', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 5.5, 15, 10] } });
+        addRouteLayers(map);
         draw(ctxRef, true);
         if (loc.fix) showFix();
         resumeLocate();
@@ -113,8 +110,18 @@ export function leave() {
 const empty = () => ({ type: 'FeatureCollection', features: [] });
 const ll = (pts) => pts.map(([a, o]) => [o, a]);
 
-function draw(ctx, fit = false) {
-    const dir = ctx.state.dir;
+// The white casing and the speed-coloured line, empty until routeFeatures fills them. Shared with the
+// overview's map preview.
+export function addRouteLayers(m) {
+    m.addSource('casing', { type: 'geojson', data: empty() });
+    m.addSource('speed', { type: 'geojson', data: empty() });
+    m.addLayer({ id: 'casing', type: 'line', source: 'casing', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 9, 15, 16] } });
+    m.addLayer({ id: 'speed', type: 'line', source: 'speed', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 5.5, 15, 10] } });
+}
+
+// Both crossings' routes in one direction: the casing, the line in road-speed colours and the bounds that hold
+// both crossings' cores. Needs MapLibre loaded.
+export function routeFeatures(dir) {
     const casing = [], speed = [];
     const bounds = new window.maplibregl.LngLatBounds();
     for (const cKey of ['woodlands', 'tuas']) {
@@ -132,11 +139,21 @@ function draw(ctx, fit = false) {
         }
         for (const r of runs) speed.push({ type: 'Feature', properties: { color: r.color }, geometry: { type: 'LineString', coordinates: ll(slice(g.pm, r.from, r.to)) } });
     }
-    map.getSource('casing').setData({ type: 'FeatureCollection', features: casing });
-    map.getSource('speed').setData({ type: 'FeatureCollection', features: speed });
+    return { casing: { type: 'FeatureCollection', features: casing }, speed: { type: 'FeatureCollection', features: speed }, bounds };
+}
+
+function draw(ctx, fit = false) {
+    const dir = ctx.state.dir;
+    const { casing, speed, bounds } = routeFeatures(dir);
+    map.getSource('casing').setData(casing);
+    map.getSource('speed').setData(speed);
     placeMarkers(ctx);
-    // Both crossings in view the first time there are routes, and when the direction changes.
-    if ((fit || !fitted || lastDir !== dir) && !bounds.isEmpty() && !loc.follow) {
+    // Opened on one crossing (#/map/tuas, from the overview's rows): zoom to it once its route is in.
+    if (ctx.state.mapFocus && flyTo(ctx.state.mapFocus, !fitted)) {
+        ctx.state.mapFocus = null;
+        fitted = true;
+    } else if ((fit || !fitted || lastDir !== dir) && !bounds.isEmpty() && !loc.follow) {
+        // Both crossings in view the first time there are routes, and when the direction changes.
         map.resize();
         map.fitBounds(bounds, { padding: innerWidth < 500 ? BOTH_PAD : { ...BOTH_PAD, left: 200, right: 200 }, duration: fitted ? 600 : 0 });
         fitted = true;
@@ -156,11 +173,13 @@ function coreBounds(cKey, dir) {
     slice(g.pm, from, to).forEach(([a, o]) => b.extend([o, a]));
     return b;
 }
-function flyTo(cKey) {
+function flyTo(cKey, instant = false) {
     const b = map && coreBounds(cKey, ctxRef.state.dir);
-    if (!b) return;
+    if (!b || b.isEmpty()) return false;
     if (loc.follow) { loc.follow = false; renderLoc(); }
-    map.fitBounds(b, { padding: FIT_PAD, duration: 700, maxZoom: 15 });
+    map.resize();
+    map.fitBounds(b, { padding: FIT_PAD, duration: instant ? 0 : 700, maxZoom: 15 });
+    return true;
 }
 
 function placeMarkers(ctx) {
@@ -218,14 +237,11 @@ function queueLabel(c, b) {
     return `${parts.join('. ')}. Zoom to it.`;
 }
 
-// Small chips under the legend: each crossing's minutes, the same as its card; a tap zooms to it. The faster one
-// is marked when the two are TUNING.sameWithinMin or more apart, as on the overview.
+// Small chips under the legend: each crossing's minutes, the same as its card; a tap zooms to it.
 function renderChips(root, ctx) {
     const dir = ctx.state.dir;
     const t = { woodlands: breakdown('woodlands', dir), tuas: breakdown('tuas', dir) };
-    const both = t.woodlands && t.tuas;
-    const bestKey = both && Math.abs(t.woodlands.min - t.tuas.min) >= TUNING.sameWithinMin ? (t.woodlands.min < t.tuas.min ? 'woodlands' : 'tuas') : null;
-    const chip = (key) => `<button type="button" class="map-chip ${key === bestKey ? 'best' : ''}" data-fly="${key}" aria-label="Zoom to ${esc(CROSSINGS[key].name)}">
+    const chip = (key) => `<button type="button" class="map-chip" data-fly="${key}" aria-label="Zoom to ${esc(CROSSINGS[key].name)}">
             ${esc(CROSSINGS[key].short)} <b class="lv-${level(t[key]?.min).key}">${t[key] ? fmtDur(t[key].min, { compact: true }) : '—'}</b></button>`;
     const box = root.querySelector('#map-chips');
     box.innerHTML = chip('woodlands') + chip('tuas');
