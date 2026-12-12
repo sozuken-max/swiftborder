@@ -1,7 +1,11 @@
 // SVG charts, drawn as strings. Every chart has a minutes axis from 0 and the two level thresholds as labelled
 // reference lines (30 busy, 50 heavy) on a neutral grid; no tinted background bands, which read as the chart's
-// own colour. A crossing's live and forecast line takes the colour of its level as it crosses each threshold
-// (levelColor), so a heavy hour looks heavy at a glance.
+// own colour.
+//
+// One line code on every chart (config.js LINE): the crossing's own lines are in its colour (Woodlands blue, Tuas
+// plum), solid for today and dashed for the forecast, the only dashed line; a past day to compare with is solid grey.
+// The busy and heavy lines and the Now line are 1 px hairlines. Legends and the crosshair readout draw their keys as
+// a stretch of the same line (lineKey).
 import { monotonePath, hourLabel, fmtDur, clamp, clock } from './util.js';
 import { LEVEL } from './config.js';
 
@@ -10,8 +14,17 @@ import { LEVEL } from './config.js';
 export const chartWidth = (root) => Math.max(300, Math.round((root?.clientWidth || 372) - 64));
 
 const HOUR = 3600000;
-// Level colours for lines and their keys (as the app's --lv tokens).
+// Level colours for numbers and their keys (as the app's --lv tokens). Lines are never level-coloured.
 export const LV = { ok: '#16a34a', warn: '#d97706', danger: '#dc2626' };
+
+// The patterns, in px of stroke. Dashed is the forecast and nothing else.
+const DASH = { solid: '', dash: '7 5' };
+const dashAttr = (kind) => (DASH[kind] ? ` stroke-dasharray="${DASH[kind]}"` : '');
+
+// A legend or readout key: a short stretch of the line itself, in its pattern, colour and opacity.
+export function lineKey(kind = 'solid', color = '#334155', opacity = 1, width = 22) {
+    return `<svg class="lkey" width="${width}" height="8" viewBox="0 0 ${width} 8" aria-hidden="true"><line x1="2" x2="${width - 2}" y1="4" y2="4" stroke="${color}" stroke-opacity="${opacity}" stroke-width="2.6" stroke-linecap="round"${dashAttr(kind)}/></svg>`;
+}
 export const lvColor = (m) => (Math.round(m) > LEVEL.danger ? LV.danger : Math.round(m) >= LEVEL.warn ? LV.warn : LV.ok);
 
 // 0..hi in "nice" steps, at most 5 gridlines; always reaches past the heavy line.
@@ -35,22 +48,11 @@ function yAxis({ x0, x1, y, ticks, top, bottom }) {
     for (const [v, name] of [[LEVEL.warn, 'busy'], [LEVEL.danger, 'heavy']]) {
         const ty = y(v);
         if (ty < top || ty > bottom) continue;
-        out += `<line x1="${x0}" x2="${x1}" y1="${ty}" y2="${ty}" stroke="#64748b" stroke-opacity=".55" stroke-width="1" stroke-dasharray="4 3"/>`;
+        out += `<line x1="${x0}" x2="${x1}" y1="${ty}" y2="${ty}" stroke="#64748b" stroke-opacity=".45" stroke-width="1"/>`;
         out += `<text class="thr" x="${x1 + 4}" y="${ty + 3.5}">${name}</text>`;
     }
     out += `<text class="yunit" x="${x0 - 6}" y="${top - 8}" text-anchor="end">min</text>`;
     return out;
-}
-
-// A vertical gradient in plot space with hard stops at the thresholds: a line stroked with it is green below 30,
-// amber to 50 and red above.
-function levelGradient(id, y, top, base) {
-    const f = (v) => clamp((base - y(v)) / (base - top), 0, 1).toFixed(4);
-    const w = f(LEVEL.warn), d = f(LEVEL.danger);
-    return `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="0" y1="${base}" x2="0" y2="${top}">
-        <stop offset="0" stop-color="${LV.ok}"/><stop offset="${w}" stop-color="${LV.ok}"/>
-        <stop offset="${w}" stop-color="${LV.warn}"/><stop offset="${d}" stop-color="${LV.warn}"/>
-        <stop offset="${d}" stop-color="${LV.danger}"/><stop offset="1" stop-color="${LV.danger}"/></linearGradient>`;
 }
 
 // Lines go through the readings as they are: no averaging and no in-between points. A gap of more than
@@ -68,37 +70,27 @@ function segments(points) {
     return out;
 }
 
-// Legend keys for the levels. 'line': short strokes, for charts whose line takes the level colour; 'cell': swatches
-// in the grid's own colours (history).
-export const levelLegend = (style = 'line') => style === 'cell'
-    ? `<span class="lvkey"><b style="--c:#22c55e"></b>&lt;${LEVEL.warn} smooth</span><span class="lvkey"><b style="--c:#f59e0b"></b>${LEVEL.warn}–${LEVEL.danger} busy</span><span class="lvkey"><b style="--c:#ef4444"></b>&gt;${LEVEL.danger} heavy</span>`
-    : `<span><i style="--c:${LV.ok}"></i>smooth &lt;${LEVEL.warn}</span><span><i style="--c:${LV.warn}"></i>busy ${LEVEL.warn}–${LEVEL.danger}</span><span><i style="--c:${LV.danger}"></i>heavy &gt;${LEVEL.danger}</span>`;
+// Legend keys for the levels, in the heat map's own colours (lines are never level-coloured).
+export const levelLegend = () => `<span class="lvkey"><b style="--c:#22c55e"></b>&lt;${LEVEL.warn} smooth</span><span class="lvkey"><b style="--c:#f59e0b"></b>${LEVEL.warn}–${LEVEL.danger} busy</span><span class="lvkey"><b style="--c:#ef4444"></b>&gt;${LEVEL.danger} heavy</span>`;
 
-// Time-series chart with a "now" line. now: { t, min? }; with a minute value it also gets a dot and (bubble) a
-// "Now 32 min" bubble. marks: [{ t, min, color, label }] are dots with a direct label to their right, for
-// charts that carry more than one crossing.
-// series: [{ points: [{ t, min }], color, kind: 'solid'|'dash'|'dot', area, width, name }]; a named series shows
-// in the crosshair readout (bindCharts).
-// windows: [{ from, to, title, sub }] shade a stretch of time (the quiet window) with a one-line label on top
-// (title, then sub in ink).
-export function trendChart({ t0, t1, series, now, marks = [], windows = [], width = 340, height = 170, futureNote = '', bubble = true, tickEvery }) {
+// Time-series chart with a "now" line. now: { t, min?, color? }; with a minute value it also gets a dot in `color`
+// (the crossing's) and (bubble) a "Now 32 min" bubble, the minutes in their level's colour. marks: [{ t, min, color,
+// label }] are dots with a direct label to their right, for charts that carry more than one crossing.
+// series: [{ points: [{ t, min }], color, kind: 'solid'|'dash', width, opacity, name }] (config.js LINE); a
+// named series shows in the crosshair readout (bindCharts); `under: true` draws a series beneath the others (a past
+// day, so the forecast stays on top where they cross).
+// shadeAhead: a faint neutral wash right of now, so where the forecast takes over reads at a glance.
+// dayBreak: { t, label }: where the day ends inside the plot (3am, when a late forecast runs on), a hairline with the
+// next day's name at its top.
+export function trendChart({ t0, t1, series, now, marks = [], width = 340, height = 170, futureNote = '', bubble = true, tickEvery, shadeAhead = false, dayBreak = null }) {
     const hasBubble = bubble && now?.min != null;
     // padR leaves room for the threshold names ("busy", "heavy") right of the plot, clear of every line.
     const padL = 30, padR = 38, padB = 22;
     const W = width - padL - padR;
     const x = (t) => padL + ((t - t0) / (t1 - t0)) * W;
-    // The "Now" bubble and each window label sit above the plot; a label that would touch the bubble takes a
-    // second row.
+    // The "Now" bubble sits above the plot.
     const bub = hasBubble ? (() => { const bw = 22 + (4 + fmtDur(now.min).length) * 6.6; const bx = clamp(x(now.t) - bw / 2, padL, width - bw - 2); return { bx, bw }; })() : null;
-    const winBoxes = windows.map((wdw) => {
-        const wx0 = clamp(x(wdw.from), padL, width - padR), wx1 = clamp(x(wdw.to), padL, width - padR);
-        const lw = 18 + wdw.title.length * 6.1 + (wdw.sub ? 4 + wdw.sub.length * 6.6 : 0);
-        const lx = clamp((wx0 + wx1) / 2 - lw / 2, padL, width - lw - 2);
-        const row = bub && lx < bub.bx + bub.bw + 6 && lx + lw > bub.bx - 6 ? 1 : 0;
-        return { ...wdw, wx0, wx1, lw, lx, row };
-    }).filter((b) => b.wx1 - b.wx0 >= 2);
-    const rows = winBoxes.some((b) => b.row) ? 2 : hasBubble || winBoxes.length ? 1 : 0;
-    const padT = rows === 2 ? 66 : rows ? 40 : 22;
+    const padT = hasBubble ? 40 : 22;
     const H = height - padT - padB;
     const all = series.flatMap((s) => s.points.filter((p) => p.t >= t0 && p.t <= t1).map((p) => p.min));
     if (now?.min != null) all.push(now.min);
@@ -109,27 +101,28 @@ export function trendChart({ t0, t1, series, now, marks = [], windows = [], widt
     const base = padT + H;
     const id = register({ t0, t1, width, padL, padR, padT, base, x, y, series: series.filter((s) => s.name) });
     let out = `<div class="chart-wrap" data-cid="${id}"><svg class="chart" viewBox="0 0 ${width} ${height}" role="img">`;
-    out += `<defs><linearGradient id="${id}-area" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#64748b" stop-opacity=".14"/><stop offset="1" stop-color="#64748b" stop-opacity="0"/></linearGradient>${levelGradient(`${id}-lv`, y, padT, base)}</defs>`;
     out += yAxis({ x0: padL, x1: width - padR, y, ticks, top: padT, bottom: base });
 
-    // Quiet window: a soft column under the lines; its label is drawn with the bubble below.
-    for (const wb of winBoxes) {
-        out += `<rect x="${wb.wx0}" y="${padT}" width="${wb.wx1 - wb.wx0}" height="${base - padT}" fill="${LV.ok}" opacity=".1"/>`;
-        out += `<line x1="${wb.wx0}" x2="${wb.wx0}" y1="${padT}" y2="${base}" stroke="${LV.ok}" stroke-opacity=".35"/><line x1="${wb.wx1}" x2="${wb.wx1}" y1="${padT}" y2="${base}" stroke="${LV.ok}" stroke-opacity=".35"/>`;
+    if (now && shadeAhead && now.t < t1) {
+        const nx = clamp(x(now.t), padL, width - padR);
+        out += `<rect class="ahead" x="${nx}" y="${padT}" width="${width - padR - nx}" height="${base - padT}" fill="#64748b" fill-opacity=".07"/>`;
+    }
+    if (dayBreak && dayBreak.t > t0 && dayBreak.t < t1) {
+        const bx = x(dayBreak.t);
+        out += `<line x1="${bx}" x2="${bx}" y1="${padT}" y2="${base}" stroke="#334155" stroke-opacity=".18" stroke-width="1"/>`;
+        out += `<text class="daybreak" x="${bx + 4}" y="${padT + 11}">${dayBreak.label}</text>`;
     }
     if (now && futureNote) {
         const nx = x(now.t);
         out += `<text class="soft" x="${(nx + width - padR) / 2}" y="${padT + 14}" text-anchor="middle">${futureNote}</text>`;
     }
-    for (const s of series) {
-        const dash = s.kind === 'dash' ? ' stroke-dasharray="5 5"' : s.kind === 'dot' ? ' stroke-dasharray="1.5 4.5"' : '';
-        const w = s.width || (s.kind === 'solid' ? 3 : 2.4);
+    for (const s of [...series.filter((x) => x.under), ...series.filter((x) => !x.under)]) {
+        const w = s.width || 2.4;
+        const op = s.opacity != null && s.opacity < 1 ? ` stroke-opacity="${s.opacity}"` : '';
         for (const seg of segments(s.points.filter((p) => p.t >= t0 - 15 * 60000 && p.t <= t1 + 15 * 60000))) {
             const pts = seg.map((p) => [clamp(x(p.t), padL, width - padR), y(p.min)]);
             if (pts.length < 2) continue;
-            const d = monotonePath(pts);
-            if (s.area) out += `<path d="${d} L${pts.at(-1)[0].toFixed(1)},${base} L${pts[0][0].toFixed(1)},${base}Z" fill="url(#${id}-area)"/>`;
-            out += `<path d="${d}" fill="none" stroke="${s.levelColor ? `url(#${id}-lv)` : s.color}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"${dash}/>`;
+            out += `<path d="${monotonePath(pts)}" fill="none" stroke="${s.color}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"${dashAttr(s.kind)}${op}/>`;
         }
     }
 
@@ -148,27 +141,19 @@ export function trendChart({ t0, t1, series, now, marks = [], windows = [], widt
 
     if (now) {
         const nx = x(now.t);
-        out += `<line x1="${nx}" x2="${nx}" y1="${hasBubble ? 32 : padT - 4}" y2="${base}" stroke="#334155" stroke-opacity=".45" stroke-width="1.25" stroke-dasharray="3 3"/>`;
+        out += `<line x1="${nx}" x2="${nx}" y1="${hasBubble ? 32 : padT - 4}" y2="${base}" stroke="#334155" stroke-opacity=".35" stroke-width="1"/>`;
         if (!hasBubble) out += `<text class="now-lbl" x="${clamp(nx, padL + 12, width - padR - 12)}" y="${padT - 8}" text-anchor="middle">Now</text>`;
     }
     if (now?.min != null) {
         const nx = x(now.t), ny = y(now.min);
-        const nc = lvColor(now.min);
-        out += `<circle cx="${nx}" cy="${ny}" r="9" fill="${nc}" opacity=".18"/><circle cx="${nx}" cy="${ny}" r="5" fill="#fff" stroke="${nc}" stroke-width="3"/>`;
+        const nc = lvColor(now.min), dc = now.color || '#334155';
+        out += `<circle cx="${nx}" cy="${ny}" r="9" fill="${dc}" opacity=".18"/><circle cx="${nx}" cy="${ny}" r="5" fill="#fff" stroke="${dc}" stroke-width="3"/>`;
         if (hasBubble) {
             const label = 'Now ', val = fmtDur(now.min);
             const { bw, bx } = bub;
             out += `<g filter="drop-shadow(0 4px 8px rgba(15,23,42,.15))"><rect x="${bx}" y="2" width="${bw}" height="26" rx="13" fill="#fff"/></g>`;
             out += `<text class="bubble-t" x="${bx + bw / 2}" y="19.5" text-anchor="middle">${label}<tspan class="v" style="fill:${nc}">${val}</tspan></text>`;
         }
-    }
-    // Window labels: a one-line pill over the window, joined to it by a short stem.
-    for (const wb of winBoxes) {
-        const ly = 3 + wb.row * 30;
-        const cx = clamp((wb.wx0 + wb.wx1) / 2, wb.lx + 10, wb.lx + wb.lw - 10);
-        out += `<line x1="${cx}" x2="${cx}" y1="${ly + 24}" y2="${padT}" stroke="${LV.ok}" stroke-opacity=".45"/>`;
-        out += `<rect x="${wb.lx}" y="${ly}" width="${wb.lw}" height="24" rx="12" fill="#ecfdf3" stroke="${LV.ok}" stroke-opacity=".45"/>`;
-        out += `<text class="win-t" x="${wb.lx + wb.lw / 2}" y="${ly + 16}" text-anchor="middle">${wb.title}${wb.sub ? ` <tspan class="win-s">${wb.sub}</tspan>` : ''}</text>`;
     }
     // Dots with their labels to the right, nudged apart so two close values never overlap.
     const placed = marks.filter((m) => m.min != null && m.t >= t0 && m.t <= t1)
@@ -223,7 +208,7 @@ export function bindCharts(root) {
             const rows = meta.series.map((s) => ({ s, p: nearest(s.points, snap.t) })).filter((r) => r.p);
             const sx = meta.x(snap.t);
             g.innerHTML = `<line x1="${sx}" x2="${sx}" y1="${meta.padT - 6}" y2="${meta.base}" stroke="#0f172a" stroke-opacity=".35" stroke-width="1"/>`
-                + rows.map(({ s, p }) => `<circle cx="${meta.x(p.t)}" cy="${meta.y(p.min)}" r="4" fill="${s.levelColor ? lvColor(p.min) : s.color}" stroke="#fff" stroke-width="2"/>`).join('');
+                + rows.map(({ s, p }) => `<circle cx="${meta.x(p.t)}" cy="${meta.y(p.min)}" r="4" fill="${s.color}" fill-opacity="${s.opacity ?? 1}" stroke="#fff" stroke-width="2"/>`).join('');
             tip.replaceChildren();
             const head = document.createElement('div');
             head.className = 'tip-h';
@@ -231,12 +216,11 @@ export function bindCharts(root) {
             tip.append(head);
             for (const { s, p } of rows) {
                 const row = document.createElement('div');
-                const key = document.createElement('i');
-                key.className = s.kind === 'dash' ? 'dash' : s.kind === 'dot' ? 'dot' : '';
-                key.style.setProperty('--c', s.levelColor ? lvColor(p.min) : s.color);
+                const key = document.createElement('span');
+                key.innerHTML = lineKey(s.kind, s.color, s.opacity ?? 1, 16);
                 const v = document.createElement('b');
                 v.textContent = `${Math.round(p.min)} min`;
-                row.append(key, v, ` ${s.name}`);
+                row.append(key.firstChild, v, ` ${s.name}`);
                 tip.append(row);
             }
             tip.hidden = false;

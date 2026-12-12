@@ -51,8 +51,10 @@ steps:
       # service only reads. A retrained latest.json in the public bucket if one has been uploaded (services/tomtomcal,
       # optional, by hand), else the model bundled in models/. "bundled" skips the bucket; "off" shows TomTom's own.
       # CAMERAS_ENABLED: the last hour of LTA camera frames for LinkPulse's viewer (camera-history.json); CAMERA_COPY: a
-      # copy of each frame under cameras/ in the public bucket (README, "Camera history").
-      - --update-env-vars=GMAPS_ENABLED=true,TOMTOM_ENABLED=true,APPROACHES_ENABLED=true,CAMERAS_ENABLED=true,CAMERA_COPY=true,FETCH_INTERVAL_MIN=20,CALIBRATION_MODEL_URI=gs://swiftborder-public/models/tomtom-to-google/latest.json
+      # copy of each frame under cameras/ in the public bucket (README, "Camera history"). HISTORY_ENABLED: LinkPulse's
+      # day history (day-history.json); HISTORY_TYPICAL_WEEKS: how many past same weekdays its typical line averages
+      # (README, "Day history").
+      - --update-env-vars=GMAPS_ENABLED=true,TOMTOM_ENABLED=true,APPROACHES_ENABLED=true,CAMERAS_ENABLED=true,CAMERA_COPY=true,HISTORY_ENABLED=true,HISTORY_TYPICAL_WEEKS=4,FETCH_INTERVAL_MIN=20,CALIBRATION_MODEL_URI=gs://swiftborder-public/models/tomtom-to-google/latest.json
       - --quiet
 
 substitutions:

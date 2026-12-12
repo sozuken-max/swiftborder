@@ -16,8 +16,11 @@ export const API = {
     // The approach roads' shapes the speeds go on (OpenStreetMap lines, built by scripts/build_approach_roads.mjs).
     // Served with this page; loaded once.
     approachShapes: 'data/approach-roads.json',
-    // forecast-api: ?curve=forecast (model, Woodlands) and ?baseline=profile (typical day).
+    // forecast-api: ?curve=forecast (model, Woodlands).
     forecast: 'https://forecast-api-1095552466513.asia-southeast1.run.app/',
+    // Today from 3am, yesterday, the same day last week, the same weekday over the last weeks, and the past 7 days by
+    // hour, for both crossings (gmapfetcher dayhistory.js, every fetcher run).
+    dayHistory: 'https://storage.googleapis.com/swiftborder-public/day-history.json',
     // LTA traffic cameras via data.gov.sg.
     cameras: 'https://api.data.gov.sg/v1/transport/traffic-images',
     // The last hour of those cameras' frames (gmapfetcher camerarun.js, every fetcher run): each frame's LTA image link
@@ -129,6 +132,30 @@ export const CAMERA_HEADING = {
     '4703': 320,   // across the checkpoint towards the Second Link
     '4712': 315,   // up the AYE towards the checkpoint
     '4713': 130,   // down the AYE, away from the checkpoint
+};
+
+// What a line on a time chart is, the same on every chart and in every legend and readout (charts.js lineKey):
+//   today     solid, in the crossing's colour (CROSSINGS[...].color): what was measured
+//   forecast  dashed, in the crossing's colour: the one dashed line on any chart
+//   past      solid grey, a little thinner: a past day to compare with (yesterday, the same day last week or the
+//             typical day), context behind the crossing's own lines. #7d8a9e is 3.5:1 on white, so it stays legible.
+// The busy and heavy lines and the Now line are hairlines (1 px, lighter), so they never read as a past day.
+export const LINE = {
+    today: { kind: 'solid', width: 2.6, label: 'Today' },
+    forecast: { kind: 'dash', width: 2.4, label: 'Forecast' },
+    past: { kind: 'solid', width: 2.2, color: '#7d8a9e' },
+};
+
+// The day the Forecast chart shows runs from 3am to 3am (the fetcher's DAY_START_HOUR; day-history.json says it too),
+// so the late-night queue stays on its day.
+export const DAY_START_HOUR = 3;
+
+// The past days Forecast and history can set beside today; the chooser's choice is saved (lp.prefs compare).
+// `label` gets the weekday's name ("Last Saturday", "Typical Saturday").
+export const COMPARE = {
+    yesterday: { key: 'yesterday', label: () => 'Yesterday' },
+    last_week: { key: 'last_week', label: (wd) => `Last ${wd}` },
+    typical: { key: 'typical', label: (wd) => `Typical ${wd}` },
 };
 
 // Congestion level on whole minutes (classic site: <30 / 30-50 / >50).

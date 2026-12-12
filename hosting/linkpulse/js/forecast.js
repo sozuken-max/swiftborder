@@ -1,113 +1,108 @@
-// Forecast and history for your crossing: one "Today" card, then the past 7 days by hour (a sample until past days
-// are stored: history.js). Woodlands and Tuas get the same card from the same rules, and a part with no data is left
-// out rather than explained: the chart reaches back as far as the crossing's readings go (up to 6 h) and ahead as far
-// as its forecast or typical day goes (up to 5 h); the forecast line, the typical line, the quieter window and their
-// legend entries show only where there is data. Today Tuas has about 3 h of readings with a typical time for each,
-// and no forecast model (CROSSINGS[...].forecast).
-import { CROSSINGS } from './config.js';
-import { crossing, dataStatus, refreshCurve } from './data.js';
-import { fmtDur, clock, level } from './util.js';
-import { trendChart, chartWidth, bindCharts } from './charts.js';
-import { icon, crossingSwitch, dirSwitch } from './ui.js';
+// Forecast and history: both crossings, each on its own chart in one "Today" card, then the past 7 days by hour for
+// both in one card. Your crossing comes first; there is no Woodlands | Tuas switch.
+//
+// Today runs from 3am to 3am (data.js dayView), with three lines per crossing in the one line code every chart uses
+// (config.js LINE): today's readings so far (solid, the crossing's colour), the forecast where the crossing has one
+// (dashed, Woodlands up to 5.5 h ahead) and one past day to compare with (solid grey), picked with the chooser: yesterday, the same day last week
+// ("Last Saturday") or the typical day for this weekday ("Typical Saturday", the average of the last 4). The busy and
+// heavy lines are the guide to when it is quiet or not; nothing else picks a time for you.
+import { CROSSINGS, COMPARE, LINE } from './config.js';
+import { crossing, dataStatus, refreshCurve, dayView } from './data.js';
+import { esc, clock } from './util.js';
+import { trendChart, chartWidth, bindCharts, lineKey } from './charts.js';
+import { icon, dirSwitch } from './ui.js';
 import { historyCard, bindHistory } from './history.js';
-
-const HOUR = 3600000, MIN = 60000;
-const BACK_H = 6, AHEAD_H = 5;
-// Legend keys for the live and forecast lines, which take their level's colour on the chart; the typical day stays
-// a quiet grey so it never reads as a level.
-const INK = '#334155', TYPICAL = '#64748b';
 
 export function render(root, ctx) {
     const { state } = ctx;
-    const cKey = state.crossing;
-    const c = crossing(cKey, state.dir);
+    const order = [state.crossing, state.crossing === 'woodlands' ? 'tuas' : 'woodlands'];
+    const cs = order.map((k) => crossing(k, state.dir));
+    const views = cs.map((c) => dayView(c.key, state.dir, c.history));
+    const compare = COMPARE[state.compare] ? state.compare : 'typical';
     const st = dataStatus();
     const width = chartWidth(root);
-    const hist = historyCard(cKey, state.dir, width);
+    const hist = historyCard(cs.map((c, i) => ({ key: c.key, hours: views[i].hours, startHour: views[i].startHour })), state.dir, width);
 
-    // The title on its own row; under it the crossing at the left and the direction at the right, where the
-    // direction sits on every page.
     root.innerHTML = `
         <div class="page-head"><h2 class="page-title">Forecast and history</h2></div>
-        <div class="page-head page-row">
-            ${crossingSwitch(cKey, 'fc')}
-            ${dirSwitch(state.dir)}
-        </div>
-        ${today(c, st, width)}
+        <div class="page-head page-row">${dirSwitch(state.dir)}</div>
+        ${todayCard(cs, views, compare, st, width)}
         ${hist.html}`;
 
     bindCharts(root);
     bindHistory(root, hist);
-    root.querySelectorAll('[data-fc]').forEach((b) => b.addEventListener('click', () => ctx.set({ crossing: b.dataset.fc })));
-    root.querySelector('[data-retry]')?.addEventListener('click', () => { refreshCurve(); ctx.rerender(); });
+    root.querySelectorAll('[data-compare]').forEach((b) => b.addEventListener('click', () => ctx.set({ compare: b.dataset.compare })));
+    root.querySelectorAll('[data-retry]').forEach((b) => b.addEventListener('click', () => { refreshCurve(); ctx.rerender(); }));
 }
 
-// The quieter window: the forecast points within QUIET_MIN of the lowest in the next 5 h, as one run around it.
-// Null without a forecast; { isNow } when nothing ahead beats now.
-const QUIET_MIN = 3;
-function quieterWindow(c) {
-    if (!c.forecast.length || c.now == null) return null;
-    const pts = c.forecast;
-    const low = pts.reduce((a, b) => (b.min < a.min ? b : a));
-    if (low.min >= c.now - 1) return { isNow: true };
-    let i = pts.indexOf(low), j = i;
-    while (i > 0 && pts[i - 1].min <= low.min + QUIET_MIN) i--;
-    while (j < pts.length - 1 && pts[j + 1].min <= low.min + QUIET_MIN) j++;
-    const from = pts[i].t, to = pts[j].t;
-    const a = clock(from), z = clock(to);
-    const label = from === to ? `around ${a}` : `${a.slice(-2) === z.slice(-2) ? a.slice(0, -3) : a}–${z}`;
-    return { from, to, low: low.t, min: low.min, saves: c.now - low.min, label };
+const compareLabel = (key, weekday) => COMPARE[key].label(weekday);
+const DAY = 24 * 3600000, HALF_H = 30 * 60000;
+
+function todayCard(cs, views, compare, st, width) {
+    const weekday = views[0].weekday;
+    const name = compareLabel(compare, weekday);
+    const weeks = views.find((v) => v.weeks)?.weeks;
+    const anyForecast = cs.some((c) => c.forecast.length && c.now != null);
+    // The window is always 24 h wide, so the hours never squeeze. Most of the day it is 3am to 3am. From about 9:30pm
+    // the forecast (5.5 h) runs past 3am: the end moves on to its last point (to the half hour) and the start moves
+    // up by as much, dropping the quiet early morning first. Both charts share it, so they stay lined up.
+    const fcEnd = Math.max(0, ...cs.flatMap((c) => (c.now != null ? c.forecast.map((p) => p.t) : [])));
+    const t1 = Math.max(views[0].end, Math.ceil(fcEnd / HALF_H) * HALF_H);
+    const t0 = t1 - DAY;
+    const short = (t) => clock(t).replace(':00', '').replace(' AM', 'am').replace(' PM', 'pm');
+    const nextDay = new Date(views[0].end).toLocaleDateString('en-US', { weekday: 'long', timeZone: 'Asia/Singapore' });
+    const span = t0 > views[0].start ? `${weekday} ${short(t0)} to ${nextDay} ${short(t1)}` : `${weekday}, 3am to 3am`;
+    const chooser = `<div class="seg seg-compare" role="group" aria-label="Compare today with">
+        ${Object.keys(COMPARE).map((k) => `<button type="button" data-compare="${k}" aria-pressed="${k === compare}">${esc(compareLabel(k, weekday))}</button>`).join('')}</div>`;
+    const ink = '#334155';
+    const legend = [
+        `<span>${lineKey(LINE.today.kind, ink)}${LINE.today.label}</span>`,
+        anyForecast ? `<span>${lineKey(LINE.forecast.kind, ink)}${LINE.forecast.label}</span>` : '',
+        `<span>${lineKey(LINE.past.kind, LINE.past.color)}${esc(name)}${compare === 'typical' && weeks ? ` <small>(average of the last ${weeks})</small>` : ''}</span>`,
+    ].join('');
+
+    return `<section class="card fc-today">
+            <div class="card-head" style="margin-bottom:8px"><div class="card-title">Today <small>${esc(span)}</small></div></div>
+            ${chooser}
+            ${cs.map((c, i) => crossingChart(c, views[i], compare, name, st, width, t0, t1)).join('')}
+            <div class="legend">${legend}</div>
+        </section>`;
 }
 
-// "6 h back · 5 h ahead", "3 h back": the span the chart shows, to the nearest hour.
-function spanText(back, ahead) {
-    const h = (ms) => Math.max(1, Math.round(ms / HOUR));
-    return [`${h(back)} h back`, ahead > 30 * MIN ? `${h(ahead)} h ahead` : ''].filter(Boolean).join(' · ');
-}
-
-function today(c, st, width) {
-    const now = c.at || Date.now();
+// One crossing's chart: its name and colour, then today from 3am to 3am (its minutes now in the Now bubble).
+function crossingChart(c, v, compare, name, st, width, t0, t1) {
+    const color = CROSSINGS[c.key].color;
     const hasModel = !!CROSSINGS[c.key].forecast;
     const forecast = c.forecast.length && c.now != null ? [{ t: c.at, min: c.now }, ...c.forecast] : [];
-    const typical = [...c.typicalPast, ...c.typicalAhead];
+    const past = v.past[compare];
 
-    // How far back and ahead there is anything to draw, within 6 h back and 5 h ahead.
-    const first = c.history.find((p) => p.t >= now - BACK_H * HOUR)?.t ?? now - HOUR;
-    const lastAhead = Math.max(now, ...forecast.map((p) => p.t), ...c.typicalAhead.map((p) => p.t));
-    const t0 = Math.max(now - BACK_H * HOUR, Math.floor(first / HOUR) * HOUR);
-    const t1 = Math.min(now + AHEAD_H * HOUR, lastAhead > now ? lastAhead : now + 15 * MIN);
+    const series = [{ points: v.today, color, kind: LINE.today.kind, width: LINE.today.width, name: LINE.today.label }];
+    if (forecast.length) series.push({ points: forecast, color, kind: LINE.forecast.kind, width: LINE.forecast.width, name: LINE.forecast.label });
+    // The past day is drawn under today and the forecast, so where they meet the forecast stays on top.
+    if (past.length) series.push({ points: past, color: LINE.past.color, kind: LINE.past.kind, width: LINE.past.width, name, under: true });
+    const now = c.now != null && c.at >= v.start ? { t: c.at, min: c.now, color } : { t: Date.now() };
+    // Past 3am (a late-night forecast running on), a hairline and the next day's name mark where the day ends.
+    const dayBreak = t1 > v.end ? { t: v.end, label: new Date(v.end).toLocaleDateString('en-US', { weekday: 'short', timeZone: 'Asia/Singapore' }) } : null;
+    const chart = trendChart({ t0, t1, series, now, height: 210, width, tickEvery: 3, shadeAhead: forecast.length > 0, dayBreak });
 
-    // A forecast that is on its way says so (Woodlands); one the crossing does not have is simply not there.
+    // A forecast on its way says so (Woodlands); a past day the crossing has no readings for, too, as it was asked for.
     let status = '';
-    if (hasModel && !c.forecast.length && (st.curve === 'loading' || st.curve === 'warming')) {
+    // 'idle': the page's first draw, before the forecast is asked for; it is on its way, not failed.
+    if (hasModel && !c.forecast.length && (st.curve === 'idle' || st.curve === 'loading' || st.curve === 'warming')) {
         status = `<div class="warm"><span class="spinner"></span><div>
-            <b style="font-size:14px">${st.curve === 'warming' ? 'Waking the forecast model…' : 'Loading the forecast…'}</b>
-            <p class="card-note">${st.curve === 'warming' ? 'A cold start retrains the model first and can take one to two minutes. The rest of the app works meanwhile.' : ''}</p></div></div>`;
+            <b style="font-size:13px">${st.curve === 'warming' ? 'Waking the forecast model…' : 'Loading the forecast…'}</b>
+            ${st.curve === 'warming' ? '<p class="card-note">A cold start retrains the model first and can take one to two minutes.</p>' : ''}</div></div>`;
     } else if (hasModel && !c.forecast.length) {
         status = `<p class="card-note">The forecast did not load this time. <button type="button" class="link-btn" data-retry>${icon('refresh')}Try again</button></p>`;
     }
+    const missing = !past.length && !st.loading ? `<span class="fc-missing">No readings for ${esc(name.charAt(0).toLowerCase() + name.slice(1))}</span>` : '';
 
-    const q = quieterWindow(c);
-    const series = [{ points: c.history, color: INK, levelColor: true, kind: 'solid', area: true, name: 'Live' }];
-    if (forecast.length) series.push({ points: forecast, color: INK, levelColor: true, kind: 'dash', name: 'Forecast' });
-    if (typical.length) series.push({ points: typical, color: TYPICAL, kind: 'dot', width: 2.2, name: 'Typical' });
-    const windows = q && !q.isNow ? [{ from: q.from - 15 * MIN, to: q.to + 15 * MIN, title: 'Quiet window', sub: clock(q.low) }] : [];
-    const chart = trendChart({ t0, t1, series, windows, now: c.now != null ? { t: c.at, min: c.now } : null, height: 230, width, tickEvery: 2 });
-
-    // The window in words too, so it never depends on reading the chart.
-    const headline = !q ? '' : q.isNow
-        ? `<p class="fc-head"><b>Now is as quiet as it gets</b> in the next 5 hours: about <b class="lv-${level(c.now).key} lv-text">${fmtDur(c.now)}</b>.</p>`
-        : `<p class="fc-head">Quieter <b>${q.label}</b>: about <b class="lv-${level(q.min).key} lv-text">${fmtDur(q.min)}</b>, ${fmtDur(q.saves)} less than now.</p>`;
-    const legend = [
-        `<span><i style="--c:${INK}"></i>Live</span>`,
-        forecast.length ? `<span><i class="dash" style="--c:${INK}"></i>Forecast</span>` : '',
-        typical.length ? `<span><i class="dot" style="--c:${TYPICAL}"></i>Typical day</span>` : '',
-    ].join('');
-
-    return `<section class="card">
-            <div class="card-head" style="margin-bottom:2px"><div class="card-title">Today <small>${spanText(now - t0, t1 - now)}</small></div></div>
-            ${headline}${status}
+    return `<div class="fc-x">
+            <div class="fc-x-head">
+                <span class="fc-x-name" style="--c:${color}">${lineKey('solid', color, 1, 16)}${esc(c.short)}</span>
+                ${missing}
+            </div>
+            ${status}
             ${chart}
-            <div class="legend">${legend}</div>
-        </section>`;
+        </div>`;
 }

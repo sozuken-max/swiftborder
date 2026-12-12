@@ -245,13 +245,13 @@ function scatterHtml(trips) {
     svg += `<rect x="${x(7)}" y="${pt}" width="${x(9.5) - x(7)}" height="${H - pt - pb}" fill="#f59e0b" opacity=".08" rx="6"/><rect x="${x(17)}" y="${pt}" width="${x(20.5) - x(17)}" height="${H - pt - pb}" fill="#f59e0b" opacity=".08" rx="6"/>`;
     for (const t of trips) {
         const d = new Date(t.t), hr = sgtHour(t.t) + d.getUTCMinutes() / 60;
-        svg += `<circle cx="${x(hr)}" cy="${y(t.min)}" r="6" fill="${t.cKey === 'tuas' ? '#0284c7' : '#10b981'}" fill-opacity=".85" stroke="#fff" stroke-width="2"/>`;
+        svg += `<circle cx="${x(hr)}" cy="${y(t.min)}" r="6" fill="${CROSSINGS[t.cKey].color}" fill-opacity=".85" stroke="#fff" stroke-width="2"/>`;
     }
     svg += '</svg>';
     return `<section class="card">
         <div class="card-head" style="margin-bottom:6px"><div class="card-title">By time of day</div><span class="pill pill-sample">Sample</span></div>
         ${svg}
-        <div class="legend"><span><i style="--c:#10b981;border-top-width:6px;width:10px"></i>Woodlands</span><span><i style="--c:#0284c7;border-top-width:6px;width:10px"></i>Tuas</span><span>Shaded: usual peaks</span></div>
+        <div class="legend"><span class="lvkey"><b style="--c:${CROSSINGS.woodlands.color};border-radius:50%"></b>Woodlands</span><span class="lvkey"><b style="--c:${CROSSINGS.tuas.color};border-radius:50%"></b>Tuas</span><span>Shaded: usual peaks</span></div>
     </section>`;
 }
 
