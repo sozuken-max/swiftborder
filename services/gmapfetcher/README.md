@@ -528,6 +528,9 @@ are only in BigQuery, so with `HISTORY_ENABLED` each run (after the providers ha
   on its day and the chart never cuts through the evening peak's tail. At 1am on Sunday, today is still Saturday.
 - **Per crossing and direction:** `today` (every reading since today's 3am), `yesterday`, `last_week` (the same
   weekday a week ago), `typical` and `hours`. A point is `[minute of the day (0 = 3am), sec]`.
+- **Past days run on 6 h past their 3am end** (`OVERLAP_MIN`, `overlap_min` in the file): minutes from 1440 are the
+  next morning (yesterday's are today's early hours). Late in the evening the site's 5-hour forecast runs past 3am,
+  and the comparison line carries on under it instead of stopping. `today` and `hours` stay within the day.
 - **`typical`:** the same weekday over the last `HISTORY_TYPICAL_WEEKS` weeks (4; 1-8), on a 20-minute grid. Each
   day's readings in a bin are averaged first, so a day read every 5 minutes counts once like one read every 20, then
   the days; a bin needs half the weeks (rounded up) or it is left out. Points add the number of days averaged.

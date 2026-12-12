@@ -7,10 +7,10 @@
 //
 // For each crossing and direction:
 //   today       every real reading since today's 3am
-//   yesterday   every real reading of the day before
-//   last_week   every real reading of the same weekday a week ago
+//   yesterday   every real reading of the day before, and on for `overlapMin` (6 h) past its end
+//   last_week   every real reading of the same weekday a week ago, and on for `overlapMin` past its end
 //   typical     the same weekday over the last `weeks` weeks (4 unless HISTORY_TYPICAL_WEEKS says otherwise),
-//               averaged on a `binMin`-minute grid: each day's readings in a bin are averaged first, so a day read
+//               each with the same `overlapMin` past its end, averaged on a `binMin`-minute grid: each day's readings in a bin are averaged first, so a day read
 //               every 5 minutes counts once like a day read every 20, then the days are averaged. A bin needs
 //               `minDays` days, or it is left out (the chart then breaks the line rather than draw a one-day "average")
 //   hours       the 7 days before today, hour by hour (the mean of the hour's readings; null with none): the heat map
@@ -18,10 +18,16 @@
 // Only real readings: OK, a duration, not carried forward (carry.js). Nothing is interpolated. A point is
 // [minute of the day (0 = 3am), seconds]; typical points add the number of days averaged.
 //
+// Why the overlap: late in the evening the forecast (5 h) runs past 3am, and the chart goes on with it. A past day's
+// minutes from 1440 on are its next morning (yesterday's are today's early hours), so the comparison line carries on
+// under the forecast instead of stopping at 3am. The heat map's hours stay 24 a day.
+//
 // Which provider: the one the site shows for that crossing. Google Maps where it reads the route (Woodlands: the
 // forecast's label), otherwise TomTom through calibration.js (Tuas; no model covers it, so TomTom's own time).
 
 export const DAY_START_HOUR = 3;
+// How far a past day runs on past its 3am end: the forecast's 5 h, and an hour to spare.
+export const OVERLAP_MIN = 360;
 export const MAX_WEEKS = 8;
 const MIN_MS = 60000;
 const DAY_MS = 24 * 60 * MIN_MS;
@@ -71,33 +77,34 @@ const round1 = (v) => Math.round(v * 10) / 10;
 
 // rows: [{ t (SGT minute), route_id, sec }] from both tables (already calibrated where calibration applies), any order.
 // sources: historySources(). now: the run's SGT minute.
-export function buildDayHistory({ rows, sources, now, updatedAtSgt, weeks = 4, binMin = 20, minDays, startHour = DAY_START_HOUR }) {
+export function buildDayHistory({ rows, sources, now, updatedAtSgt, weeks = 4, binMin = 20, minDays, startHour = DAY_START_HOUR, overlapMin = OVERLAP_MIN }) {
   const need = minDays ?? Math.ceil(weeks / 2);
   const today = dayStart(now, startHour);
-  const startMs = startHour * 60 * MIN_MS;
   const typicalDays = Array.from({ length: weeks }, (_, k) => today - (k + 1) * 7 * DAY_MS);
   const hourDays = Array.from({ length: 7 }, (_, k) => today - (7 - k) * DAY_MS);
 
-  // route_id -> day start -> [[minute of day, sec], ...] in time order
+  // route_id -> [[wall-clock ms, sec], ...] in time order
   const byRoute = new Map();
   for (const r of rows || []) {
     if (r.sec == null || !Number.isFinite(Number(r.sec))) continue;
     const ms = parseMinute(r.t);
     if (!Number.isFinite(ms)) continue;
-    const day = Math.floor((ms - startMs) / DAY_MS) * DAY_MS + startMs;
-    const days = byRoute.get(r.route_id) ?? byRoute.set(r.route_id, new Map()).get(r.route_id);
-    const list = days.get(day) ?? days.set(day, []).get(day);
-    list.push([Math.round((ms - day) / MIN_MS), Math.round(Number(r.sec))]);
+    const list = byRoute.get(r.route_id) ?? byRoute.set(r.route_id, []).get(r.route_id);
+    list.push([ms, Math.round(Number(r.sec))]);
   }
-  for (const days of byRoute.values()) for (const list of days.values()) list.sort((a, b) => a[0] - b[0]);
+  for (const list of byRoute.values()) list.sort((a, b) => a[0] - b[0]);
 
-  const dayOf = (routeId, day) => ({ date: isoDate(day), points: byRoute.get(routeId)?.get(day) ?? [] });
+  // A day's readings from its 3am to `extraMin` past its end, as [minute of the day, sec].
+  const within = (routeId, day, extraMin = 0) => (byRoute.get(routeId) ?? [])
+    .filter(([ms]) => ms >= day && ms < day + DAY_MS + extraMin * MIN_MS)
+    .map(([ms, sec]) => [Math.round((ms - day) / MIN_MS), sec]);
+  const dayOf = (routeId, day, extraMin = 0) => ({ date: isoDate(day), points: within(routeId, day, extraMin) });
 
   // Bin k is centred on minute k * binMin (half a bin either side), so readings on the grid sit on their own bin.
   function typical(routeId) {
     const bins = new Map(); // k -> [sum of day means, days]
     for (const day of typicalDays) {
-      const pts = byRoute.get(routeId)?.get(day) ?? [];
+      const pts = within(routeId, day, overlapMin);
       const perDay = new Map(); // k -> [sum, n]
       for (const [m, sec] of pts) {
         const k = Math.floor((m + binMin / 2) / binMin);
@@ -110,7 +117,7 @@ export function buildDayHistory({ rows, sources, now, updatedAtSgt, weeks = 4, b
       }
     }
     const points = [...bins.entries()]
-      .filter(([k, [, d]]) => d >= need && k * binMin < 24 * 60)
+      .filter(([k, [, d]]) => d >= need && k * binMin < 24 * 60 + overlapMin)
       .sort((a, b) => a[0] - b[0])
       .map(([k, [sum, d]]) => [k * binMin, Math.round(sum / d), d]);
     return { dates: typicalDays.map(isoDate), points };
@@ -119,7 +126,7 @@ export function buildDayHistory({ rows, sources, now, updatedAtSgt, weeks = 4, b
   function hours(routeId) {
     return hourDays.map((day) => {
       const acc = Array.from({ length: 24 }, () => [0, 0]);
-      for (const [m, sec] of byRoute.get(routeId)?.get(day) ?? []) {
+      for (const [m, sec] of within(routeId, day)) {
         const h = Math.floor(m / 60);
         if (h >= 0 && h < 24) { acc[h][0] += sec; acc[h][1] += 1; }
       }
@@ -133,8 +140,8 @@ export function buildDayHistory({ rows, sources, now, updatedAtSgt, weeks = 4, b
     c.directions[s.direction] = {
       route_id: s.route_id,
       today: dayOf(s.route_id, today),
-      yesterday: dayOf(s.route_id, today - DAY_MS),
-      last_week: dayOf(s.route_id, today - 7 * DAY_MS),
+      yesterday: dayOf(s.route_id, today - DAY_MS, overlapMin),
+      last_week: dayOf(s.route_id, today - 7 * DAY_MS, overlapMin),
       typical: typical(s.route_id),
       hours: hours(s.route_id),
     };
@@ -144,12 +151,14 @@ export function buildDayHistory({ rows, sources, now, updatedAtSgt, weeks = 4, b
     version: 1,
     updated_at_sgt: updatedAtSgt,
     day_start_hour: startHour,
+    overlap_min: overlapMin,
     today: isoDate(today),
     weekday: WEEKDAYS[new Date(today).getUTCDay()],
     point_format: ['minute_of_day', 'sec'],
     typical: { weeks, bin_min: binMin, min_days: need, point_format: ['minute_of_day', 'sec', 'days'] },
     hours_format: 'sec[h] is the mean of the readings from day_start_hour + h to the next hour; null with none',
-    note: 'A day runs from day_start_hour SGT to the same hour the next morning and is named by the date it starts. '
+    note: 'A day runs from day_start_hour SGT to the same hour the next morning and is named by the date it starts; '
+      + 'yesterday, last_week and typical run on overlap_min past that end (minutes from 1440 are the next morning). '
       + 'Real readings only (status OK, not carried forward, never interpolated). Woodlands is Google Maps travel time, '
       + 'Tuas TomTom\'s (calibration.js); both are estimates for the road stretch, not measured crossings.',
     crossings,

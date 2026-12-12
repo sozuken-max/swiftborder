@@ -54,7 +54,8 @@ test('today, yesterday and last week are real readings by minute of the day', ()
   const w = h.crossings.woodlands.directions.SG_TO_MY;
   assert.equal(h.crossings.woodlands.provider, 'gmaps');
   assert.deepEqual(w.today, { date: '2026-12-12', points: [[0, 900], [680, 2400]] });
-  assert.deepEqual(w.yesterday, { date: '2026-12-11', points: [[300, 1500], [1420, 700]] });
+  // yesterday runs on 6 h past its end: today's 3am reading is its minute 1440; today's 14:20 is past that
+  assert.deepEqual(w.yesterday, { date: '2026-12-11', points: [[300, 1500], [1420, 700], [1440, 900]] });
   assert.deepEqual(w.last_week, { date: '2026-12-05', points: [[320, 1800]] });
   assert.deepEqual(h.crossings.tuas.directions.SG_TO_MY.today.points, [[360, 600]]);
 });
@@ -101,4 +102,22 @@ test('a direction with no rows still has every part, empty', () => {
   assert.deepEqual(t.today.points, []);
   assert.deepEqual(t.typical.points, []);
   assert.equal(t.hours.length, 7);
+});
+
+test('past days run on 6 h past 3am, so the comparison carries on under a late forecast', () => {
+  const rows = [
+    // Saturday 5 Dec's next morning (Sunday 6 Dec 05:00) is its minute 1560; 09:00 is past the 6 h
+    { t: '2026-12-06T05:00', route_id: 'w', sec: 1200 },
+    { t: '2026-12-06T09:00', route_id: 'w', sec: 9999 },
+    { t: '2026-11-29T05:00', route_id: 'w', sec: 1800 },
+  ];
+  const h = buildDayHistory({ rows, sources, now: '2026-12-13T01:00' });
+  const w = h.crossings.woodlands.directions.SG_TO_MY;
+  assert.equal(h.today, '2026-12-12');
+  assert.equal(h.overlap_min, 360);
+  assert.deepEqual(w.last_week.points, [[1560, 1200]]);
+  assert.deepEqual(w.typical.points, [[1560, 1500, 2]]);
+  // the heat map stays 24 hours a day: Sunday 6 Dec's 5am is its own row
+  assert.equal(w.hours.find((d) => d.date === '2026-12-06').sec[2], 1200);
+  assert.equal(w.hours.find((d) => d.date === '2026-12-05').sec.every((v) => v === null), true);
 });

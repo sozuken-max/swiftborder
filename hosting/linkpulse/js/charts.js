@@ -2,10 +2,10 @@
 // reference lines (30 busy, 50 heavy) on a neutral grid; no tinted background bands, which read as the chart's
 // own colour.
 //
-// One line code on every chart (config.js LINE): colour is the crossing (Woodlands blue, Tuas plum), the pattern is
-// what the line is: solid today, dashed the forecast, dotted a past day. The busy and heavy lines and the Now line are
-// thin solid grey, so dashes and dots only ever mean forecast and past day. Legends and the crosshair readout draw
-// their keys with the same patterns (lineKey).
+// One line code on every chart (config.js LINE): the crossing's own lines are in its colour (Woodlands blue, Tuas
+// plum), solid for today and dashed for the forecast, the only dashed line; a past day to compare with is solid grey.
+// The busy and heavy lines and the Now line are 1 px hairlines. Legends and the crosshair readout draw their keys as
+// a stretch of the same line (lineKey).
 import { monotonePath, hourLabel, fmtDur, clamp, clock } from './util.js';
 import { LEVEL } from './config.js';
 
@@ -17,8 +17,8 @@ const HOUR = 3600000;
 // Level colours for numbers and their keys (as the app's --lv tokens). Lines are never level-coloured.
 export const LV = { ok: '#16a34a', warn: '#d97706', danger: '#dc2626' };
 
-// The patterns, in px of stroke. A dot is a zero-length dash with a round cap.
-const DASH = { solid: '', dash: '7 5', dot: '0.01 5.5' };
+// The patterns, in px of stroke. Dashed is the forecast and nothing else.
+const DASH = { solid: '', dash: '7 5' };
 const dashAttr = (kind) => (DASH[kind] ? ` stroke-dasharray="${DASH[kind]}"` : '');
 
 // A legend or readout key: a short stretch of the line itself, in its pattern, colour and opacity.
@@ -76,11 +76,13 @@ export const levelLegend = () => `<span class="lvkey"><b style="--c:#22c55e"></b
 // Time-series chart with a "now" line. now: { t, min?, color? }; with a minute value it also gets a dot in `color`
 // (the crossing's) and (bubble) a "Now 32 min" bubble, the minutes in their level's colour. marks: [{ t, min, color,
 // label }] are dots with a direct label to their right, for charts that carry more than one crossing.
-// series: [{ points: [{ t, min }], color, kind: 'solid'|'dash'|'dot', width, opacity, name }] (config.js LINE); a
+// series: [{ points: [{ t, min }], color, kind: 'solid'|'dash', width, opacity, name }] (config.js LINE); a
 // named series shows in the crosshair readout (bindCharts); `under: true` draws a series beneath the others (a past
 // day, so the forecast stays on top where they cross).
 // shadeAhead: a faint neutral wash right of now, so where the forecast takes over reads at a glance.
-export function trendChart({ t0, t1, series, now, marks = [], width = 340, height = 170, futureNote = '', bubble = true, tickEvery, shadeAhead = false }) {
+// dayBreak: { t, label }: where the day ends inside the plot (3am, when a late forecast runs on), a hairline with the
+// next day's name at its top.
+export function trendChart({ t0, t1, series, now, marks = [], width = 340, height = 170, futureNote = '', bubble = true, tickEvery, shadeAhead = false, dayBreak = null }) {
     const hasBubble = bubble && now?.min != null;
     // padR leaves room for the threshold names ("busy", "heavy") right of the plot, clear of every line.
     const padL = 30, padR = 38, padB = 22;
@@ -104,6 +106,11 @@ export function trendChart({ t0, t1, series, now, marks = [], width = 340, heigh
     if (now && shadeAhead && now.t < t1) {
         const nx = clamp(x(now.t), padL, width - padR);
         out += `<rect class="ahead" x="${nx}" y="${padT}" width="${width - padR - nx}" height="${base - padT}" fill="#64748b" fill-opacity=".07"/>`;
+    }
+    if (dayBreak && dayBreak.t > t0 && dayBreak.t < t1) {
+        const bx = x(dayBreak.t);
+        out += `<line x1="${bx}" x2="${bx}" y1="${padT}" y2="${base}" stroke="#334155" stroke-opacity=".18" stroke-width="1"/>`;
+        out += `<text class="daybreak" x="${bx + 4}" y="${padT + 11}">${dayBreak.label}</text>`;
     }
     if (now && futureNote) {
         const nx = x(now.t);

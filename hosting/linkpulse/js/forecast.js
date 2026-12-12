@@ -2,8 +2,8 @@
 // both in one card. Your crossing comes first; there is no Woodlands | Tuas switch.
 //
 // Today runs from 3am to 3am (data.js dayView), with three lines per crossing in the one line code every chart uses
-// (config.js LINE): today's readings so far (solid), the forecast where the crossing has one (dashed, Woodlands up to
-// 5 h ahead) and one past day to compare with (dotted), picked with the chooser: yesterday, the same day last week
+// (config.js LINE): today's readings so far (solid, the crossing's colour), the forecast where the crossing has one
+// (dashed, Woodlands up to 5 h ahead) and one past day to compare with (solid grey), picked with the chooser: yesterday, the same day last week
 // ("Last Saturday") or the typical day for this weekday ("Typical Saturday", the average of the last 4). The busy and
 // heavy lines are the guide to when it is quiet or not; nothing else picks a time for you.
 import { CROSSINGS, COMPARE, LINE } from './config.js';
@@ -51,7 +51,7 @@ function todayCard(cs, views, compare, st, width) {
     const legend = [
         `<span>${lineKey(LINE.today.kind, ink)}${LINE.today.label}</span>`,
         anyForecast ? `<span>${lineKey(LINE.forecast.kind, ink)}${LINE.forecast.label}</span>` : '',
-        `<span>${lineKey(LINE.past.kind, ink, LINE.past.opacity)}${esc(name)}${compare === 'typical' && weeks ? ` <small>(average of the last ${weeks})</small>` : ''}</span>`,
+        `<span>${lineKey(LINE.past.kind, LINE.past.color)}${esc(name)}${compare === 'typical' && weeks ? ` <small>(average of the last ${weeks})</small>` : ''}</span>`,
     ].join('');
 
     return `<section class="card fc-today">
@@ -72,9 +72,11 @@ function crossingChart(c, v, compare, name, st, width, t1) {
     const series = [{ points: v.today, color, kind: LINE.today.kind, width: LINE.today.width, name: LINE.today.label }];
     if (forecast.length) series.push({ points: forecast, color, kind: LINE.forecast.kind, width: LINE.forecast.width, name: LINE.forecast.label });
     // The past day is drawn under today and the forecast, so where they meet the forecast stays on top.
-    if (past.length) series.push({ points: past, color, kind: LINE.past.kind, width: LINE.past.width, opacity: LINE.past.opacity, name, under: true });
+    if (past.length) series.push({ points: past, color: LINE.past.color, kind: LINE.past.kind, width: LINE.past.width, name, under: true });
     const now = c.now != null && c.at >= v.start ? { t: c.at, min: c.now, color } : { t: Date.now() };
-    const chart = trendChart({ t0: v.start, t1, series, now, height: 210, width, tickEvery: 3, shadeAhead: forecast.length > 0 });
+    // Past 3am (a late-night forecast running on), a hairline and the next day's name mark where the day ends.
+    const dayBreak = t1 > v.end ? { t: v.end, label: new Date(v.end).toLocaleDateString('en-US', { weekday: 'short', timeZone: 'Asia/Singapore' }) } : null;
+    const chart = trendChart({ t0: v.start, t1, series, now, height: 210, width, tickEvery: 3, shadeAhead: forecast.length > 0, dayBreak });
 
     // A forecast on its way says so (Woodlands); a past day the crossing has no readings for, too, as it was asked for.
     let status = '';

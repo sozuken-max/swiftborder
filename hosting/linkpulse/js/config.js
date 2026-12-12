@@ -135,13 +135,15 @@ export const CAMERA_HEADING = {
 };
 
 // What a line on a time chart is, the same on every chart and in every legend and readout (charts.js lineKey):
-// colour says which crossing (CROSSINGS[...].color), the pattern says what kind of line. Solid: today's readings.
-// Dashed: the forecast. Dotted: a past day to compare with (yesterday, the same day last week, or the typical day).
-// Nothing else on a chart is dashed or dotted: the busy and heavy lines and the Now line are thin solid grey.
+//   today     solid, in the crossing's colour (CROSSINGS[...].color): what was measured
+//   forecast  dashed, in the crossing's colour: the one dashed line on any chart
+//   past      solid grey, a little thinner: a past day to compare with (yesterday, the same day last week or the
+//             typical day), context behind the crossing's own lines. #7d8a9e is 3.5:1 on white, so it stays legible.
+// The busy and heavy lines and the Now line are hairlines (1 px, lighter), so they never read as a past day.
 export const LINE = {
     today: { kind: 'solid', width: 2.6, label: 'Today' },
     forecast: { kind: 'dash', width: 2.4, label: 'Forecast' },
-    past: { kind: 'dot', width: 2.6, opacity: 0.75 },
+    past: { kind: 'solid', width: 2.2, color: '#7d8a9e' },
 };
 
 // The day the Forecast chart shows runs from 3am to 3am (the fetcher's DAY_START_HOUR; day-history.json says it too),

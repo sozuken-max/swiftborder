@@ -409,6 +409,7 @@ html[data-dir="MY_TO_SG"] .dir-switch .dir-swap { transform: rotate(180deg); }
 .chart .bubble-t { font-size: 12px; fill: var(--ink); font-weight: 600; }
 .chart .bubble-t tspan.v { fill: var(--green); font-weight: 800; }
 .chart .soft { font-size: 10.5px; fill: var(--faint); font-weight: 600; }
+.chart .daybreak { font-size: 10.5px; fill: var(--muted); font-weight: 700; }
 .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 11.5px; color: var(--muted); font-weight: 600; margin-top: 8px; }
 .legend small { font-size: inherit; font-weight: 500; }
 /* A line's key (charts.js lineKey): a stretch of the line itself, so a pattern means the same in the key as on the chart. */
