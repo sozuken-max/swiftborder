@@ -2,7 +2,7 @@
 
 Repo and deploy changes that are not worth repeating in long-lived READMEs. For what is live in GCP, query project `swiftborder` and refresh [docs/inventory.md](docs/inventory.md).
 
-## 2026-12-13 (LinkPulse: axis labels from the first hour, map controls in the maps layout, equal arrow pieces, no method talk in app copy)
+## 2026-12-13 (LinkPulse: axis labels from the first hour, map controls in the maps layout, equal arrow pieces, smoothed past-day lines, no method talk in app copy)
 
 - Day-chart time axis: the 3-hourly labels are counted from the chart's first whole hour, so a 7am-to-7am chart reads 7am, 10am, 1pm, … 4am, 7am (it began at 9am before). The late-evening window snaps to the whole hour (it was the half hour), so the first and last ticks are always labelled (`charts.js`, `forecast.js`).
 - Map controls follow the usual maps layout: the crossing chips move up to the top left beside full screen (in full screen the direction chip joins that row, and on a phone up to 430 px wide the chips drop to their own row), the speed legend, the least used, sits at the bottom left, and the location button is a round 44 px button at the bottom right within thumb reach, with words only while locating or blocked. The map credit sits above it. On a 320 px phone the legend tightens to clear the button.
