@@ -2,6 +2,10 @@
 
 Repo and deploy changes that are not worth repeating in long-lived READMEs. For what is live in GCP, query project `swiftborder` and refresh [docs/inventory.md](docs/inventory.md).
 
+## 2026-12-13 (LinkPulse: new hero photos)
+
+- `hosting/linkpulse`: new destination photos behind the top of each section, both portrait (a highway through Johor's hills; Marina Bay Sands and the skyline), framed in the hero photo cropper artifact and set in `js/config.js` `PHOTO` (whole width; lighter shade on Johor, 0.26). They are `img/hero-my.webp` and `img/hero-sg.webp` (1000 × 1778, WebP), new names so no phone pairs a cached old photo with the new framing; `img/dir-*.webp` are removed. The desktop column's offsets are the phone framing scaled to its 640 px width. The Singapore file's name says it was generated with Gemini; the photos' source and licence are not otherwise recorded.
+
 ## 2026-12-13 (LinkPulse: axis labels from the first hour, map controls in the maps layout, equal arrow pieces, smoothed past-day lines, no method talk in app copy)
 
 - Day-chart time axis: the 3-hourly labels are counted from the chart's first whole hour, so a 7am-to-7am chart reads 7am, 10am, 1pm, … 4am, 7am (it began at 9am before). The late-evening window snaps to the whole hour (it was the half hour), so the first and last ticks are always labelled (`charts.js`, `forecast.js`).

@@ -121,8 +121,8 @@ html[data-dir="MY_TO_SG"] { --dir: #4f46e5; --dir-ink: #3730a3; --dir-soft: rgba
     transition: opacity .5s var(--ease);
 }
 /* Only the shown photo is fetched; the other one when the direction is switched. */
-html[data-dir="SG_TO_MY"] .photo-my { background-image: url(../img/dir-my.webp); opacity: 1; }
-html[data-dir="MY_TO_SG"] .photo-sg { background-image: url(../img/dir-sg.webp); opacity: 1; }
+html[data-dir="SG_TO_MY"] .photo-my { background-image: url(../img/hero-my.webp); opacity: 1; }
+html[data-dir="MY_TO_SG"] .photo-sg { background-image: url(../img/hero-sg.webp); opacity: 1; }
 .scene::after {
     content: '';
     position: absolute;

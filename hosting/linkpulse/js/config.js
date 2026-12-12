@@ -62,7 +62,7 @@ export const DIRS = {
     MY_TO_SG: { key: 'MY_TO_SG', short: 'MY → SG', label: 'To Singapore', toShort: 'SG', to: 'SG', flag: 'sg', theme: '#4f46e5', gmaps: 'jb_to_woodlands', photo: 'sg' },
 };
 
-// The overview's hero photo for each destination (css .scene; the files are img/dir-my.webp and img/dir-sg.webp).
+// The overview's hero photo for each destination (css .scene; the files are img/hero-my.webp and img/hero-sg.webp; a new photo takes a new file name, so no phone pairs a cached old photo with the new framing).
 // Paste the hero photo cropper's values here; nothing else needs to change.
 //   size    background width, % of the photo box's width
 //   x, y    offset of the photo's top-left corner, % of the box's width (cqw, 0 or negative), so every phone
@@ -72,8 +72,8 @@ export const DIRS = {
 //   fade    where the photo starts fading into the page, % of its height
 //   wide    x, y in px for the 640 px desktop column, where the photo is drawn larger
 export const PHOTO = {
-    my: { size: 103.81, x: -3.81, y: -32.47, height: 480, shade: 0.5, fade: 47, wide: { x: 0, y: -260 } },
-    sg: { size: 216.59, x: -87.67, y: -25.74, height: 440, shade: 0.4, fade: 80, wide: { x: -380, y: -60 } },
+    my: { size: 100, x: 0, y: -38.56, height: 480, shade: 0.26, fade: 56, wide: { x: 0, y: -247 } },
+    sg: { size: 100, x: 0, y: -65.31, height: 442, shade: 0.42, fade: 53, wide: { x: 0, y: -418 } },
 };
 
 // Crossings. `routes` maps a direction to its route id in the route feed. Woodlands minutes
