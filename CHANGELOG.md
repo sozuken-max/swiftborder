@@ -2,6 +2,10 @@
 
 Repo and deploy changes that are not worth repeating in long-lived READMEs. For what is live in GCP, query project `swiftborder` and refresh [docs/inventory.md](docs/inventory.md).
 
+## 2026-12-12 (gmapfetcher switches in cloudbuild.yaml)
+
+- `services/gmapfetcher/cloudbuild.yaml`: the Deploy step sets `GMAPS_ENABLED=true`, `TOMTOM_ENABLED=true`, `APPROACHES_ENABLED=true` and `FETCH_INTERVAL_MIN=20` with `--update-env-vars`, so the switches are in the repo and a change is a reviewed commit. The values match what the service was doing on 12 Dec 09:00 SGT, read from the public feeds (Google and TomTom both writing, readings 20 minutes apart); `APPROACHES_ENABLED` is new and turns on LinkPulse's approach roads (2 flow-tile calls a run). Variables not named, and the keys (Secret Manager), are left as they are on the service. A value set by hand on the service is now overwritten at the next deploy.
+
 ## 2026-12-12 (Approach roads to Woodlands on LinkPulse's map)
 
 - `gmapfetcher/` 1.10.0: with `APPROACHES_ENABLED` (off by default, so the deploy alone makes no calls), each run fetches 2 TomTom Traffic Flow vector tiles (zoom 11, km/h), decodes them (`flowtiles.js`, no new dependency) and keeps the stretches heading toward the checkpoint on the BKE (from just south of the KJE), the KJE, SLE and Mandai Road within 4 km of the BKE, Woodlands Road, Woodlands Centre Road and Turf Club Avenue, matched to LTA links in `approach-roads.json` (built by `tools/build_approach_roads.py`). It writes `gs://swiftborder-public/approaches-tomtom.json` and never fails the run. Tiles have their own TomTom allowance (200,000 a month free); 2 a run is 4,464 a month at 20-minute runs, 8,928 at 10. Two is the least at any usable zoom: zooms 0-10 all have a tile edge at latitude 1.4061, and one zoom 9 tile lost the KJE and most of the BKE. Tests: `test/flowtiles.test.js` (hand-built tiles; the reference roads must stay inside the two tiles). Checked on real tiles fetched 12 Dec 01:31-01:49 SGT: matched lengths within 10% of LTA's for the BKE, KJE, SLE and Woodlands Road; 77% of the 4.8 km shared with the route had the route's colour (zoom 12 tiles).

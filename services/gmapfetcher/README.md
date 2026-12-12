@@ -420,7 +420,13 @@ the 4.8 km both cover (BKE from Mandai Road to the checkpoint), 77% of the lengt
 reading 01:20, tiles 01:33 SGT, 12 Dec); the tiles showed a queue in the checkpoint lane starting about 1 km
 before the route's. LinkPulse draws the approaches under the route, so on the route's own stretch its colours show.
 
-## Configuration (names only; values live in Cloud Run)
+## Configuration
+
+The switches are set by the deploy, from [`cloudbuild.yaml`](cloudbuild.yaml) (`--update-env-vars` in the Deploy
+step): `GMAPS_ENABLED`, `TOMTOM_ENABLED`, `APPROACHES_ENABLED` and `FETCH_INTERVAL_MIN`. To change one, change that
+line and merge; the next build sets it. A value set by hand on the service is overwritten at the next deploy, so
+do not. Keys live in Secret Manager and on the service, never in the repo. Everything else keeps its default below
+or the value on the service (`--update-env-vars` leaves variables it does not name alone).
 
 | Env var | Default |
 | --- | --- |
@@ -443,8 +449,8 @@ Cloud Build trigger `rmgpgab-gmap-woodlands-fetcher-asia-southeast1-sozuken-max-
 [`cloudbuild.yaml`](cloudbuild.yaml). Push to `^main$` with included files `services/gmapfetcher/**`
 (ignoring `README.md` and `test/**`):
 step `Test` runs `node --test`, `Buildpack` builds `--path=services/gmapfetcher` with function target
-`fetchTravelTimes`, and `Deploy` runs `gcloud run services update` with the new image. Env vars and
-other service settings carry over. `engines.node` in `package.json` pins Node.js 22; without it the
+`fetchTravelTimes`, and `Deploy` runs `gcloud run services update` with the new image and the switches in
+`--update-env-vars` (see Configuration). Other env vars, secrets and service settings carry over. `engines.node` in `package.json` pins Node.js 22; without it the
 buildpack picks the latest Node.
 
 First build `9f1684b1-e1d3-4a94-9e16-082aa3009bf9` (commit `5ed2f4d`) succeeded on

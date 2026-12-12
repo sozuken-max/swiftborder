@@ -1,7 +1,9 @@
 # CI/CD for Cloud Run service gmap-woodlands-fetcher (services/gmapfetcher/): test, buildpack build + publish, deploy.
 # Trigger 33e4b77e runs this on a push to ^main$ that touches services/gmapfetcher/ runtime files.
-# Env vars (GOOGLE_MAPS_API_KEY, BQ_*, SNAPSHOT_*) stay on the Cloud Run service; `services update --image`
-# leaves them untouched. `engines.node` in package.json pins Node.js 22.
+# Non-secret switches live here (Deploy, --update-env-vars), so a change is a reviewed commit: each deploy sets
+# exactly these and leaves every other variable on the service as it is. Keys stay in Secret Manager / on the
+# service (GOOGLE_MAPS_API_KEY, TOMTOM_API_KEY) and are never written here; BQ_* and SNAPSHOT_* keep their
+# defaults or the service's values. `engines.node` in package.json pins Node.js 22.
 
 steps:
   - id: Test
@@ -40,6 +42,10 @@ steps:
       - --region=$_DEPLOY_REGION
       - --image=$_AR_HOSTNAME/$_AR_PROJECT_ID/$_AR_REPOSITORY/$REPO_NAME/$_SERVICE_NAME:$COMMIT_SHA
       - --labels=managed-by=gcp-cloud-build-deploy-cloud-run,commit-sha=$COMMIT_SHA,gcb-build-id=$BUILD_ID,gcb-trigger-id=$_TRIGGER_ID
+      # The switches. FETCH_INTERVAL_MIN must match the Cloud Scheduler job Gmap-Woodlands (every 20 min: the
+      # public feeds read 20 minutes apart on 2026-12-12). APPROACHES_ENABLED: LinkPulse's approach roads, 2
+      # TomTom flow-tile calls a run (README, "Approach roads").
+      - --update-env-vars=GMAPS_ENABLED=true,TOMTOM_ENABLED=true,APPROACHES_ENABLED=true,FETCH_INTERVAL_MIN=20
       - --quiet
 
 substitutions:
