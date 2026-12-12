@@ -2,6 +2,10 @@
 
 Repo and deploy changes that are not worth repeating in long-lived READMEs. For what is live in GCP, query project `swiftborder` and refresh [docs/inventory.md](docs/inventory.md).
 
+## 2026-12-12 (Tuas to Johor ends past the toll plaza)
+
+- `gmapfetcher/` 1.11.0: `tuas_sg_to_my` (TomTom only) ends at 1.384259, 103.592928, just past the toll plaza after Sultan Abu Bakar CIQ, instead of just after the CIQ: cars squeeze through the plaza's booths and that delay now counts in the Tuas SG → MY time. OSRM snaps the point 5 m away and gives 9,789 m (+681 m), now `tomtom_expected_m`. From this change Tuas SG → MY times and lengths are not comparable with earlier readings. The off-route test's Tuas Circus loop readings move by the same 681 m (11,432-11,679 m, still flagged).
+
 ## 2026-12-12 (gmapfetcher build fix: Node.js, not Python)
 
 - Cloud Build `21e28a42` (commit `3c3406c`, #96) and the #95 build failed at Buildpack and deployed nothing: `services/gmapfetcher/tools/build_approach_roads.py` made the buildpack detect a Python app ("missing main.py"). The live service stayed on the revision before #95, so 1.10.0 and the `cloudbuild.yaml` switches never went live. The script moves to `scripts/build_approach_roads.py`, and the Buildpack step passes `GOOGLE_RUNTIME=nodejs` so a stray file cannot change the language again. `approach-roads.json` is rebuilt only for its `about` text (same links).

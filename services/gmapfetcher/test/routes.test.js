@@ -66,7 +66,10 @@ test('2026-12-07 TomTom readings: on-road lengths pass; the Tuas Circus loop and
   for (const m of [8589, 8610]) assert.equal(check('mandai_to_shell_jb', m), 'OFF_ROUTE', `${m}`);
   for (const m of [6610, 6611]) assert.equal(check('jb_to_woodlands', m), 'OK');
   for (const m of [9360, 9815]) assert.equal(check('tuas_my_to_sg', m), 'OK');
-  for (const m of [10751, 10998]) assert.equal(check('tuas_sg_to_my', m), 'OFF_ROUTE');
+  // The Tuas Circus loop read 10,751-10,998 m to the old end; to the end past the toll plaza (+681 m) it is
+  // about 11,432-11,679 m, still outside 9,789 m + 15%. A straight run (OSRM 9,789 m) passes.
+  for (const m of [11432, 11679]) assert.equal(check('tuas_sg_to_my', m), 'OFF_ROUTE');
+  assert.equal(check('tuas_sg_to_my', 9789), 'OK');
   assert.equal(check('mandai_to_shell_jb', 45000), 'OFF_ROUTE'); // via Tuas
   assert.equal(check('jb_to_woodlands', 8453), 'OFF_ROUTE'); // pre-1.4.1 wrong carriageway
 });
