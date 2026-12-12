@@ -3,11 +3,11 @@ import { Client } from '@googlemaps/google-maps-services-js';
 import { BigQuery } from '@google-cloud/bigquery';
 import { Storage } from '@google-cloud/storage';
 import { fillCalibrated, fillMidpoints } from './snapshot.js';
-import { CARRY_TAG, carryForward, parseFlag, parseInterval, toSgtParts } from './carry.js';
+import { CARRY_TAG, carryForward, insertWithFallback, parseFlag, parseInterval, toSgtParts } from './carry.js';
 import { RAW_COLUMNS, applyTomTomResponse, flagOffRoute, tomtomDestination, tomtomRawColumns, tomtomUrl } from './tomtom.js';
 import { routesFor } from './routes.js';
 import { buildRouteMap, parseHours } from './routemap.js';
-import { calibrationInfo, calibratePoint, makeCalibrator } from './calibration.js';
+import { CALIBRATION_COLUMNS, annotateRows, calibrationInfo, calibratePoint, makeCalibrator } from './calibration.js';
 import { makeModelLoader, parseModel } from './modelsource.js';
 import { readFileSync } from 'node:fs';
 import { APPROACH_TILES, approachSpeeds, buildApproaches, decodeTile, flowTileUrl } from './flowtiles.js';
@@ -196,8 +196,9 @@ const PROVIDERS = [
     // keeps TomTom's reply as sent.
     calibrate: true,
     routeMapObject: ROUTE_MAP_OBJECT,
-    // Added in 1.6.0: left out of carried-forward copies, and dropped (with a warning) if the table lacks them.
-    rawColumns: RAW_COLUMNS,
+    // Added in 1.6.0 (raw reply) and 1.13.0 (calibrated_sec, calibration_id): left out of carried-forward copies,
+    // and dropped (with a warning) if the table lacks them.
+    rawColumns: [...RAW_COLUMNS, ...CALIBRATION_COLUMNS],
   },
 ];
 
@@ -297,19 +298,28 @@ async function writeRouteMap(observedAt, routes, table, object, hours, calibrato
   return rows.length;
 }
 
-// Insert rows; if BigQuery rejects them only because the table lacks columns in `optionalColumns`
-// ("no such field"), insert them again without those columns, so a schema step done late loses no readings.
-// insertAll writes nothing when a row is rejected, so the retry cannot duplicate rows.
-async function insertRows(table, rows, optionalColumns, name) {
-  try {
-    await table.insert(rows);
-  } catch (err) {
-    const detail = err?.errors ? JSON.stringify(err.errors) : '';
-    if (!optionalColumns?.length || !/no such field/i.test(detail)) throw err;
-    console.warn(`[${name}] table lacks the 1.6.0 columns, inserting without them:`, detail.slice(0, 500));
-    const strip = (r) => Object.fromEntries(Object.entries(r).filter(([k]) => !optionalColumns.includes(k)));
-    await table.insert(rows.map(strip));
-  }
+// The last 200 minutes of real readings before `before` on the model's routes: the history annotateRows needs for
+// the new readings (the model looks back 160 minutes from the reading's bin).
+async function queryRecentReadings(table, before, routeIds) {
+  const query = `
+    SELECT
+      FORMAT_DATETIME('%Y-%m-%dT%H:%M', observed_at_sgt) AS t,
+      route_id,
+      duration_in_traffic_sec AS sec,
+      distance_m
+    FROM \`${BQ_DATASET}.${table}\`
+    WHERE observed_date_sgt >= DATE_SUB(CURRENT_DATE('Asia/Singapore'), INTERVAL 1 DAY)
+      AND observed_at >= TIMESTAMP_SUB(@before, INTERVAL 200 MINUTE)
+      AND observed_at < @before
+      AND status = 'OK'
+      AND duration_in_traffic_sec IS NOT NULL
+      AND NOT STARTS_WITH(IFNULL(error_message, ''), '${CARRY_TAG}')
+      AND route_id IN UNNEST(@routes)
+  `;
+  const [rows] = await bigquery.query({
+    query, location: BQ_LOCATION, params: { before: bigquery.timestamp(before), routes: routeIds },
+  });
+  return rows;
 }
 
 // One provider's run: fetch its routes, insert into its table, rebuild its snapshot.
@@ -317,22 +327,6 @@ async function insertRows(table, rows, optionalColumns, name) {
 async function runProvider(p, observedAt) {
   if (!p.key) return { error: `${p.keyVar} not set` };
 
-  const rows = await Promise.all(p.routes.map((r) => p.fetchRoute(r, observedAt)));
-  const carried = carryForward(rows, FETCH_INTERVAL_MIN, p.rawColumns);
-
-  const table = bigquery.dataset(BQ_DATASET).table(p.table);
-  try {
-    await insertRows(table, [...rows, ...carried], p.rawColumns, p.name);
-  } catch (err) {
-    const detail = err?.errors
-      ? JSON.stringify(err.errors).slice(0, 2000)
-      : String(err?.message || err);
-    console.error(`[${p.name}] BigQuery insert failed:`, detail);
-    return { error: 'bigquery_insert_failed', detail };
-  }
-
-  // A snapshot failure must not fail the run: the data is already safely in
-  // BigQuery and the next scheduled run regenerates the file from scratch.
   // The calibration model (TomTom only): the bucket copy if asked for and usable, else the bundled one.
   let model = null;
   let calibrationSource = null;
@@ -345,6 +339,39 @@ async function runProvider(p, observedAt) {
     }
   }
 
+  let rows = await Promise.all(p.routes.map((r) => p.fetchRoute(r, observedAt)));
+  // The model's estimate goes beside TomTom's raw reply (calibrated_sec); the raw columns are never changed. A
+  // failed history query leaves the estimate null and never holds up the readings.
+  if (p.calibrate) {
+    let history = [];
+    let rowModel = model;
+    if (model) {
+      try {
+        history = await queryRecentReadings(p.table, observedAt, Object.keys(model.routes));
+      } catch (err) {
+        rowModel = null; // without history the estimate would differ from the snapshot's: store none
+        console.error(`[${p.name}] history for calibrated_sec failed:`, String(err?.message || err).slice(0, 500));
+      }
+    }
+    rows = annotateRows(rows, history, rowModel);
+  }
+  const carried = carryForward(rows, FETCH_INTERVAL_MIN, p.rawColumns);
+
+  const table = bigquery.dataset(BQ_DATASET).table(p.table);
+  let droppedColumns = [];
+  try {
+    droppedColumns = await insertWithFallback((batch) => table.insert(batch), [...rows, ...carried], p.rawColumns,
+      (msg) => console.warn(`[${p.name}] ${msg}`));
+  } catch (err) {
+    const detail = err?.errors
+      ? JSON.stringify(err.errors).slice(0, 2000)
+      : String(err?.message || err);
+    console.error(`[${p.name}] BigQuery insert failed:`, detail);
+    return { error: 'bigquery_insert_failed', detail };
+  }
+
+  // A snapshot failure must not fail the run: the data is already safely in
+  // BigQuery and the next scheduled run regenerates the file from scratch.
   let snapshotPoints = null;
   let snapshotError = null;
   let calibrator = null;
@@ -373,7 +400,13 @@ async function runProvider(p, observedAt) {
     carried_forward: carried.length,
     snapshot_points: snapshotPoints,
     snapshot_error: snapshotError,
-    ...(p.calibrate ? { calibration: { id: calibrationInfo(calibrator).id, source: calibrationSource, error: calibrationError } } : {}),
+    ...(p.calibrate ? { calibration: {
+      id: calibrationInfo(calibrator).id,
+      source: calibrationSource,
+      error: calibrationError,
+      calibrated_rows: rows.filter((r) => r.calibrated_sec != null).length,
+    } } : {}),
+    ...(droppedColumns.length ? { dropped_columns: droppedColumns } : {}),
     ...(p.routeMapObject ? { route_map_readings: routeMapReadings, route_map_error: routeMapError } : {}),
     rows: rows.map((r) => ({
       route_id: r.route_id,
@@ -381,6 +414,7 @@ async function runProvider(p, observedAt) {
       distance_m: r.distance_m,
       duration_in_traffic_sec: r.duration_in_traffic_sec,
       speed_kmh: r.speed_kmh,
+      ...(r.calibrated_sec !== undefined ? { calibrated_sec: r.calibrated_sec } : {}),
     })),
     ...(p.rawColumns ? { raw: rows.map((r) => ({
       route_id: r.route_id,

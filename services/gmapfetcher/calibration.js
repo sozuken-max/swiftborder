@@ -289,3 +289,28 @@ export function calibratePoint(routeId, [t, sec, kmh], cal = null) {
   const f = sec > 0 && c > 0 ? sec / c : 1; // the route's average speed: same distance, different time
   return [t, c, kmh == null ? null : round2(kmh * f)];
 }
+
+// The two BigQuery columns (causeway.travel_times_tomtom) that keep the model's estimate beside TomTom's raw reply,
+// so its history can be scored against Google later. Raw columns are never changed. Schema:
+// bq/travel_times_tomtom_calibration_columns.json.
+export const CALIBRATION_COLUMNS = ['calibrated_sec', 'calibration_id'];
+
+// New BigQuery rows (before insert) -> the same rows with calibrated_sec (whole seconds) and calibration_id (the
+// model's id) on each real reading the model covers, null elsewhere. `history`: the earlier real readings
+// [{ route_id, t, sec, distance_m }] (the last 3 hours is enough); the new readings are added to it, so the value
+// is the one the snapshot shows for the same reading.
+export function annotateRows(rows, history, model) {
+  const real = (r) => r.status === 'OK' && r.duration_in_traffic_sec != null;
+  const cal = model
+    ? makeCalibrator(model, [
+      ...(history || []),
+      ...rows.filter(real).map((r) => ({
+        route_id: r.route_id, t: r.observed_at_sgt, sec: r.duration_in_traffic_sec, distance_m: r.distance_m,
+      })),
+    ])
+    : null;
+  return rows.map((r) => {
+    const sec = cal && real(r) ? cal.sec(r.route_id, r.observed_at_sgt) : null;
+    return { ...r, calibrated_sec: sec, calibration_id: sec == null ? null : model.id };
+  });
+}

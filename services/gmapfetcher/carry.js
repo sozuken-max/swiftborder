@@ -60,3 +60,27 @@ export function carryForward(rows, intervalMin, dropColumns = []) {
   }
   return out;
 }
+
+// Insert rows with `insert(rows)`. If BigQuery rejects them because the table lacks some of `optionalColumns`
+// ("no such field: <name>"), insert them again without the columns it names (all of them if it names none), up to
+// once per optional column, so a schema step done late loses only those columns, never the readings. insertAll
+// writes nothing when a row is rejected, so a retry cannot duplicate rows. Returns the columns that were dropped.
+export async function insertWithFallback(insert, rows, optionalColumns = [], warn = () => {}) {
+  let drop = [];
+  for (let attempt = 0; ; attempt++) {
+    const batch = drop.length
+      ? rows.map((r) => Object.fromEntries(Object.entries(r).filter(([k]) => !drop.includes(k))))
+      : rows;
+    try {
+      await insert(batch);
+      return drop;
+    } catch (err) {
+      const detail = err?.errors ? JSON.stringify(err.errors) : '';
+      const left = optionalColumns.filter((c) => !drop.includes(c));
+      if (!left.length || attempt >= optionalColumns.length || !/no such field/i.test(detail)) throw err;
+      const named = left.filter((c) => new RegExp(`no such field:?\\s*${c}\\b`, 'i').test(detail));
+      drop = [...drop, ...(named.length ? named : left)];
+      warn(`table lacks ${drop.join(', ')}; inserting without ${drop.length === 1 ? 'it' : 'them'}: ${detail.slice(0, 300)}`);
+    }
+  }
+}

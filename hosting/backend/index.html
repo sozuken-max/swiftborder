@@ -25,12 +25,13 @@
             --accent: #00f2fe;
             --warn: #fbb315;
             --empty: #161f2d;
-            /* Categorical slots 1-4, dark steps, validated on #111827 (dataviz validator: all checks pass).
-               Fixed per crossing x direction, never by rank. */
+            /* Categorical, dark steps, validated all-pairs on #111827 (dataviz validator: all checks pass).
+               One direction is on screen at a time, so the four colours name the source and are the same
+               in both directions: Woodlands Google, Woodlands TomTom, Woodlands TomTom calibrated, Tuas. */
             --s1: #338ced;
             --s2: #e76624;
             --s3: #00a888;
-            --s4: #d28e05;
+            --s4: #a04090;
             --font-heading: 'Outfit', system-ui, -apple-system, "Segoe UI", sans-serif;
             --font-body: 'Plus Jakarta Sans', system-ui, -apple-system, "Segoe UI", sans-serif;
         }
@@ -125,7 +126,7 @@
     <header>
         <div class="wrap">
             <h1>Swift<span>Border</span> · Backend data</h1>
-            <div class="sub">Travel times from BigQuery <code>causeway.travel_times</code> (Google) and <code>causeway.travel_times_tomtom</code> (TomTom), by SGT time of day.</div>
+            <div class="sub">Travel times from BigQuery <code>causeway.travel_times</code> (Google) and <code>causeway.travel_times_tomtom</code> (TomTom raw, and its calibrated column), by SGT time of day.</div>
             <button class="btn lock" id="lock" type="button">Lock</button>
         </div>
     </header>
@@ -165,21 +166,22 @@
                 <span class="lbl">Crossing</span>
                 <div class="row" id="crossings">
                     <button class="chip" data-v="woodlands" aria-pressed="true">Woodlands</button>
-                    <button class="chip" data-v="tuas" aria-pressed="true">Tuas</button>
+                    <button class="chip" data-v="tuas" aria-pressed="true"><i class="key" style="background:var(--s4)"></i>Tuas</button>
                 </div>
             </div>
             <div class="f">
                 <span class="lbl">Direction</span>
-                <div class="row" id="directions">
-                    <button class="chip" data-v="SG_TO_MY" aria-pressed="true">To Johor</button>
-                    <button class="chip" data-v="MY_TO_SG" aria-pressed="true">To Singapore</button>
+                <div class="seg" id="directions" role="group" aria-label="Direction (one at a time)">
+                    <button type="button" data-v="SG_TO_MY" aria-pressed="true">To Johor</button>
+                    <button type="button" data-v="MY_TO_SG" aria-pressed="false">To Singapore</button>
                 </div>
             </div>
             <div class="f">
                 <span class="lbl">Woodlands source</span>
-                <div class="row" id="wsource" role="group" aria-label="Woodlands source (pick both to overlay)">
-                    <button class="chip" data-v="gmaps" aria-pressed="true">Google</button>
-                    <button class="chip" data-v="tomtom" aria-pressed="true">TomTom</button>
+                <div class="row" id="wsource" role="group" aria-label="Woodlands source (pick any to overlay)">
+                    <button class="chip" data-v="gmaps" aria-pressed="true"><i class="key" style="background:var(--s1)"></i>Google</button>
+                    <button class="chip" data-v="tomtom" aria-pressed="true"><i class="key" style="background:var(--s2)"></i>TomTom</button>
+                    <button class="chip" data-v="tomtom_cal" aria-pressed="true"><i class="key" style="background:var(--s3)"></i>TomTom calibrated</button>
                 </div>
             </div>
             <div class="f">
@@ -272,8 +274,11 @@
         <footer>
             Route travel times (<code>duration_in_traffic_sec</code>) from Google Maps or TomTom, not measured crossing times. Google covers
             Woodlands only; Tuas is TomTom only (logged from 7 Dec 2026). Google and TomTom are not interchangeable, so compare Woodlands with
-            Tuas on TomTom. Each value is the mean of real readings in that slot; carried-forward copies are excluded. A data view, not a
-            forecast or an error metric. Source: <code>forecast-api ?history=daily</code>.
+            Tuas on TomTom. <b>TomTom calibrated</b> is the TomTom -&gt; Google model's estimate of the Google time, stored by the fetcher
+            beside each raw Woodlands reading from the day the column was added (no backfill); raw TomTom is unchanged. The "vs Google"
+            column compares a TomTom series with Google over the 10-minute slots where both have a reading. Each value is the mean of real
+            readings in that slot; carried-forward copies are excluded. A data view, not a forecast or an error metric. Source:
+            <code>forecast-api ?history=daily</code>.
         </footer>
     </main>
 
@@ -286,16 +291,20 @@
         const DOW_ORDER = [1, 2, 3, 4, 5, 6, 0];
         const DAY_FILTERS = { all: [0, 1, 2, 3, 4, 5, 6], weekdays: [1, 2, 3, 4, 5], weekends: [0, 6] };
 
-        // Crossing x direction x source. Colour follows the series, never its position in the list.
-        // Woodlands has Google and TomTom; Tuas is TomTom only. Both Woodlands sources can be on at once.
-        const ENTITIES = [
-            { id: 'woodlands:SG_TO_MY:gmaps', crossing: 'woodlands', direction: 'SG_TO_MY', provider: 'gmaps', route: 'mandai_to_shell_jb', label: 'Woodlands · To Johor', color: '#338ced' },
-            { id: 'woodlands:SG_TO_MY:tomtom', crossing: 'woodlands', direction: 'SG_TO_MY', provider: 'tomtom', route: 'mandai_to_shell_jb', label: 'Woodlands · To Johor', color: '#a77cf2' },
-            { id: 'woodlands:MY_TO_SG:gmaps', crossing: 'woodlands', direction: 'MY_TO_SG', provider: 'gmaps', route: 'jb_to_woodlands', label: 'Woodlands · To Singapore', color: '#e76624' },
-            { id: 'woodlands:MY_TO_SG:tomtom', crossing: 'woodlands', direction: 'MY_TO_SG', provider: 'tomtom', route: 'jb_to_woodlands', label: 'Woodlands · To Singapore', color: '#e5508f' },
-            { id: 'tuas:SG_TO_MY:tomtom', crossing: 'tuas', direction: 'SG_TO_MY', provider: 'tomtom', route: 'tuas_sg_to_my', label: 'Tuas · To Johor', color: '#00a888' },
-            { id: 'tuas:MY_TO_SG:tomtom', crossing: 'tuas', direction: 'MY_TO_SG', provider: 'tomtom', route: 'tuas_my_to_sg', label: 'Tuas · To Singapore', color: '#d28e05' },
-        ];
+        // Crossing x direction x source. Colour follows the source, never its position in the list, and is
+        // the same in both directions: only one direction is drawn at a time.
+        // Woodlands has Google, raw TomTom and calibrated TomTom; Tuas is TomTom only (raw).
+        const C = { gmaps: '#338ced', tomtom: '#e76624', tomtom_cal: '#00a888', tuas: '#a04090' };
+        const WROUTE = { SG_TO_MY: 'mandai_to_shell_jb', MY_TO_SG: 'jb_to_woodlands' };
+        const TROUTE = { SG_TO_MY: 'tuas_sg_to_my', MY_TO_SG: 'tuas_my_to_sg' };
+        const DIR_LABEL = { SG_TO_MY: 'To Johor', MY_TO_SG: 'To Singapore' };
+        const ENTITIES = ['SG_TO_MY', 'MY_TO_SG'].flatMap((direction) => [
+            ...['gmaps', 'tomtom', 'tomtom_cal'].map((provider) => ({
+                id: `woodlands:${direction}:${provider}`, crossing: 'woodlands', direction, provider,
+                route: WROUTE[direction], label: `Woodlands · ${DIR_LABEL[direction]}`, color: C[provider],
+            })),
+            { id: `tuas:${direction}:tomtom`, crossing: 'tuas', direction, provider: 'tomtom', route: TROUTE[direction], label: `Tuas · ${DIR_LABEL[direction]}`, color: C.tuas },
+        ]);
         // Sequential blue, dark (low, recedes into the surface) to light (high).
         const HEAT_RAMP = ['#0e3d7e', '#1757ac', '#2370cd', '#338ced', '#6aabf1', '#9dc8f7', '#cce3fd'];
 
@@ -303,8 +312,8 @@
         const state = {
             data: null,
             crossings: new Set(['woodlands', 'tuas']),
-            directions: new Set(['SG_TO_MY', 'MY_TO_SG']),
-            wsources: new Set(['gmaps', 'tomtom']),
+            direction: ['SG_TO_MY', 'MY_TO_SG'].includes(params.get('dir')) ? params.get('dir') : 'SG_TO_MY',
+            wsources: new Set(['gmaps', 'tomtom', 'tomtom_cal']),
         };
 
         // ── dates (all date strings are SGT calendar days, YYYY-MM-DD) ─────────────────
@@ -369,7 +378,7 @@
         // ── selection ─────────────────────────────────────────────────────────────────
         const providerFor = (e) => e.provider;
         const seriesFor = (e) => state.data && state.data.series.find((s) => s.key === `${providerFor(e)}:${e.route}`);
-        const selected = () => ENTITIES.filter((e) => state.crossings.has(e.crossing) && state.directions.has(e.direction)
+        const selected = () => ENTITIES.filter((e) => state.crossings.has(e.crossing) && e.direction === state.direction
             && (e.crossing === 'tuas' || state.wsources.has(e.provider)));
         const binK = () => Number($('bin').value) / 10;
         const binMin = () => Number($('bin').value);
@@ -379,8 +388,29 @@
             const allowed = DAY_FILTERS[f] || [Number(f)];
             return rangeDays().filter((d) => allowed.includes(dow(d)));
         };
-        const providerName = (e) => (providerFor(e) === 'gmaps' ? 'Google' : 'TomTom');
+        const PROVIDER_NAMES = { gmaps: 'Google', tomtom: 'TomTom', tomtom_cal: 'TomTom calibrated' };
+        const providerName = (e) => PROVIDER_NAMES[providerFor(e)] || providerFor(e);
+        // A TomTom series against Google on the same Woodlands route: mean |diff| and mean diff (bias)
+        // over the 10-minute slots of the chosen days where both have a real reading.
+        function vsGoogle(e, days) {
+            if (e.crossing !== 'woodlands' || e.provider === 'gmaps') return null;
+            const g = state.data && state.data.series.find((s) => s.key === `gmaps:${e.route}`);
+            const s = seriesFor(e);
+            if (!g || !s) return { n: 0 };
+            let n = 0, abs = 0, bias = 0;
+            for (const d of days) {
+                const a = s.days[d], b = g.days[d];
+                if (!a || !b) continue;
+                for (let j = 0; j < a.length; j++) {
+                    if (a[j] == null || b[j] == null) continue;
+                    n++; abs += Math.abs(a[j] - b[j]); bias += a[j] - b[j];
+                }
+            }
+            return n ? { n, mae: abs / n, bias: bias / n } : { n: 0 };
+        }
         const fullLabel = (e) => `${e.label} (${providerName(e)})`;
+        // End-of-line label: the direction is the same for every line on screen, so it is left out.
+        const shortLabel = (e) => `${e.crossing === 'tuas' ? 'Tuas' : 'Woodlands'} · ${providerName(e)}`;
 
         // ── SVG helpers ───────────────────────────────────────────────────────────────
         const NS = 'http://www.w3.org/2000/svg';
@@ -475,7 +505,7 @@
                 if (over > 0) ends.forEach((e) => { e.y -= over; });
                 for (const e of ends) {
                     el('line', { x1: m.l + iw + 8, x2: m.l + iw + 20, y1: e.y, y2: e.y, stroke: e.ln.color, 'stroke-width': 2 }, svg);
-                    svgText(svg, m.l + iw + 24, e.y + 3.5, e.ln.label);
+                    svgText(svg, m.l + iw + 24, e.y + 3.5, e.ln.short || e.ln.label);
                 }
             }
 
@@ -565,7 +595,7 @@
                 const agg = aggregate(s, days, k);
                 const label = fullLabel(e);
                 lines.push({
-                    label, color: e.color, values: agg.mean, n: agg.n,
+                    label, short: shortLabel(e), color: e.color, values: agg.mean, n: agg.n,
                     lo: $('spread').checked && agg.nDays > 1 ? agg.p25 : null,
                     hi: $('spread').checked && agg.nDays > 1 ? agg.p75 : null,
                 });
@@ -580,9 +610,9 @@
             const scale = yScale(all, false);
             const f = $('dayfilter');
             $('avg-sub').textContent = state.data
-                ? `${f.options[f.selectedIndex].text}, ${fmtDay(state.data.from)} – ${fmtDay(state.data.to)} · ${binMin()}-minute slots · line = mean, band = middle half of days`
+                ? `${DIR_LABEL[state.direction]} · ${f.options[f.selectedIndex].text}, ${fmtDay(state.data.from)} – ${fmtDay(state.data.to)} · ${binMin()}-minute slots · line = mean, band = middle half of days`
                 : '';
-            if (!ents.length) { host.innerHTML = '<div class="empty-note">Pick at least one crossing, direction and source.</div>'; }
+            if (!ents.length) { host.innerHTML = '<div class="empty-note">Pick at least one crossing and source.</div>'; }
             else lineChart(host, { lines, binM: binMin(), scale, height: 340, labels: true, aria: 'Average travel time by time of day' });
 
             const items = ents.map((e) => ({ label: fullLabel(e), color: e.color }));
@@ -603,7 +633,7 @@
             const t = $('summary');
             t.textContent = '';
             const head = t.createTHead().insertRow();
-            const cols = ['Series', 'Source', 'Days with data', 'Mean of day', 'Peak (min)', 'Lowest (min)'];
+            const cols = ['Series', 'Source', 'Days with data', 'Mean of day', 'Peak (min)', 'Lowest (min)', 'vs Google: mean |diff| (bias), slots'];
             if (compare) cols.push(`${fmtDay(compare)} mean`);
             for (const c of cols) { const th = document.createElement('th'); th.textContent = c; head.appendChild(th); }
             const body = t.createTBody();
@@ -623,6 +653,10 @@
                 tr.insertCell().textContent = vals.length ? fmtMin(mean(vals)) : '–';
                 tr.insertCell().textContent = peakOf(agg.mean, k, (a, b) => a > b);
                 tr.insertCell().textContent = peakOf(agg.mean, k, (a, b) => a < b);
+                const vg = vsGoogle(e, filteredDays());
+                tr.insertCell().textContent = !vg ? '–'
+                    : vg.n ? `${vg.mae.toFixed(1)} min (${vg.bias >= 0 ? '+' : '−'}${Math.abs(vg.bias).toFixed(1)}), ${vg.n.toLocaleString()}`
+                    : 'no shared slots';
                 if (compare) {
                     const cv = cmp ? cmp.filter((v) => v != null) : [];
                     tr.insertCell().textContent = cv.length ? fmtMin(mean(cv)) : '–';
@@ -680,7 +714,7 @@
             const host = $('heat');
             host.textContent = '';
             const e = ENTITIES.find((x) => x.id === $('heat-series').value);
-            if (!e || !state.data) { host.innerHTML = '<div class="empty-note">Pick at least one crossing, direction and source.</div>'; return; }
+            if (!e || !state.data) { host.innerHTML = '<div class="empty-note">Pick at least one crossing and source.</div>'; return; }
             const s = seriesFor(e);
             const k = binK();
             const nSlots = 144 / k;
@@ -889,11 +923,15 @@
                 $('gate').hidden = true;
                 document.body.classList.remove('locked');
                 state.data = body;
-                const counts = body.series.map((s) => Object.values(s.health).reduce((a, h) => a + h[0], 0));
+                // Calibrated values sit on the raw TomTom rows, so they are not extra readings.
+                const counts = body.series.filter((s) => s.provider !== 'tomtom_cal')
+                    .map((s) => Object.values(s.health).reduce((a, h) => a + h[0], 0));
                 const total = counts.reduce((a, b) => a + b, 0);
-                status.textContent = `${total.toLocaleString()} real readings, ${fmtDay(body.from)} – ${fmtDay(body.to)}. Generated ${new Date(body.generated_at).toLocaleString('en-SG', { timeZone: 'Asia/Singapore' })} SGT.`;
+                const calNote = body.calibrated_available === false
+                    ? ' TomTom calibrated: not in BigQuery yet (the calibrated_sec column has not been added), so that series is empty.' : '';
+                status.textContent = `${total.toLocaleString()} real readings, ${fmtDay(body.from)} – ${fmtDay(body.to)}. Generated ${new Date(body.generated_at).toLocaleString('en-SG', { timeZone: 'Asia/Singapore' })} SGT.${calNote}`;
                 const p = new URLSearchParams(location.search);
-                p.set('from', body.from); p.set('to', body.to);
+                p.set('from', body.from); p.set('to', body.to); p.set('dir', state.direction);
                 history.replaceState(null, '', `${location.pathname}?${p}`);
                 renderCompareOptions();
                 renderAll();
@@ -918,7 +956,17 @@
             });
         }
         toggleChips('crossings', state.crossings);
-        toggleChips('directions', state.directions);
+        $('directions').addEventListener('click', (ev) => {
+            const b = ev.target.closest('button');
+            if (!b || b.dataset.v === state.direction) return;
+            state.direction = b.dataset.v;
+            for (const x of $('directions').querySelectorAll('button')) x.setAttribute('aria-pressed', String(x.dataset.v === state.direction));
+            const p = new URLSearchParams(location.search);
+            p.set('dir', state.direction);
+            history.replaceState(null, '', `${location.pathname}?${p}`);
+            renderAll();
+        });
+        for (const x of $('directions').querySelectorAll('button')) x.setAttribute('aria-pressed', String(x.dataset.v === state.direction));
         toggleChips('wsource', state.wsources);
         for (const id of ['dayfilter', 'bin', 'compare', 'spread']) $(id).addEventListener('change', () => (id === 'compare' || id === 'spread' ? renderAverage() : renderAll()));
         $('heat-series').addEventListener('change', renderHeat);
