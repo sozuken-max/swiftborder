@@ -98,41 +98,45 @@ html[data-dir="MY_TO_SG"] { --dir: #4f46e5; --dir-ink: #3730a3; --dir-soft: rgba
 
 /* ── Scene (overview) ───────────────────────────────────────────────────────
    The destination's photo behind the header and the hero, framed so the text sits on its quiet part: Johor's green
-   hills, or the sky over Marina Bay Sands. The framing was set by eye at 393 px wide and is held in proportion to
-   the width (cqw), so every phone shows the same picture. A dark shade keeps the white text clear; the photo fades
-   out behind the first card. */
+   hills, or the sky over Marina Bay Sands. The framing lives in js/config.js PHOTO (set with the hero photo
+   cropper) and arrives here as --photo-* variables (main.js framePhoto). Offsets are in cqw, a share of the box's
+   width, so every phone shows the same picture. A dark shade keeps the white text clear; the photo fades out
+   behind the first card. */
 .scene {
     position: absolute;
     inset: 0 0 auto 0;
-    height: 290px;
+    height: var(--photo-h, 290px);
     z-index: 0;
     overflow: hidden;
     display: none;
     container-type: inline-size;
-    -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 72%, transparent 100%);
-    mask-image: linear-gradient(180deg, #000 0%, #000 72%, transparent 100%);
+    -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 var(--photo-fade, 72%), transparent 100%);
+    mask-image: linear-gradient(180deg, #000 0%, #000 var(--photo-fade, 72%), transparent 100%);
 }
 .app[data-tab="overview"] .scene { display: block; }
-.scene .photo { position: absolute; inset: 0; background: #94a3b8 0 0 / 100% auto no-repeat; opacity: 0; transition: opacity .5s var(--ease); }
+.scene .photo {
+    position: absolute;
+    inset: 0;
+    background: #94a3b8 no-repeat;
+    background-size: var(--photo-size, 100%) auto;
+    background-position: var(--photo-x, 0) var(--photo-y, 0);
+    opacity: 0;
+    transition: opacity .5s var(--ease);
+}
 /* Only the shown photo is fetched; the other one when the direction is switched. */
 html[data-dir="SG_TO_MY"] .photo-my { background-image: url(../img/dir-my.webp); opacity: 1; }
 html[data-dir="MY_TO_SG"] .photo-sg { background-image: url(../img/dir-sg.webp); opacity: 1; }
-/* Johor: the whole width, the hills behind the text (cropper: 100% auto, 0% 26.3% in a 393 x 350 box). */
-.scene .photo-my { background-size: 100% auto; background-position: 0 -92px; background-position: 0 -23.34cqw; }
-/* Singapore: Marina Bay Sands on the right, sky behind the text (cropper: 160.3% auto, 67.4% 7.5%). */
-.scene .photo-sg { background-size: 160.3% auto; background-position: -160px -5px; background-position: -40.64cqw -1.32cqw; }
 .scene::after {
     content: '';
     position: absolute;
     inset: 0;
-    background: linear-gradient(180deg, rgba(6, 14, 30, .55) 0%, rgba(6, 14, 30, .42) 40%, rgba(6, 14, 30, .3) 70%, rgba(6, 14, 30, .15) 100%);
+    --a: var(--photo-shade, .5);
+    background: linear-gradient(180deg, rgb(6 14 30 / var(--a)) 0%, rgb(6 14 30 / calc(var(--a) * .764)) 40%, rgb(6 14 30 / calc(var(--a) * .545)) 70%, rgb(6 14 30 / calc(var(--a) * .273)) 100%);
 }
-/* Wide screens: the photo keeps to the content column, its sides fading out. */
+/* Wide screens: the photo keeps to the content column, its sides fading out, with its own framing (PHOTO wide). */
 @media (min-width: 700px) {
-    .scene { left: 50%; right: auto; width: 640px; transform: translateX(-50%); -webkit-mask-image: linear-gradient(180deg, #000 72%, transparent), linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent); -webkit-mask-composite: source-in; mask-image: linear-gradient(180deg, #000 72%, transparent), linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent); mask-composite: intersect; }
-    /* The column is wider than a phone, so the photos are larger: framed again for it. */
-    .scene .photo-my { background-position: 0 -260px; }
-    .scene .photo-sg { background-position: -380px -60px; }
+    .scene { left: 50%; right: auto; width: 640px; transform: translateX(-50%); -webkit-mask-image: linear-gradient(180deg, #000 var(--photo-fade, 72%), transparent), linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent); -webkit-mask-composite: source-in; mask-image: linear-gradient(180deg, #000 var(--photo-fade, 72%), transparent), linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent); mask-composite: intersect; }
+    .scene .photo { background-position: var(--photo-wx, 0) var(--photo-wy, 0); }
 }
 
 /* The header: brand, then the direction and the menu. Sticky; over the overview's photo it is clear until the
@@ -352,10 +356,10 @@ html[data-dir="MY_TO_SG"] .photo-sg { background-image: url(../img/dir-sg.webp);
 .hero-dir { display: inline-flex; align-items: center; gap: 7px; padding: 4px 11px 4px 6px; border-radius: 999px; background: var(--dir); color: #fff; font-family: var(--font-head); font-size: 15px; text-shadow: none; box-shadow: 0 6px 16px -8px rgba(6, 10, 20, .6); }
 .hero-dir .flag { width: 18px; height: 18px; }
 .hero-time { display: flex; align-items: baseline; gap: 6px; margin-top: 8px; }
-.hero-num { font-family: var(--font-head); font-size: 68px; line-height: .86; font-weight: 800; letter-spacing: -.04em; }
+.hero-num { font-family: var(--font-head); font-size: 68px; line-height: .86; font-weight: 800; letter-spacing: 0; }
 .hero-unit { font-family: var(--font-head); font-size: 22px; font-weight: 700; color: rgba(255, 255, 255, .92); }
 .hero-none { font-family: var(--font-head); font-size: 30px; font-weight: 700; }
-.hero-lv { align-self: center; margin-left: 6px; display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px 4px 8px; border-radius: 999px; background: rgba(6, 14, 30, .38); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); font-family: var(--font-body); font-size: 12.5px; font-weight: 800; text-shadow: none; }
+.hero-lv { align-self: baseline; margin-left: 8px; display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px 4px 8px; border-radius: 999px; background: rgba(6, 14, 30, .38); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); font-family: var(--font-body); font-size: 12.5px; font-weight: 800; text-shadow: none; }
 .hero-lv::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--lv); box-shadow: 0 0 0 3px color-mix(in srgb, var(--lv) 35%, transparent); }
 .hero-sub { display: flex; align-items: center; gap: 2px; margin-top: 6px; font-size: 14px; line-height: 1.3; font-weight: 600; color: #fff; }
 .hero-sub .info { width: 28px; height: 28px; margin: -6px 0; color: rgba(255, 255, 255, .85); }

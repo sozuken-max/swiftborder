@@ -53,10 +53,24 @@ export const SGT = 'Asia/Singapore';
 
 // Directions as the feeds name them.
 export const DIRS = {
-    // toShort: the destination in two letters, beside every time ("44m to JB"); theme: the destination's look (css
-    // html[data-dir]: its photo, colour and flag), so the page says which way it is without reading the header.
-    SG_TO_MY: { key: 'SG_TO_MY', short: 'SG → MY', label: 'To Johor', toShort: 'JB', to: 'MY', flag: 'my', theme: '#0f766e', gmaps: 'mandai_to_shell_jb' },
-    MY_TO_SG: { key: 'MY_TO_SG', short: 'MY → SG', label: 'To Singapore', toShort: 'SG', to: 'SG', flag: 'sg', theme: '#4f46e5', gmaps: 'jb_to_woodlands' },
+    // toShort: the destination in two letters, beside every time ("44m to JB"); theme: the destination's colour (css
+    // html[data-dir]), so the page says which way it is without reading the header; photo: its PHOTO entry.
+    SG_TO_MY: { key: 'SG_TO_MY', short: 'SG → MY', label: 'To Johor', toShort: 'JB', to: 'MY', flag: 'my', theme: '#0f766e', gmaps: 'mandai_to_shell_jb', photo: 'my' },
+    MY_TO_SG: { key: 'MY_TO_SG', short: 'MY → SG', label: 'To Singapore', toShort: 'SG', to: 'SG', flag: 'sg', theme: '#4f46e5', gmaps: 'jb_to_woodlands', photo: 'sg' },
+};
+
+// The overview's hero photo for each destination (css .scene; the files are img/dir-my.webp and img/dir-sg.webp).
+// Paste the hero photo cropper's values here; nothing else needs to change.
+//   size    background width, % of the photo box's width
+//   x, y    offset of the photo's top-left corner, % of the box's width (cqw, 0 or negative), so every phone
+//           width shows the same picture
+//   height  photo box height in px (it runs on behind the first card)
+//   shade   darkness at the top of the shade over the photo, 0-1; it eases to about a quarter at the foot
+//   fade    where the photo starts fading into the page, % of its height
+//   wide    x, y in px for the 640 px desktop column, where the photo is drawn larger
+export const PHOTO = {
+    my: { size: 100, x: 0, y: -27.4, height: 480, shade: 0.5, fade: 47, wide: { x: 0, y: -260 } },
+    sg: { size: 183.25, x: -53.1, y: -10.18, height: 440, shade: 0.4, fade: 80, wide: { x: -380, y: -60 } },
 };
 
 // Crossings. `routes` maps a direction to its route id in the route feed. Woodlands minutes
