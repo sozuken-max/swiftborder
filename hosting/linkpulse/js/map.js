@@ -407,13 +407,16 @@ function renderChips(root) {
 // ── The crossing panel: a straight, north-up diagram ─────────────────────────
 // Positions on the diagram run from 0 (the south end, in Singapore) to 1 (the north end, in Malaysia). Each
 // route's checkpoints land on the same marks whatever their real distances, so both carriageways line up: the
-// Singapore checkpoint at SG, the Malaysian one at MY, the bridge and the strait between. Between two marks the
-// line keeps its real proportions.
-const MARK = { sg: [0.22, 0.35], my: [0.65, 0.78], water: [0.41, 0.59] };
+// Singapore checkpoint at SG, the Malaysian one at MY, the bridge and the border between. Between two marks the
+// line keeps its real proportions. Three arrows per carriageway, one in each stretch between the marks (`arrows`).
+const MARK = { sg: [0.22, 0.35], my: [0.65, 0.78], border: 0.5, arrows: [0.11, 0.5, 0.89] };
 const DIAGRAM = { h: 244, pad: 16, lane: 13, gap: 9 };
 
-// A clearance's queue in a word or two, as on the classic map.
-const queueText = (l, known) => (!known ? 'Queue not in reading' : !l.queueM ? 'No queue' : `${l.back ? 'Back to back' : 'Queue'} ${(l.queueM / 1000).toFixed(1)} km`);
+// A clearance's queue, always in the same form ("Queue 0.0 km" when there is none).
+const queueText = (l, known) => (!known ? 'Queue not in reading' : `Queue ${(l.queueM / 1000).toFixed(1)} km`);
+// When the second queue reaches the first checkpoint's exit (the classic map's "back to back"): a tailback that
+// starts as cars leave the other checkpoint.
+const tailText = (l, b) => (b.known && l.back ? `Tailback to ${b.legs[0].country} checkpoint` : '');
 // A clearance's minutes take the trip's colours against half its thresholds (a trip has two clearances).
 const legLevel = (l) => level(l.min * 2).key;
 
@@ -475,7 +478,7 @@ function renderPanel() {
     rootRef.style.setProperty('--panel-h', `${innerWidth >= WIDE ? 0 : p.offsetHeight}px`);
 }
 
-// The diagram: land and water bands, the two carriageways in road-speed colours with arrowheads and chevrons, a
+// The diagram: the two countries' bands with the border between, the two carriageways in road-speed colours with arrowheads and chevrons, a
 // frame round both at each checkpoint, and beside each carriageway its two clearances at their checkpoints.
 function diagram(c, lanes) {
     const { h, pad, lane: lw, gap } = DIAGRAM;
@@ -494,10 +497,10 @@ function diagram(c, lanes) {
             const top = y(Math.max(a, b)), bot = y(Math.min(a, b));
             g += `<rect x="${x}" y="${f(top)}" width="${lw}" height="${f(Math.max(1, bot - top))}" fill="${col}"/>`;
         }
-        // Chevrons the way it goes, and an arrowhead at its end.
-        for (let yy = y(1) + 14; yy < y(0) - 8; yy += 22) {
-            const cx = x + lw / 2;
-            g += up ? `<path class="lin-chev" d="M${cx - 3.5} ${f(yy + 2)}l3.5 -3.5l3.5 3.5"/>` : `<path class="lin-chev" d="M${cx - 3.5} ${f(yy - 2)}l3.5 3.5l3.5 -3.5"/>`;
+        // A few arrows the way it goes, each a white chevron cut across the whole line, and an arrowhead at its end.
+        for (const n of MARK.arrows) {
+            const yy = y(n), k = up ? 1 : -1, hw = lw / 2;
+            g += `<path class="lin-chev" d="M${x} ${f(yy + k * hw * 0.9)}L${x + hw} ${f(yy - k * hw * 0.5)}L${x + lw} ${f(yy + k * hw * 0.9)}"/>`;
         }
         const tip = up ? `M${x - 4} ${f(y(1))}h${lw + 8}l-${lw / 2 + 4} -11z` : `M${x - 4} ${f(y(0))}h${lw + 8}l-${lw / 2 + 4} 11z`;
         g += `<path class="lin-tip" d="${tip}"/>`;
@@ -514,15 +517,14 @@ function diagram(c, lanes) {
             return `<div class="lin-lab ${side}${dim ? ' dim' : ''}" style="top:${f(y((m[0] + m[1]) / 2))}px">
                     <span class="lin-cp">${esc(l.checkpoint)}</span>
                     <b>${esc(l.country)} clearance <em class="lv-${legLevel(l)}">${l.min} min</em></b>
-                    <span>${esc(queueText(l, b.known))}</span></div>`;
+                    <span>${esc(queueText(l, b.known))}</span>${tailText(l, b) ? `<span class="lin-tail">${esc(tailText(l, b))}</span>` : ''}</div>`;
         }).join('');
     }).join('');
     const band = (top, bottom) => `top:${f(top)}px;height:${f(bottom - top)}px`;
     return `
         <div class="lin" style="height:${h}px;--strip:${W}px" role="img" aria-label="${esc(linSummary(c, lanes))}">
-            <div class="lin-band my" style="${band(0, y(MARK.water[1]))}"><span><b>Malaysia</b> ${esc(C.shores.MY)}</span></div>
-            <div class="lin-band water" style="${band(y(MARK.water[1]), y(MARK.water[0]))}"><span>Strait of Johor</span></div>
-            <div class="lin-band sg" style="${band(y(MARK.water[0]), h)}"><span><b>Singapore</b> ${esc(C.shores.SG)}</span></div>
+            <div class="lin-band my" style="${band(0, y(MARK.border))}"><span><b>Malaysia</b> ${esc(C.shores.MY)}</span></div>
+            <div class="lin-band sg" style="${band(y(MARK.border), h)}"><span><b>Singapore</b> ${esc(C.shores.SG)}</span><i>Border</i></div>
             <svg class="lin-strip" width="${W}" height="${h}" viewBox="0 0 ${W} ${h}" aria-hidden="true">${svg}</svg>
             ${labels}
         </div>`;
@@ -533,7 +535,7 @@ function linSummary(c, lanes) {
     for (const d of DIR_KEYS) {
         const b = lanes[d].b;
         if (!b) { parts.push(`${DIRS[d].label}: no live reading.`); continue; }
-        parts.push(`${DIRS[d].label}, ${fmtDur(b.min)}: ${b.legs.filter((l) => l.checkpoint).map((l) => `${l.country} clearance ${l.min} min, ${queueText(l, b.known).toLowerCase()}`).join('; ')}.`);
+        parts.push(`${DIRS[d].label}, ${fmtDur(b.min)}: ${b.legs.filter((l) => l.checkpoint).map((l) => `${l.country} clearance ${l.min} min, ${queueText(l, b.known).toLowerCase()}${tailText(l, b) ? `, ${tailText(l, b).replace('Tailback', 'tailback')}` : ''}`).join('; ')}.`);
     }
     return parts.join(' ');
 }
