@@ -197,7 +197,7 @@ function dayPoints(list, start) {
 }
 
 // Today for one crossing and direction, from 3am to 3am, with the past days to set beside it:
-//   { start, end, weekday, today, past: { yesterday, last_week, typical }, weeks, hours }
+//   { start, end, weekday, today, past: { yesterday, last_week, typical }, hours }
 // `today` joins the file's readings since 3am with any newer live reading (`live`, e.g. crossing().history). A past
 // day with no readings is []. Right after 3am, until the fetcher's next run, the file still names the day before as
 // today: its readings are then yesterday's, and last week and the typical day wait for the next run.
@@ -229,7 +229,6 @@ export function dayView(cKey, dirKey, live = [], now = Date.now()) {
         weekday: new Date(start).toLocaleDateString('en-US', { weekday: 'long', timeZone: SGT }),
         today,
         past,
-        weeks: Number.isInteger(f?.typical?.weeks) ? f.typical.weeks : null,
         hours,
     };
 }

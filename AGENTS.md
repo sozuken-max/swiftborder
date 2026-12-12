@@ -57,6 +57,16 @@ supports.
 - Prefer polished GCP-icon architecture diagrams over Mermaid screenshots for deck assets.
 - Diagrams and prose must match a fresh query of project `swiftborder`. Draw that system twice: high-level, then detailed. Do not keep an as-is / to-be pair. Unused feature views are dashed callouts, not arrows into training. Unfinished scope goes in `docs/findings.md`. After the query, refresh `docs/inventory.md` so the snapshot matches the project.
 
+## Product copy (LinkPulse and other user-facing surfaces)
+
+SwiftBorder's user-facing product is proprietary in tone. App users see **what** the forecast and history say, never **how** they are made or where they fall short.
+
+- In any text a user of the app reads (labels, legends, subtitles, notes, loading and error messages, the About sheet, `aria-label`s), name no method or algorithm: no model types, training or retraining, cold starts, averaging windows ("average of the last 4"), sample sizes, feature names or data-provider internals.
+- State no shortcomings or caveats about the method: no "exploratory", "experimental", accuracy limits or error rates. Make no accuracy claims either; let the numbers speak.
+- Name the thing, not the recipe: "Typical Saturday", "Forecast", "Loading the forecast…".
+- Keep what users need and what licences require: data-source credits (OpenStreetMap, LTA via data.gov.sg), "no readings" notices for missing data, and the preview's "sample data" labels.
+- This covers the product only. Repo docs, the report, `docs/` and code comments still explain methods and limits openly, and the honesty rules above still apply there.
+
 ## Working habits (agent sessions)
 
 - **Assume no GCP access.** Agent sessions usually have no working `gcloud`, `bq` or `gsutil` login. Work from the repo: ship what runs from checked-in files (bundled models, schema JSON, SQL), and hand the user the exact commands for anything that must change in project `swiftborder` (schema updates, uploads, deploys). The project is still the source of truth: never state a GCP fact from memory, and say when a step could not be checked.
