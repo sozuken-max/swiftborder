@@ -13,7 +13,7 @@
 // own light style; the map pans and zooms freely within Singapore and about 25 km round it (MAP.bounds).
 import { MAP, SPEED, CROSSINGS, DIRS, APPROACH_BASE } from './config.js';
 import { routeGeometry, cameras, lineRuns, breakdown, approachLayers } from './data.js';
-import { esc, fmtDur, level, slice, pointAt, speedColor, store, clock } from './util.js';
+import { esc, fmtDur, level, slice, pointAt, speedColor, store, clock, compass } from './util.js';
 import { icon, toast } from './ui.js';
 
 const KEYS = ['woodlands', 'tuas'];
@@ -145,6 +145,7 @@ function makeMap(root) {
     });
     // Zoomed out, the banners sit above their crossing instead of beside it.
     map.on('zoom', () => {
+        scheduleDodge();
         map.getContainer().parentElement.classList.toggle('near', map.getZoom() >= COUNTRY_MAX_ZOOM);
         const now = map.getZoom() < MAP.detailZoom;
         if (now === far) return;
@@ -387,19 +388,133 @@ function flyTo(cKey, instant = false) {
 const arrow = (d, cls = 'dir-arrow') => `<svg class="${cls}${d === 'MY_TO_SG' ? ' down' : ''}" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5l5.2 6.6H9.7V14.5H6.3V8.1H2.8z"/></svg>`;
 const minText = (b) => (b ? fmtDur(b.min) : '—');
 
+// ── Camera markers step off the lines ────────────────────────────────────────
+// LTA places most cameras right on the road they film, so a marker at its true spot hides the very line it is
+// about. Each camera's marker is pushed, in screen pixels, the least distance that clears every route and approach
+// line (their drawn width and offset included; the disc and its direction point) and the camera markers already placed, never more than CAM_MAX_PX
+// from the camera; it is worked out again as the map zooms, keeping to the side it chose last time where it can,
+// so markers do not hop across the road. The camera is near its marker, not under it.
+const CAM_R = 13;          // the marker's disc (26 px)
+const CAM_GAP = 3;         // daylight between the disc and a line's casing
+const CAM_MAX_PX = 64;     // furthest a marker moves from its camera
+const CAM_NEAR_M = 2500;   // lines further than this from a camera are never considered
+// camSide: each camera's last side (degrees), kept across placeMarkers so a refresh does not flip it.
+let camMarkers = [], dodgeFrame = 0;
+const camSide = new Map();
+// Metres east and north of a camera, flat-earth (good to well under a pixel over CAM_NEAR_M).
+const M_PER_DEG = 111320;
+const toLocal = (lat0, lon0) => ([a, o]) => [(o - lon0) * M_PER_DEG * Math.cos((lat0 * Math.PI) / 180), (a - lat0) * M_PER_DEG];
+
+// The segments of every line on the map within CAM_NEAR_M of a camera, in metres from it, each with the kind of
+// line it belongs to ('route' or 'approach'), which sets how wide it is drawn.
+function nearbySegments(lat, lon) {
+    const at = toLocal(lat, lon), out = [];
+    const add = (pts, kind) => {
+        let p = at(pts[0]);
+        for (let i = 1; i < pts.length; i++) {
+            const q = at(pts[i]);
+            if (segDist([0, 0], p, q) < CAM_NEAR_M) out.push([p, q, kind]);
+            p = q;
+        }
+    };
+    for (const c of KEYS) for (const d of DIR_KEYS) { const g = routeGeometry(c, d); if (g) add(g.shape, 'route'); }
+    for (const pts of approachLayers('SG_TO_MY', speedColor).base) if (pts.length > 1) add(pts, 'approach');
+    return out;
+}
+
+// Distance from point p to segment ab (all [x, y]).
+function segDist([px, py], [ax, ay], [bx, by]) {
+    const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+    const t = l2 ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / l2)) : 0;
+    return Math.hypot(px - ax - t * dx, py - ay - t * dy);
+}
+
+function dodgeCams() {
+    if (!map || !camMarkers.length) return;
+    const z = map.getZoom();
+    // How far from a line's centre a disc's centre has to be: the line's half width plus its offset off the centre
+    // (each direction is drawn to one side), the disc and the gap. Approach roads have no offset.
+    const need = {
+        route: atZoom(LINE.casing, z) / 2 + Math.abs(atZoom(LINE.offset, z)) + CAM_R + CAM_GAP,
+        approach: (5 + ((10 - 5) * (Math.min(15, Math.max(10, z)) - 10)) / 5) / 2 + CAM_R + CAM_GAP,
+    };
+    const placed = [];
+    for (const cm of camMarkers) {
+        // Metres per screen pixel here (MapLibre's world is 512 px wide at zoom 0); screen y runs down.
+        const mpp = (40075016.686 * Math.cos((cm.lat * Math.PI) / 180)) / (512 * 2 ** z);
+        const reach = (CAM_MAX_PX + 60) * mpp;
+        const segs = cm.near
+            .filter(([p, q]) => segDist([0, 0], p, q) < reach)
+            .map(([p, q, kind]) => [[p[0] / mpp, -p[1] / mpp], [q[0] / mpp, -q[1] / mpp], need[kind]]);
+        const own = map.project([cm.lon, cm.lat]);
+        // Room left at a candidate offset v: the smallest margin to any line or to a marker already placed.
+        // The puck's point (if it has one) must clear the lines too: its last few pixels, a point CAM_TIP - 3 out.
+        const h = cm.heading == null ? null : (cm.heading * Math.PI) / 180;
+        const room = (v) => {
+            let r = Infinity;
+            const tip = h == null ? null : [v[0] + (CAM_TIP - 3) * Math.sin(h), v[1] - (CAM_TIP - 3) * Math.cos(h)];
+            for (const [a, b, n] of segs) {
+                r = Math.min(r, segDist(v, a, b) - n);
+                if (tip) r = Math.min(r, segDist(tip, a, b) - (n - CAM_R) - 3);
+            }
+            for (const o of placed) r = Math.min(r, Math.hypot(own.x + v[0] - o.x, own.y + v[1] - o.y) - 2 * CAM_R - CAM_GAP);
+            return r;
+        };
+        let best = null;
+        if (room([0, 0]) >= 0) best = { v: [0, 0], angle: cm.angle };
+        // The nearest ring with a clear spot; on it, the spot nearest last time's side, else the roomiest.
+        for (let r = 4; !best && r <= CAM_MAX_PX; r += 4) {
+            let pick = null;
+            for (let deg = 0; deg < 360; deg += 10) {
+                const a = (deg * Math.PI) / 180, v = [r * Math.sin(a), -r * Math.cos(a)], left = room(v);
+                if (left < 0) continue;
+                const turn = cm.angle == null ? 0 : Math.abs(((deg - cm.angle + 540) % 360) - 180);
+                if (!pick || turn < pick.turn || (turn === pick.turn && left > pick.left)) pick = { v, angle: deg, turn, left };
+            }
+            if (pick) best = pick;
+        }
+        // Nothing clear within reach (zoomed far out, lines bunched): the roomiest spot at full reach.
+        if (!best) {
+            for (let deg = 0; deg < 360; deg += 10) {
+                const a = (deg * Math.PI) / 180, v = [CAM_MAX_PX * Math.sin(a), -CAM_MAX_PX * Math.cos(a)], left = room(v);
+                if (!best || left > best.left) best = { v, angle: deg, left };
+            }
+        }
+        cm.angle = best.angle;
+        if (best.angle != null) camSide.set(cm.id, best.angle);
+        cm.m.setOffset(best.v);
+        placed.push({ x: own.x + best.v[0], y: own.y + best.v[1] });
+    }
+}
+// The marker's direction, built into it as on a navigation app's heading puck: the white disc runs out to a point
+// the way the camera looks, and the point is slate so it reads at a glance. Drawn in a 48 px box round the disc's
+// centre and turned to the heading; the camera icon on top stays upright.
+const CAM_TIP = 21;        // the point's reach from the disc's centre (px)
+const camPuck = (h) => `<svg class="cam-puck" viewBox="-24 -24 48 48" style="--h:${h}deg" aria-hidden="true">
+    <path class="cam-puck-body" d="M0 -${CAM_TIP} L9.6 -9.6 A13.5 13.5 0 1 1 -9.6 -9.6 Z"/>
+    <path class="cam-puck-tip" d="M0 -${CAM_TIP - 2} L5.2 -12.4 A13.5 13.5 0 0 0 -5.2 -12.4 Z"/></svg>`;
+const scheduleDodge = () => { if (!dodgeFrame) dodgeFrame = requestAnimationFrame(() => { dodgeFrame = 0; dodgeCams(); }); };
+
 function placeMarkers() {
     markers.forEach((m) => m.remove());
     markers = [];
+    camMarkers = [];
     for (const cam of [...cameras('woodlands'), ...cameras('tuas')]) {
         if (cam.lat == null) continue;
         const el = document.createElement('button');
         el.type = 'button';
         el.className = 'map-cam';
-        el.setAttribute('aria-label', `Camera ${cam.id}, ${cam.label}`);
-        el.innerHTML = icon('camera');
+        const facing = cam.heading == null ? '' : `, facing ${compass(cam.heading)}`;
+        el.title = `${cam.label}${facing}`;
+        el.innerHTML = `${cam.heading == null ? '' : camPuck(cam.heading)}<span class="cam-dot">${icon('camera')}</span>`;
         el.addEventListener('click', (e) => { e.stopPropagation(); ctxRef.viewCamera(cam.id); });
-        markers.push(new window.maplibregl.Marker({ element: el }).setLngLat([cam.lon, cam.lat]).addTo(map));
+        const m = new window.maplibregl.Marker({ element: el }).setLngLat([cam.lon, cam.lat]).addTo(map);
+        // MapLibre labels its markers "Map marker" when they are added; the camera's own label goes on after.
+        el.setAttribute('aria-label', `Camera ${cam.id}, ${cam.label}${facing}`);
+        markers.push(m);
+        camMarkers.push({ m, id: cam.id, lat: cam.lat, lon: cam.lon, heading: cam.heading, near: nearbySegments(cam.lat, cam.lon), angle: camSide.get(cam.id) ?? null });
     }
+    dodgeCams();
     // Zoomed out, which side is which: the two countries' names over their land (hidden from COUNTRY_MAX_ZOOM).
     for (const [name, at] of COUNTRIES) {
         const el = document.createElement('div');

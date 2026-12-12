@@ -135,3 +135,7 @@ export async function fetchJson(url, timeoutMs = 30000) {
         clearTimeout(timer);
     }
 }
+
+// A bearing (degrees clockwise from north) as one of eight compass words: 320 -> "north-west".
+const COMPASS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
+export const compass = (deg) => COMPASS[Math.round((((deg % 360) + 360) % 360) / 45) % 8];

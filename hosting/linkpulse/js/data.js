@@ -1,6 +1,6 @@
 // Data layer: fetches the public feeds (read-only) and turns them into one model per
 // crossing and direction. Nothing here writes anywhere.
-import { API, CROSSINGS, DIRS, TUNING, QUEUE_RULE, CHECKPOINT_COUNTRY } from './config.js';
+import { API, CROSSINGS, DIRS, TUNING, QUEUE_RULE, CHECKPOINT_COUNTRY, CAMERA_HEADING } from './config.js';
 import { parseSgt, fetchJson, mean, polyMeasure } from './util.js';
 
 const raw = { traffic: null, routes: null, approaches: null, approachShapes: null, curve: null, baseline: null, cameras: null };
@@ -191,7 +191,7 @@ export function forecastMeta() {
     };
 }
 
-// LTA cameras for one crossing: [{ id, label, image, at, lat, lon }].
+// LTA cameras for one crossing: [{ id, label, image, at, lat, lon, heading }] (heading: CAMERA_HEADING, or null).
 export function cameras(cKey) {
     const items = raw.cameras?.items?.[0]?.cameras || [];
     const names = CROSSINGS[cKey].cameras;
@@ -206,6 +206,7 @@ export function cameras(cKey) {
                 at: Date.parse(cam.timestamp),
                 lat: cam.location?.latitude,
                 lon: cam.location?.longitude,
+                heading: CAMERA_HEADING[id] ?? null,
             };
         })
         .filter(Boolean);
