@@ -37,15 +37,11 @@ function bigTime(min) {
 // The one answer people open the app for: their crossing, their direction, the minutes now.
 function heroHtml(c, dirKey, st) {
     const lv = level(c.now);
+    // One line under the minutes: the queue and the reading's time. Trend and the gap to usual are left out: from a
+    // reading every 20 minutes they are more often wrong than helpful.
     const bits = [];
-    if (c.now != null) {
-        bits.push(c.trend.text);
-        if (c.queueM >= 100) bits.push(`${(c.queueM / 1000).toFixed(1)} km queue`);
-        if (c.usual) {
-            const d = Math.round(c.now - c.usual.min);
-            bits.push(Math.abs(d) < 2 ? 'as usual' : `${d > 0 ? '+' : '−'}${fmtDur(Math.abs(d))} vs usual`);
-        }
-    }
+    if (c.now != null) bits.push(queueText(c));
+    if (c.at) bits.push(`Updated ${clock(c.at)}`);
     const big = c.now != null
         ? `${bigTime(c.now)}<span class="hero-lv lv-${lv.key}">${esc(lv.text)}</span>`
         : `<span class="hero-none">${st.loading ? 'Checking…' : 'No live time'}</span>`;
@@ -55,22 +51,18 @@ function heroHtml(c, dirKey, st) {
             ${crossingSwitch(c.key, 'mine').replace('seg seg-mini', 'seg seg-mini seg-glass')}
         </div>
         <div class="hero-time" aria-label="${esc(c.name)}, ${esc(DIRS[dirKey].label.toLowerCase())}: ${c.now != null ? `${fmtDur(c.now)}, ${lv.text.toLowerCase()}` : 'no live time'}">${big}</div>
-        ${bits.length ? `<p class="hero-sub">${esc(bits.join(' · '))}</p>` : ''}
-        <p class="hero-at">${c.at ? `Updated ${clock(c.at)}` : ''}<button type="button" class="info" data-info aria-label="How these numbers work">${icon('info')}</button></p>
+        <p class="hero-sub">${esc(bits.filter(Boolean).join(' · '))}<button type="button" class="info" data-info aria-label="How these numbers work">${icon('info')}</button></p>
     </section>`;
 }
 
-// The map preview over both crossings, one row each: minutes, trend, queue and the gap to usual. A row opens the
+// The map preview over both crossings, one row each: minutes and queue. A row opens the
 // live map zoomed to that crossing, where its time splits into the two clearances and their queues.
+const queueText = (c) => (c.queueM >= 100 ? `${(c.queueM / 1000).toFixed(1)} km queue` : 'No queue');
+
 function routesHtml(w, t, st, dirKey) {
     const row = (c) => {
         const lv = level(c.now);
-        const bits = [c.trend.text];
-        if (c.queueM >= 100) bits.push(`${(c.queueM / 1000).toFixed(1)} km queue`);
-        if (c.usual && c.now != null) {
-            const d = Math.round(c.now - c.usual.min);
-            bits.push(Math.abs(d) < 2 ? 'as usual' : `${d > 0 ? '+' : '−'}${fmtDur(Math.abs(d))} vs usual`);
-        }
+        const bits = c.now != null ? [queueText(c)] : [];
         const min = c.now != null ? fmtDur(c.now, { compact: true }) : st.loading ? '…' : '—';
         return `<a class="route-row" href="#/map/${c.key}" aria-label="${esc(c.name)}, ${esc(DIRS[dirKey].label.toLowerCase())}: ${c.now != null ? fmtDur(c.now) : 'no live time'}. ${esc(bits.join(', '))}. Show it on the map.">
             <span class="route-dot lv-${lv.key}"></span>

@@ -97,36 +97,42 @@ html[data-dir="SG_TO_MY"] { --dir: #0f766e; --dir-ink: #115e59; --dir-soft: rgba
 html[data-dir="MY_TO_SG"] { --dir: #4f46e5; --dir-ink: #3730a3; --dir-soft: rgba(79, 70, 229, .11); }
 
 /* ── Scene (overview) ───────────────────────────────────────────────────────
-   The destination's photo behind the header and the hero, cropped so the text sits on its quiet part: Johor's green
-   hills (the JOHOR BAHRU sign just under the text), or open sky over Marina Bay Sands (the SkyPark just under the
-   text). A light shade keeps the white text clear; the photo fades into the page at its foot. --deck is where the
-   hero ends. */
+   The destination's photo behind the header and the hero, framed so the text sits on its quiet part: Johor's green
+   hills, or the sky over Marina Bay Sands. The framing was set by eye at 393 px wide and is held in proportion to
+   the width (cqw), so every phone shows the same picture. A dark shade keeps the white text clear; the photo fades
+   out behind the first card. */
 .scene {
-    --deck: 300px;
     position: absolute;
     inset: 0 0 auto 0;
-    height: calc(var(--deck) + 50px);
+    height: 290px;
     z-index: 0;
     overflow: hidden;
     display: none;
-    -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 78%, transparent 100%);
-    mask-image: linear-gradient(180deg, #000 0%, #000 78%, transparent 100%);
+    container-type: inline-size;
+    -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 72%, transparent 100%);
+    mask-image: linear-gradient(180deg, #000 0%, #000 72%, transparent 100%);
 }
 .app[data-tab="overview"] .scene { display: block; }
-.scene .photo { position: absolute; inset: 0; background: #94a3b8 50% 0% / cover no-repeat; opacity: 0; transition: opacity .5s var(--ease); }
-/* Only the shown photo is fetched; the other one when the direction is switched (it shows within a moment). */
+.scene .photo { position: absolute; inset: 0; background: #94a3b8 0 0 / 100% auto no-repeat; opacity: 0; transition: opacity .5s var(--ease); }
+/* Only the shown photo is fetched; the other one when the direction is switched. */
 html[data-dir="SG_TO_MY"] .photo-my { background-image: url(../img/dir-my.webp); opacity: 1; }
 html[data-dir="MY_TO_SG"] .photo-sg { background-image: url(../img/dir-sg.webp); opacity: 1; }
+/* Johor: the whole width, the hills behind the text (cropper: 100% auto, 0% 26.3% in a 393 x 350 box). */
+.scene .photo-my { background-size: 100% auto; background-position: 0 -92px; background-position: 0 -23.34cqw; }
+/* Singapore: Marina Bay Sands on the right, sky behind the text (cropper: 160.3% auto, 67.4% 7.5%). */
+.scene .photo-sg { background-size: 160.3% auto; background-position: -160px -5px; background-position: -40.64cqw -1.32cqw; }
 .scene::after {
     content: '';
     position: absolute;
     inset: 0;
-    background: linear-gradient(180deg, rgba(8, 18, 36, .42) 0%, rgba(8, 18, 36, .22) 45%, rgba(8, 18, 36, .1) 75%, transparent 100%);
+    background: linear-gradient(180deg, rgba(6, 14, 30, .55) 0%, rgba(6, 14, 30, .42) 40%, rgba(6, 14, 30, .3) 70%, rgba(6, 14, 30, .15) 100%);
 }
 /* Wide screens: the photo keeps to the content column, its sides fading out. */
 @media (min-width: 700px) {
-    .scene { left: 50%; right: auto; width: 640px; transform: translateX(-50%); -webkit-mask-image: linear-gradient(180deg, #000 78%, transparent), linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent); -webkit-mask-composite: source-in; mask-image: linear-gradient(180deg, #000 78%, transparent), linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent); mask-composite: intersect; }
-    .scene .photo { background-position: 50% 70%; }
+    .scene { left: 50%; right: auto; width: 640px; transform: translateX(-50%); -webkit-mask-image: linear-gradient(180deg, #000 72%, transparent), linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent); -webkit-mask-composite: source-in; mask-image: linear-gradient(180deg, #000 72%, transparent), linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent); mask-composite: intersect; }
+    /* The column is wider than a phone, so the photos are larger: framed again for it. */
+    .scene .photo-my { background-position: 0 -260px; }
+    .scene .photo-sg { background-position: -380px -60px; }
 }
 
 /* The header: brand, then the direction and the menu. Sticky; over the overview's photo it is clear until the
@@ -205,6 +211,7 @@ html[data-dir="MY_TO_SG"] .photo-sg { background-image: url(../img/dir-sg.webp);
 
 /* Narrow phones: a tighter switch, then the logo without its name, so the header never scrolls sideways. */
 @media (max-width: 392px) {
+    .hero-via { display: none; }
     .top-actions { gap: 6px; }
     .dir-switch button { gap: 5px; padding: 0 8px 0 7px; font-size: 13px; }
 }
@@ -212,7 +219,7 @@ html[data-dir="MY_TO_SG"] .photo-sg { background-image: url(../img/dir-sg.webp);
     .brand-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 }
 @media (max-width: 340px) {
-    .dir-switch .flag, .hero-via { display: none; }
+    .dir-switch .flag { display: none; }
     .dir-switch button { padding: 0 10px; }
 }
 
@@ -338,21 +345,20 @@ html[data-dir="MY_TO_SG"] .photo-sg { background-image: url(../img/dir-sg.webp);
 .lv-text { color: var(--lv); }
 
 /* ── Overview ───────────────────────────────────────────────────────────── */
-/* The hero: your crossing's minutes in white over the photo, ending at --deck. */
-.hero { position: relative; height: calc(var(--deck, 300px) - 40px); display: flex; flex-direction: column; justify-content: flex-start; padding: 4px 4px 0; color: #fff; text-shadow: 0 1px 12px rgba(6, 14, 30, .4); }
+/* The hero: your crossing's minutes in white over the photo, only as tall as its three lines. */
+.hero { position: relative; display: flex; flex-direction: column; justify-content: flex-start; padding: 2px 4px 6px; color: #fff; text-shadow: 0 1px 2px rgba(6, 14, 30, .35), 0 2px 14px rgba(6, 14, 30, .45); }
 .hero-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 10px; }
 .hero-what { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; color: rgba(255, 255, 255, .9); letter-spacing: .01em; }
 .hero-dir { display: inline-flex; align-items: center; gap: 7px; padding: 4px 11px 4px 6px; border-radius: 999px; background: var(--dir); color: #fff; font-family: var(--font-head); font-size: 15px; text-shadow: none; box-shadow: 0 6px 16px -8px rgba(6, 10, 20, .6); }
 .hero-dir .flag { width: 18px; height: 18px; }
-.hero-time { display: flex; align-items: baseline; gap: 6px; margin-top: 10px; }
-.hero-num { font-family: var(--font-head); font-size: 68px; line-height: .95; font-weight: 800; letter-spacing: -.04em; }
+.hero-time { display: flex; align-items: baseline; gap: 6px; margin-top: 8px; }
+.hero-num { font-family: var(--font-head); font-size: 68px; line-height: .86; font-weight: 800; letter-spacing: -.04em; }
 .hero-unit { font-family: var(--font-head); font-size: 22px; font-weight: 700; color: rgba(255, 255, 255, .92); }
 .hero-none { font-family: var(--font-head); font-size: 30px; font-weight: 700; }
 .hero-lv { align-self: center; margin-left: 6px; display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px 4px 8px; border-radius: 999px; background: rgba(6, 14, 30, .38); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); font-family: var(--font-body); font-size: 12.5px; font-weight: 800; text-shadow: none; }
 .hero-lv::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--lv); box-shadow: 0 0 0 3px color-mix(in srgb, var(--lv) 35%, transparent); }
-.hero-sub { margin-top: 8px; font-size: 14px; font-weight: 600; color: rgba(255, 255, 255, .95); }
-.hero-at { display: flex; align-items: center; gap: 2px; margin-top: 2px; font-size: 12.5px; font-weight: 600; color: rgba(255, 255, 255, .85); }
-.hero-at .info { width: 28px; height: 28px; color: rgba(255, 255, 255, .85); }
+.hero-sub { display: flex; align-items: center; gap: 2px; margin-top: 6px; font-size: 14px; line-height: 1.3; font-weight: 600; color: #fff; }
+.hero-sub .info { width: 28px; height: 28px; margin: -6px 0; color: rgba(255, 255, 255, .85); }
 .seg-glass { background: rgba(255, 255, 255, .18); border: 1px solid rgba(255, 255, 255, .35); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
 .seg-glass button { color: rgba(255, 255, 255, .92); text-shadow: none; }
 .seg-glass button[aria-pressed="true"] { color: var(--ink); }
