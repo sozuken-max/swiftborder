@@ -6,12 +6,13 @@
 // (dashed, Woodlands up to 5.5 h ahead) and one past day to compare with (solid grey), picked with the chooser: yesterday, the same day last week
 // ("Last Saturday") or the typical day for this weekday ("Typical Saturday"). The busy and
 // heavy lines are the guide to when it is quiet or not; nothing else picks a time for you.
-import { CROSSINGS, COMPARE, LINE } from './config.js';
+import { CROSSINGS, COMPARE, LINE, SMOOTH } from './config.js';
 import { crossing, dataStatus, refreshCurve, dayView } from './data.js';
 import { esc, clock } from './util.js';
 import { trendChart, chartWidth, bindCharts, lineKey } from './charts.js';
 import { icon, dirSwitch } from './ui.js';
 import { historyCard, bindHistory } from './history.js';
+import { smoothSeries } from './smooth.js';
 
 export function render(root, ctx) {
     const { state } = ctx;
@@ -74,7 +75,8 @@ function crossingChart(c, v, compare, name, st, width, t0, t1) {
     const color = CROSSINGS[c.key].color;
     const hasModel = !!CROSSINGS[c.key].forecast;
     const forecast = c.forecast.length && c.now != null ? [{ t: c.at, min: c.now }, ...c.forecast] : [];
-    const past = v.past[compare];
+    // The past day is smoothed for display (config.js SMOOTH); today and the forecast are drawn as read.
+    const past = smoothSeries(v.past[compare], { sigmaMin: SMOOTH.sigmaMin[compare] ?? 0, maxGapMin: SMOOTH.maxGapMin });
 
     const series = [{ points: v.today, color, kind: LINE.today.kind, width: LINE.today.width, name: LINE.today.label }];
     if (forecast.length) series.push({ points: forecast, color, kind: LINE.forecast.kind, width: LINE.forecast.width, name: LINE.forecast.label });

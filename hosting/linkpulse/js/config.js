@@ -146,6 +146,23 @@ export const LINE = {
     past: { kind: 'solid', width: 2.2, color: '#7d8a9e' },
 };
 
+// Smoothing of the past-day lines on Forecast and history (smooth.js), for display only: the feeds and stored data
+// are untouched, and today and the forecast are drawn as they are. sigmaMin is the width of the smoothing in
+// minutes per past day (0 draws the readings as they are). Checked on live Woodlands days: 20 to 30 irons out the
+// fetch-to-fetch jitter and keeps the shape of a rush hour; from about 45 real peaks start to flatten. The typical day is already an average of several
+// days, so it needs less. A gap wider than maxGapMin is never bridged.
+// To compare settings on a live page without a deploy, add ?smooth=<minutes> before the # (?smooth=0 turns it off).
+const smoothParam = Number.parseFloat(new URLSearchParams(globalThis.location?.search || '').get('smooth'));
+const smoothAll = Number.isFinite(smoothParam) && smoothParam >= 0 ? Math.min(smoothParam, 180) : null;
+export const SMOOTH = {
+    sigmaMin: {
+        yesterday: smoothAll ?? 25,
+        last_week: smoothAll ?? 25,
+        typical: smoothAll ?? 20,
+    },
+    maxGapMin: 60,
+};
+
 // The day the Forecast chart shows runs from 3am to 3am (the fetcher's DAY_START_HOUR; day-history.json says it too),
 // so the late-night queue stays on its day.
 export const DAY_START_HOUR = 3;

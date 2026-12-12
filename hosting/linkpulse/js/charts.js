@@ -55,7 +55,8 @@ function yAxis({ x0, x1, y, ticks, top, bottom }) {
     return out;
 }
 
-// Lines go through the readings as they are: no averaging and no in-between points. A gap of more than
+// Lines go through the points they are given: no averaging and no in-between points (Forecast's past-day line
+// arrives already smoothed, smooth.js). A gap of more than
 // 2.5 times the series' usual spacing (a missed fetch) breaks the line, so the curve never draws a stretch
 // nobody read. The spacing comes from the series itself, so a 10- or 20-minute feed both work.
 function segments(points) {
