@@ -275,7 +275,8 @@ def fetch_latest(directions, now):
 
 
 def fetch_history(start, end):
-    """Per-day, per-10-minute travel-time rows for ``?history=daily`` (``traffic_history.SQL``)."""
+    """Per-day, per-10-minute travel-time rows for ``?history=daily`` (``traffic_history.SQL``), and whether the
+    calibrated TomTom series was readable. A data view for /backend: never a forecast input."""
     return traffic_history.fetch(_bigquery(), BQ_PROJECT, BQ_LOCATION, start, end)
 
 
@@ -1389,7 +1390,8 @@ def _handle(request):
         payload = _cache_get(key)
         if payload is None:
             try:
-                payload = traffic_history.build(fetch_history(start, end), start, end, _now())
+                rows, calibrated = fetch_history(start, end)
+                payload = traffic_history.build(rows, start, end, _now(), calibrated_available=calibrated)
             except Exception:
                 logger.exception("traffic history query failed")
                 return _error("History query failed", 502)

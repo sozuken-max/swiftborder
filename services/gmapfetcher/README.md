@@ -178,8 +178,9 @@ fails does not stop the other; the run then returns 500.
   queue's tail where Google Maps' traffic layer ended it at 22:00 SGT on 2026-12-09, read by eye from one view. What a road cannot hold, and
   all of it when there is no queue, is time inside the checkpoints. The stretches add up to the calibrated
   total. A first version slowed every stretch by the same factor: the free-flowing road turned yellow while the
-  queue stayed TomTom's short one, unlike Google's map of the same minute. Only the public JSON is calibrated:
-  **BigQuery keeps TomTom's reply as sent**, and nothing calibrated is ever written to a table. `free_sec`,
+  queue stayed TomTom's short one, unlike Google's map of the same minute. **BigQuery keeps TomTom's reply as
+  sent** in every existing column; the model's estimate goes only into two extra columns of its own,
+  `calibrated_sec` and `calibration_id` (see *Calibrated column* below), so its history can be checked. `free_sec`,
   `typical_sec` and `jams` stay raw. A new chart or card over TomTom data calls `calibratedSec`,
   `calibrateReading` or `calibratePoint` rather than reading `duration_in_traffic_sec` directly.
 - **Same road as Google:** `jb_to_woodlands` sends `vehicleHeading=198`. Without it TomTom started on the
@@ -330,6 +331,29 @@ bq update swiftborder:causeway.travel_times_tomtom /tmp/tt_tomtom_raw.json
 Size: about 125-200 points and 10-17 progress entries a row, 6-9 KB as JSON and less in BigQuery, so under
 80 MB a month at 4 routes every 20 minutes. Streaming inserts are billed at about USD 0.01 per 200 MB, and
 storage stays well inside the 10 GB free tier for years. Check the real size with `bq show` after the first day.
+
+#### Calibrated column (1.14.0)
+
+Each real Woodlands row also gets `calibrated_sec` (the TomTom -> Google model's estimate, whole seconds) and
+`calibration_id` (the model's id, for example `tt2g-20261212T1111`), so `/backend` and SQL can show how the model
+did over time. `duration_in_traffic_sec` stays TomTom's own time. Both are `NULL` on Tuas, failed, `OFF_ROUTE` and
+carried-forward rows, readings over the model's 12 km, off the 20-minute grid, and with `CALIBRATION_MODEL_URI=off`.
+The model's 3-hour lags come from one extra query per run (`queryRecentReadings`, the last 200 minutes of real rows
+of the same table, partition-filtered); missing lags are allowed, as in training. If the query fails, the rows are
+written without the estimate and the run goes on.
+Values start at the deploy: there is no backfill, and a backfill of rows up to 12 Dec would be in-sample for the
+first model.
+
+**No schema command is needed.** On its first run each instance reads the table's schema and adds whichever of
+the two columns is missing, from [`bq/travel_times_tomtom_calibration_columns.json`](bq/travel_times_tomtom_calibration_columns.json)
+(`ensureColumns` in [`carry.js`](carry.js)): nullable columns only, appended, every existing column kept as it
+is. The log says `added columns calibrated_sec, calibration_id to causeway.travel_times_tomtom` once, and that
+run's JSON has `added_columns`. This needs `bigquery.tables.update` on the table; the runtime identity is the
+default compute service account, normally a project Editor (not checked from the repo). If adding the columns is
+refused, the log says `could not add ...`, the next run tries again, and meanwhile `insertWithFallback` writes the
+rows without just these two columns (`dropped_columns` in the run JSON), so no reading or raw column is lost.
+Right after the columns are added, streaming inserts can still refuse them for a few minutes; that run falls back
+the same way.
 
 One-time setup before turning it on (the table must exist, or every TomTom insert fails):
 

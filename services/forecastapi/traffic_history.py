@@ -4,12 +4,19 @@
 only) and ``causeway.travel_times_tomtom`` (TomTom, Woodlands and Tuas) and returns, for every route and
 provider, one array of 144 ten-minute means per SGT day, plus each day's row counts by kind.
 
+Providers: ``gmaps`` (Google), ``tomtom`` (TomTom's own time, ``duration_in_traffic_sec``) and, for Woodlands,
+``tomtom_cal``: the TomTom -> Google model's estimate that gmapfetcher 1.14.0+ stores beside each real reading
+(``calibrated_sec``), so the page can lay raw TomTom, calibrated TomTom and Google over each other. For
+``tomtom_cal`` "real" counts readings with an estimate; readings before 1.14.0 have none. If the table does not
+have the column yet, the series is empty and ``calibrated_available`` is false.
+
 Only real readings go into the means: ``status = 'OK'`` and not a carried-forward copy
 (``services/gmapfetcher`` README). Carried, ``OFF_ROUTE`` and failed rows are counted, not averaged, so the
 page can show when a gap is a failed call rather than quiet traffic.
 
-This is a data view, not a forecast and not an evaluation: nothing here is a measured error, and the
-TomTom series are not a forecast input.
+This is a data view, not a forecast and not an evaluation: nothing here is a measured error. Neither TomTom
+series is a forecast input: the forecasts in main.py never read ``travel_times_tomtom``; this page is its only
+reader in forecast-api.
 
 Access needs a password, sent as ``Authorization: Bearer <password>`` (never in the query string, which
 Cloud Run logs). The password is ``BACKEND_PASSWORD`` if set (local runs), else the latest version of
@@ -34,12 +41,13 @@ DEFAULT_DAYS = 28
 # services/gmapfetcher/routes.js. The tables have no crossing column, and route_name changed in 1.5.1,
 # so the page groups by route_id. Providers per route follow routes.js.
 ROUTES = (
-    ("mandai_to_shell_jb", "woodlands", "SG_TO_MY", ("gmaps", "tomtom")),
-    ("jb_to_woodlands", "woodlands", "MY_TO_SG", ("gmaps", "tomtom")),
+    ("mandai_to_shell_jb", "woodlands", "SG_TO_MY", ("gmaps", "tomtom", "tomtom_cal")),
+    ("jb_to_woodlands", "woodlands", "MY_TO_SG", ("gmaps", "tomtom", "tomtom_cal")),
     ("tuas_sg_to_my", "tuas", "SG_TO_MY", ("tomtom",)),
     ("tuas_my_to_sg", "tuas", "MY_TO_SG", ("tomtom",)),
 )
-PROVIDER_LABELS = {"gmaps": "Google Maps", "tomtom": "TomTom"}
+PROVIDER_LABELS = {"gmaps": "Google Maps", "tomtom": "TomTom", "tomtom_cal": "TomTom calibrated"}
+CAL_ROUTES = tuple(r for r, _, _, providers in ROUTES if "tomtom_cal" in providers)
 
 SQL = """
 WITH obs AS (
@@ -49,7 +57,7 @@ WITH obs AS (
   UNION ALL
   SELECT 'tomtom' AS provider, route_id, observed_at, status, duration_in_traffic_sec, error_message
   FROM `{project}.causeway.travel_times_tomtom`
-  WHERE observed_at >= @start AND observed_at < @end
+  WHERE observed_at >= @start AND observed_at < @end{calibrated}
 ),
 tagged AS (
   SELECT
@@ -72,7 +80,7 @@ SELECT
   COUNTIF(status = 'OK' AND NOT carried AND duration_in_traffic_sec IS NOT NULL) AS n_real,
   COUNTIF(status = 'OK' AND carried) AS n_carried,
   COUNTIF(status = 'OFF_ROUTE') AS n_off_route,
-  COUNTIF(status != 'OK' AND status != 'OFF_ROUTE') AS n_failed
+  COUNTIF(status NOT IN ('OK', 'OFF_ROUTE', 'NO_ESTIMATE')) AS n_failed
 FROM tagged
 GROUP BY provider, route_id, day, slot
 """
@@ -174,8 +182,26 @@ def utc_bounds(start, end):
     return lo, hi
 
 
+# The calibrated series: the same rows, with the model's estimate in place of TomTom's time. Real readings
+# without an estimate (before gmapfetcher 1.14.0, Tuas) are not averaged and not counted as real.
+CALIBRATED_SQL = """
+  UNION ALL
+  SELECT 'tomtom_cal' AS provider, route_id, observed_at,
+    IF(status = 'OK' AND calibrated_sec IS NULL, 'NO_ESTIMATE', status) AS status,
+    calibrated_sec AS duration_in_traffic_sec, error_message
+  FROM `{project}.causeway.travel_times_tomtom`
+  WHERE observed_at >= @start AND observed_at < @end AND route_id IN ({routes})"""
+
+
+def sql(project, calibrated=True):
+    cal = CALIBRATED_SQL.format(project=project, routes=", ".join("'%s'" % r for r in CAL_ROUTES)) if calibrated else ""
+    return SQL.format(project=project, bin_min=BIN_MIN, calibrated=cal)
+
+
 def fetch(bigquery, project, location, start, end):
-    """Rows of ``SQL`` as dicts. ``bigquery`` is the ``google.cloud.bigquery`` module."""
+    """Rows of ``SQL`` as dicts, and whether the calibrated series could be read. ``bigquery`` is the
+    ``google.cloud.bigquery`` module. If the table lacks ``calibrated_sec`` (schema step not done), the query
+    runs again without that series, so the page keeps working."""
     lo, hi = utc_bounds(start, end)
     client = bigquery.Client(project=project)
     cfg = bigquery.QueryJobConfig(
@@ -184,8 +210,13 @@ def fetch(bigquery, project, location, start, end):
             bigquery.ScalarQueryParameter("end", "TIMESTAMP", hi),
         ]
     )
-    sql = SQL.format(project=project, bin_min=BIN_MIN)
-    return [dict(row.items()) for row in client.query(sql, job_config=cfg, location=location).result()]
+    run = lambda text: [dict(row.items()) for row in client.query(text, job_config=cfg, location=location).result()]  # noqa: E731
+    try:
+        return run(sql(project, calibrated=True)), True
+    except Exception as exc:  # noqa: BLE001  only the missing column falls back; anything else is raised
+        if "calibrated_sec" not in str(exc):
+            raise
+        return run(sql(project, calibrated=False)), False
 
 
 def _num(value):
@@ -196,7 +227,7 @@ def _num(value):
     return None if value != value or value in (float("inf"), float("-inf")) else value
 
 
-def build(rows, start, end, generated_at):
+def build(rows, start, end, generated_at, calibrated_available=True):
     """The response body: every known route x provider, present even with no rows."""
     series = {}
     for route_id, crossing, direction, providers in ROUTES:
@@ -236,7 +267,9 @@ def build(rows, start, end, generated_at):
         "slots_per_day": SLOTS,
         "health_columns": ["real", "carried_forward", "off_route", "failed"],
         "generated_at": generated_at.astimezone(dt.timezone.utc).isoformat().replace("+00:00", "Z"),
+        "calibrated_available": bool(calibrated_available),
         "note": "Mean of real readings (status OK, carried-forward copies excluded) per 10-minute SGT slot. "
-        "Google rows cover Woodlands only; Tuas is TomTom only. A data view, not a forecast or an error metric.",
+        "Google rows cover Woodlands only; Tuas is TomTom only. tomtom_cal is the TomTom -> Google model's estimate "
+        "stored with each reading (gmapfetcher 1.14.0+), Woodlands only. A data view, not a forecast or an error metric.",
         "series": list(series.values()),
     }

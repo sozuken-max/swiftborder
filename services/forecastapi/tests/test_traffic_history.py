@@ -83,8 +83,9 @@ def test_build_places_values_and_sums_health():
     out = th.build(rows, dt.date(2026, 12, 1), dt.date(2026, 12, 1), NOW)
     by_key = {s["key"]: s for s in out["series"]}
     assert set(by_key) == {
-        "gmaps:mandai_to_shell_jb", "tomtom:mandai_to_shell_jb", "gmaps:jb_to_woodlands",
-        "tomtom:jb_to_woodlands", "tomtom:tuas_sg_to_my", "tomtom:tuas_my_to_sg",
+        "gmaps:mandai_to_shell_jb", "tomtom:mandai_to_shell_jb", "tomtom_cal:mandai_to_shell_jb",
+        "gmaps:jb_to_woodlands", "tomtom:jb_to_woodlands", "tomtom_cal:jb_to_woodlands",
+        "tomtom:tuas_sg_to_my", "tomtom:tuas_my_to_sg",
     }
     jb = by_key["gmaps:jb_to_woodlands"]
     assert jb["crossing"] == "woodlands" and jb["direction"] == "MY_TO_SG"
@@ -103,7 +104,7 @@ def test_endpoint_returns_payload_and_caches(monkeypatch):
 
     def fake(start, end):
         calls.append((start, end))
-        return [_row("gmaps", "mandai_to_shell_jb", "2026-12-07", 48, 25.0)]
+        return [_row("gmaps", "mandai_to_shell_jb", "2026-12-07", 48, 25.0)], True
 
     monkeypatch.setattr(main, "fetch_history", fake)
     body, status, headers = _get("history=daily&from=2026-12-01&to=2026-12-07")
@@ -130,7 +131,7 @@ def test_endpoint_errors(monkeypatch):
 
 def test_endpoint_needs_the_password(monkeypatch):
     calls = []
-    monkeypatch.setattr(main, "fetch_history", lambda s, e: calls.append(1) or [])
+    monkeypatch.setattr(main, "fetch_history", lambda s, e: calls.append(1) or ([], True))
     body, status, headers = _get("history=daily", password=None)
     assert status == 401 and body["error"] == "Password required."
     body, status, _ = _get("history=daily", password="nope")
@@ -143,14 +144,14 @@ def test_endpoint_needs_the_password(monkeypatch):
 
 
 def test_password_is_never_read_from_the_query_string(monkeypatch):
-    monkeypatch.setattr(main, "fetch_history", lambda s, e: [])
+    monkeypatch.setattr(main, "fetch_history", lambda s, e: ([], True))
     _, status, _ = _get("history=daily&password=" + PASSWORD.replace(" ", "+"), password=None)
     assert status == 401
 
 
 def test_no_password_configured_is_closed(monkeypatch):
     monkeypatch.delenv("BACKEND_PASSWORD")
-    monkeypatch.setattr(main, "fetch_history", lambda s, e: [])
+    monkeypatch.setattr(main, "fetch_history", lambda s, e: ([], True))
 
     def no_secret(name):
         raise RuntimeError("Secret Manager returned 404")
@@ -163,7 +164,7 @@ def test_no_password_configured_is_closed(monkeypatch):
 
 
 def test_wrong_guesses_are_throttled(monkeypatch):
-    monkeypatch.setattr(main, "fetch_history", lambda s, e: [])
+    monkeypatch.setattr(main, "fetch_history", lambda s, e: ([], True))
     for _ in range(th.MAX_FAILURES):
         assert _get("history=daily", password="guess")[1] == 401
     body, status, _ = _get("history=daily")
@@ -195,3 +196,79 @@ def test_bearer_parsing():
     assert th.bearer("bearer  x ") == "x"
     assert th.bearer("Basic abc") == ""
     assert th.bearer(None) == ""
+
+
+def test_calibrated_series_is_woodlands_only_and_kept_apart_from_raw_tomtom():
+    rows = [
+        _row("tomtom", "jb_to_woodlands", "2026-12-10", 60, 30.0),
+        _row("tomtom_cal", "jb_to_woodlands", "2026-12-10", 60, 41.5),
+        _row("tomtom_cal", "tuas_sg_to_my", "2026-12-10", 60, 20.0),  # no calibrated Tuas series: dropped
+    ]
+    out = th.build(rows, dt.date(2026, 12, 10), dt.date(2026, 12, 10), NOW, calibrated_available=True)
+    by_key = {s["key"]: s for s in out["series"]}
+    assert by_key["tomtom:jb_to_woodlands"]["days"]["2026-12-10"][60] == 30.0
+    cal = by_key["tomtom_cal:jb_to_woodlands"]
+    assert cal["days"]["2026-12-10"][60] == 41.5
+    assert cal["provider_name"] == "TomTom calibrated" and cal["crossing"] == "woodlands"
+    assert "tomtom_cal:tuas_sg_to_my" not in by_key
+    assert out["calibrated_available"] is True
+    assert th.build([], dt.date(2026, 12, 10), dt.date(2026, 12, 10), NOW, False)["calibrated_available"] is False
+
+
+def test_sql_reads_calibrated_sec_only_when_asked():
+    with_cal = th.sql("swiftborder", calibrated=True)
+    assert "calibrated_sec AS duration_in_traffic_sec" in with_cal
+    assert "'mandai_to_shell_jb', 'jb_to_woodlands'" in with_cal
+    assert "NO_ESTIMATE" in with_cal
+    without = th.sql("swiftborder", calibrated=False)
+    assert "calibrated_sec" not in without and "{calibrated}" not in without
+
+
+class _FakeBQ:
+    """Enough of google.cloud.bigquery for fetch(): the first query can fail like a missing column."""
+
+    def __init__(self, fail_with=None):
+        self.queries, self.fail_with = [], fail_with
+        outer = self
+
+        class Client:
+            def __init__(self, project=None):
+                pass
+
+            def query(self, text, job_config=None, location=None):
+                outer.queries.append(text)
+                if outer.fail_with and len(outer.queries) == 1:
+                    raise outer.fail_with
+
+                class Job:
+                    def result(self):
+                        return [{"provider": "gmaps", "route_id": "jb_to_woodlands", "day": "2026-12-10",
+                                 "slot": 1, "dur_min": 20.0}]
+                return Job()
+
+        self.Client = Client
+        self.QueryJobConfig = lambda query_parameters=None: None
+        self.ScalarQueryParameter = lambda *a: a
+
+
+def test_fetch_falls_back_when_the_table_lacks_calibrated_sec():
+    day = dt.date(2026, 12, 10)
+    ok = _FakeBQ()
+    rows, cal = th.fetch(ok, "swiftborder", "US", day, day)
+    assert cal is True and len(ok.queries) == 1 and rows[0]["dur_min"] == 20.0
+
+    missing = _FakeBQ(RuntimeError("400 Unrecognized name: calibrated_sec at [12:5]"))
+    rows, cal = th.fetch(missing, "swiftborder", "US", day, day)
+    assert cal is False and len(missing.queries) == 2 and "calibrated_sec" not in missing.queries[1]
+
+    other = _FakeBQ(RuntimeError("403 Access Denied"))
+    with pytest.raises(RuntimeError, match="Access Denied"):
+        th.fetch(other, "swiftborder", "US", day, day)
+
+
+def test_forecasts_never_read_tomtom():
+    """Only the /backend data view reads travel_times_tomtom; no forecast path does."""
+    import pathlib
+    here = pathlib.Path(__file__).resolve().parent.parent
+    readers = sorted(p.name for p in here.glob("*.py") if "travel_times_tomtom" in p.read_text(encoding="utf-8"))
+    assert readers == ["traffic_history.py"]
