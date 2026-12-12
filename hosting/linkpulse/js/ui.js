@@ -1,5 +1,6 @@
 // Bottom sheets and toasts.
 import { $, esc } from './util.js';
+import { DIRS } from './config.js';
 
 let toastTimer = null;
 export function toast(msg, ms = 2600) {
@@ -49,3 +50,7 @@ export const icon = (name, cls = 'ic') => `<svg class="${cls}"><use href="#i-${n
 export const crossingSwitch = (cKey, attr) => `<div class="seg seg-mini" role="group" aria-label="Crossing">
     <button type="button" data-${attr}="woodlands" aria-pressed="${cKey === 'woodlands'}">Woodlands</button>
     <button type="button" data-${attr}="tuas" aria-pressed="${cKey === 'tuas'}">Tuas</button></div>`;
+
+// A direction at a glance: the destination's flag, then "To Johor" (or `text`), in the direction's colour.
+export const flag = (dirKey) => `<svg class="flag flag-${DIRS[dirKey].flag}" aria-hidden="true"><use href="#f-${DIRS[dirKey].flag}"/></svg>`;
+export const dirTag = (dirKey, text = DIRS[dirKey].label) => `<span class="dir-tag" data-dir-tag="${dirKey}">${flag(dirKey)}${esc(text)}</span>`;

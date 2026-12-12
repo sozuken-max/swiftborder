@@ -436,7 +436,7 @@ function placeMarkers() {
         el.innerHTML = banner(c);
         el.addEventListener('click', (e) => {
             e.stopPropagation();
-            const row = e.target.closest('[data-dir]');
+            const row = e.target.closest('.q-dir');
             select(c, row ? row.dataset.dir : null, { zoom: true });
         });
         const place = far ? { anchor: west ? 'bottom-right' : 'bottom-left', offset: [west ? 14 : -14, -10] } : { anchor: west ? 'right' : 'left', offset: [west ? -22 : 22, 0] };

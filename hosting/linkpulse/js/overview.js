@@ -1,12 +1,11 @@
-// Overview: how long your crossing takes now, in big type over the dusk scene, with a switch for the other one.
+// Overview: how long your crossing takes now, in big type over the destination's photo, with a switch for the other one.
 // Below, both crossings side by side with no verdict (a still map that opens the live map, a row each), and one
 // chart of both crossings' last three hours and the next three that opens the detailed forecast.
 import { DIRS, CROSSINGS } from './config.js';
 import { crossing, dataStatus } from './data.js';
 import { esc, fmtDur, clock, level } from './util.js';
 import { trendChart, chartWidth, bindCharts } from './charts.js';
-import { icon, openSheet, crossingSwitch } from './ui.js';
-import { updateScene } from './scene.js';
+import { icon, openSheet, crossingSwitch, flag, dirTag } from './ui.js';
 import * as thumb from './mapthumb.js';
 
 const HOUR = 3600000;
@@ -15,15 +14,12 @@ export function render(root, ctx) {
     const { state } = ctx;
     const w = crossing('woodlands', state.dir), t = crossing('tuas', state.dir);
     const mine = state.crossing === 'tuas' ? t : w;
-    const back = crossing(mine.key, state.dir === 'SG_TO_MY' ? 'MY_TO_SG' : 'SG_TO_MY');
     const st = dataStatus();
-
-    updateScene(state.dir, level(mine.now).key, level(back.now).key);
 
     root.innerHTML = `
         ${heroHtml(mine, state.dir, st)}
-        ${routesHtml(w, t, st)}
-        ${trendHtml(w, t, st, chartWidth(root))}
+        ${routesHtml(w, t, st, state.dir)}
+        ${trendHtml(w, t, st, chartWidth(root), state.dir)}
         <p class="foot">Times cover each crossing's road stretch, not door to door.${everyText(w, t)}</p>`;
     thumb.mount(root.querySelector('[data-thumb]'));
     bindCharts(root);
@@ -41,45 +37,37 @@ function bigTime(min) {
 // The one answer people open the app for: their crossing, their direction, the minutes now.
 function heroHtml(c, dirKey, st) {
     const lv = level(c.now);
+    // One line under the minutes: the queue and the reading's time. Trend and the gap to usual are left out: from a
+    // reading every 20 minutes they are more often wrong than helpful.
     const bits = [];
-    if (c.now != null) {
-        bits.push(c.trend.text);
-        if (c.queueM >= 100) bits.push(`${(c.queueM / 1000).toFixed(1)} km queue`);
-        if (c.usual) {
-            const d = Math.round(c.now - c.usual.min);
-            bits.push(Math.abs(d) < 2 ? 'as usual' : `${d > 0 ? '+' : '−'}${fmtDur(Math.abs(d))} vs usual`);
-        }
-    }
+    if (c.now != null) bits.push(queueText(c));
+    if (c.at) bits.push(`Updated ${clock(c.at)}`);
     const big = c.now != null
         ? `${bigTime(c.now)}<span class="hero-lv lv-${lv.key}">${esc(lv.text)}</span>`
         : `<span class="hero-none">${st.loading ? 'Checking…' : 'No live time'}</span>`;
     return `<section class="hero" aria-live="polite">
         <div class="hero-top">
-            <p class="hero-what">${esc(DIRS[dirKey].label)} via</p>
+            <p class="hero-what"><span class="hero-dir">${flag(dirKey)}${esc(DIRS[dirKey].label)}</span><span class="hero-via">via</span></p>
             ${crossingSwitch(c.key, 'mine').replace('seg seg-mini', 'seg seg-mini seg-glass')}
         </div>
         <div class="hero-time" aria-label="${esc(c.name)}, ${esc(DIRS[dirKey].label.toLowerCase())}: ${c.now != null ? `${fmtDur(c.now)}, ${lv.text.toLowerCase()}` : 'no live time'}">${big}</div>
-        ${bits.length ? `<p class="hero-sub">${esc(bits.join(' · '))}</p>` : ''}
-        <p class="hero-at">${c.at ? `Updated ${clock(c.at)}` : ''}<button type="button" class="info" data-info aria-label="How these numbers work">${icon('info')}</button></p>
+        <p class="hero-sub">${esc(bits.filter(Boolean).join(' · '))}<button type="button" class="info" data-info aria-label="How these numbers work">${icon('info')}</button></p>
     </section>`;
 }
 
-// The map preview over both crossings, one row each: minutes, trend, queue and the gap to usual. A row opens the
+// The map preview over both crossings, one row each: minutes and queue. A row opens the
 // live map zoomed to that crossing, where its time splits into the two clearances and their queues.
-function routesHtml(w, t, st) {
+const queueText = (c) => (c.queueM >= 100 ? `${(c.queueM / 1000).toFixed(1)} km queue` : 'No queue');
+
+function routesHtml(w, t, st, dirKey) {
     const row = (c) => {
         const lv = level(c.now);
-        const bits = [c.trend.text];
-        if (c.queueM >= 100) bits.push(`${(c.queueM / 1000).toFixed(1)} km queue`);
-        if (c.usual && c.now != null) {
-            const d = Math.round(c.now - c.usual.min);
-            bits.push(Math.abs(d) < 2 ? 'as usual' : `${d > 0 ? '+' : '−'}${fmtDur(Math.abs(d))} vs usual`);
-        }
+        const bits = c.now != null ? [queueText(c)] : [];
         const min = c.now != null ? fmtDur(c.now, { compact: true }) : st.loading ? '…' : '—';
-        return `<a class="route-row" href="#/map/${c.key}" aria-label="${esc(c.name)}: ${c.now != null ? fmtDur(c.now) : 'no live time'}. ${esc(bits.join(', '))}. Show it on the map.">
+        return `<a class="route-row" href="#/map/${c.key}" aria-label="${esc(c.name)}, ${esc(DIRS[dirKey].label.toLowerCase())}: ${c.now != null ? fmtDur(c.now) : 'no live time'}. ${esc(bits.join(', '))}. Show it on the map.">
             <span class="route-dot lv-${lv.key}"></span>
             <span class="route-main"><span class="route-name">${esc(c.name)}</span><span class="route-meta">${esc(bits.join(' · '))}</span></span>
-            <span class="route-min lv-${lv.key}">${min}</span>
+            <span class="route-min"><b class="lv-${lv.key}">${min}</b><small class="route-to">to ${DIRS[dirKey].toShort}</small></span>
             ${icon('chev-right', 'ic route-chev')}
         </a>`;
     };
@@ -91,7 +79,7 @@ function routesHtml(w, t, st) {
 
 // Both crossings on one minutes axis: the last 3 hours solid, Woodlands' forecast dashed ahead of now (Tuas has
 // none yet). Each line is named at its latest reading; the crosshair reads any point.
-function trendHtml(w, t, st, width) {
+function trendHtml(w, t, st, width, dirKey) {
     const now = Math.max(w.at || 0, t.at || 0) || Date.now();
     const t0 = now - 3 * HOUR, t1 = now + 3 * HOUR;
     const cw = CROSSINGS.woodlands.color, ct = CROSSINGS.tuas.color;
@@ -108,6 +96,7 @@ function trendHtml(w, t, st, width) {
     return `<section class="card">
         <div class="card-head" style="margin-bottom:6px">
             <div class="card-title">Both crossings <small>3 h back · 3 h ahead</small></div>
+            ${dirTag(dirKey)}
         </div>
         <div class="legend" style="margin:0 0 4px">
             <span><i style="--c:${cw}"></i>Woodlands</span>
@@ -115,7 +104,7 @@ function trendHtml(w, t, st, width) {
             <span><i class="dash" style="--c:${cw}"></i>Forecast</span>
         </div>
         ${chart}
-        <p class="card-note" style="margin-top:8px">${next ? `Woodlands in an hour: <b class="lv-${level(next.min).key} lv-text">${fmtDur(next.min)}</b> at ${clock(next.t)} <span class="pill pill-exp">Exploratory</span>` : ''}${next ? '<br>' : ''}No Tuas forecast yet; its line is live readings only.</p>
+        ${next ? `<p class="card-note" style="margin-top:8px">Woodlands in an hour: <b class="lv-${level(next.min).key} lv-text">${fmtDur(next.min)}</b> at ${clock(next.t)}</p>` : ''}
         <a class="card-more" href="#/forecast">${icon('forecast')}<span>Forecast and history<small>Best time to go, today against a typical day, the past 7 days</small></span>${icon('chev-right')}</a>
     </section>`;
 }

@@ -7,6 +7,7 @@
 import { CROSSINGS, DIRS, LEVEL } from './config.js';
 import { esc, fmtDur, hourLabel, sgtHour, level } from './util.js';
 import { levelLegend } from './charts.js';
+import { dirTag } from './ui.js';
 
 const HOUR = 3600000, DAY = 24 * HOUR, SGT_MS = 8 * HOUR;
 const dayFmt = new Intl.DateTimeFormat('en-US', { weekday: 'short', day: 'numeric', timeZone: 'Asia/Singapore' });
@@ -79,17 +80,16 @@ export function historyCard(cKey, dirKey, width, now = Date.now()) {
 
     const card = `<section class="card hist" data-hist>
         <div class="card-head" style="margin-bottom:6px">
-            <div class="card-title">Past 7 days <small>${esc(CROSSINGS[cKey].short)} · ${esc(DIRS[dirKey].label)}</small></div>
+            <div class="card-title">Past 7 days <small>${esc(CROSSINGS[cKey].short)}</small></div>${dirTag(dirKey)}
             <span class="pill pill-sample">Sample</span>
         </div>
         ${svg}
-        <p class="hist-read" data-read>Around ${hourLabel(now)} this past week: <b>${fmtDur(Math.min(...col))}</b> to <b>${fmtDur(Math.max(...col))}</b>. Tap an hour for its time.</p>
+        <p class="hist-read" data-read>Around ${hourLabel(now)} this past week: <b>${fmtDur(Math.min(...col))}</b> to <b>${fmtDur(Math.max(...col))}</b>.</p>
         <div class="legend">${levelLegend('cell')}</div>
         <dl class="hist-sum">
             <dt>Busiest</dt><dd>${longFmt.format(busiest.day)}, ${hourLabel(busiest.t)} · <b class="lv-${level(busiest.min).key} lv-text">${fmtDur(busiest.min)}</b></dd>
             <dt>Calmest daytime</dt><dd>${longFmt.format(calmest.day)}, ${hourLabel(calmest.t)} · <b class="lv-${level(calmest.min).key} lv-text">${fmtDur(calmest.min)}</b></dd>
         </dl>
-        <p class="card-note" style="margin-top:10px">Placeholder: LinkPulse doesn't keep past days yet, so this grid is a generated pattern, not measured. Real hourly times replace it once they are stored.</p>
     </section>`;
     return { html: card, grid, geom: { padL, padT, cw, ch, gap } };
 }

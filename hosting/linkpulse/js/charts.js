@@ -79,7 +79,8 @@ export const levelLegend = (style = 'line') => style === 'cell'
 // charts that carry more than one crossing.
 // series: [{ points: [{ t, min }], color, kind: 'solid'|'dash'|'dot', area, width, name }]; a named series shows
 // in the crosshair readout (bindCharts).
-// windows: [{ from, to, title, sub }] shade a stretch of time (the quieter window) with a two-line label on top.
+// windows: [{ from, to, title, sub }] shade a stretch of time (the quiet window) with a one-line label on top
+// (title, then sub in ink).
 export function trendChart({ t0, t1, series, now, marks = [], windows = [], width = 340, height = 170, futureNote = '', bubble = true, tickEvery }) {
     const hasBubble = bubble && now?.min != null;
     // padR leaves room for the threshold names ("busy", "heavy") right of the plot, clear of every line.
@@ -91,13 +92,13 @@ export function trendChart({ t0, t1, series, now, marks = [], windows = [], widt
     const bub = hasBubble ? (() => { const bw = 22 + (4 + fmtDur(now.min).length) * 6.6; const bx = clamp(x(now.t) - bw / 2, padL, width - bw - 2); return { bx, bw }; })() : null;
     const winBoxes = windows.map((wdw) => {
         const wx0 = clamp(x(wdw.from), padL, width - padR), wx1 = clamp(x(wdw.to), padL, width - padR);
-        const lw = 14 + Math.max(wdw.title.length * 6.2, (wdw.sub || '').length * 6.4);
+        const lw = 18 + wdw.title.length * 6.1 + (wdw.sub ? 4 + wdw.sub.length * 6.6 : 0);
         const lx = clamp((wx0 + wx1) / 2 - lw / 2, padL, width - lw - 2);
         const row = bub && lx < bub.bx + bub.bw + 6 && lx + lw > bub.bx - 6 ? 1 : 0;
         return { ...wdw, wx0, wx1, lw, lx, row };
     }).filter((b) => b.wx1 - b.wx0 >= 2);
     const rows = winBoxes.some((b) => b.row) ? 2 : hasBubble || winBoxes.length ? 1 : 0;
-    const padT = rows === 2 ? 80 : rows ? 44 : 22;
+    const padT = rows === 2 ? 66 : rows ? 40 : 22;
     const H = height - padT - padB;
     const all = series.flatMap((s) => s.points.filter((p) => p.t >= t0 && p.t <= t1).map((p) => p.min));
     if (now?.min != null) all.push(now.min);
@@ -111,7 +112,7 @@ export function trendChart({ t0, t1, series, now, marks = [], windows = [], widt
     out += `<defs><linearGradient id="${id}-area" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#64748b" stop-opacity=".14"/><stop offset="1" stop-color="#64748b" stop-opacity="0"/></linearGradient>${levelGradient(`${id}-lv`, y, padT, base)}</defs>`;
     out += yAxis({ x0: padL, x1: width - padR, y, ticks, top: padT, bottom: base });
 
-    // Quieter window: a soft column under the lines; its label is drawn with the bubble below.
+    // Quiet window: a soft column under the lines; its label is drawn with the bubble below.
     for (const wb of winBoxes) {
         out += `<rect x="${wb.wx0}" y="${padT}" width="${wb.wx1 - wb.wx0}" height="${base - padT}" fill="${LV.ok}" opacity=".1"/>`;
         out += `<line x1="${wb.wx0}" x2="${wb.wx0}" y1="${padT}" y2="${base}" stroke="${LV.ok}" stroke-opacity=".35"/><line x1="${wb.wx1}" x2="${wb.wx1}" y1="${padT}" y2="${base}" stroke="${LV.ok}" stroke-opacity=".35"/>`;
@@ -132,20 +133,23 @@ export function trendChart({ t0, t1, series, now, marks = [], windows = [], widt
         }
     }
 
-    // Hour ticks; one near "now" gives way to the "Now" label.
-    const every = (tickEvery || (t1 - t0 > 10 * HOUR ? 3 : 1)) * HOUR;
+    // Time axis: a label and a tick every `tickEvery` hours (2 by default) on the clock's even hours, a short tick
+    // every hour between, so the spacing is the same on every chart and nothing gives way to "now". "Now" is said
+    // above the plot, by the bubble or a label at the top of its line.
+    const every = (tickEvery || 2) * HOUR;
     const sgOffset = 8 * HOUR;
-    for (let t = Math.ceil((t0 + sgOffset) / every) * every - sgOffset; t <= t1; t += every) {
-        if (now && Math.abs(t - now.t) < 45 * 60000) continue;
+    for (let t = Math.ceil((t0 + sgOffset) / HOUR) * HOUR - sgOffset; t <= t1; t += HOUR) {
         const tx = x(t);
-        if (tx < padL + 10 || tx > width - padR - 12) continue;
-        out += `<text x="${tx}" y="${height - 4}" text-anchor="middle">${hourLabel(t, true)}</text>`;
+        if (tx < padL - 0.5 || tx > width - padR + 0.5) continue;
+        const major = (t + sgOffset) % every === 0;
+        out += `<line class="xtick" x1="${tx}" x2="${tx}" y1="${base}" y2="${base + (major ? 5 : 3)}"${major ? '' : ' stroke-opacity=".55"'}/>`;
+        if (major) out += `<text x="${tx}" y="${height - 4}" text-anchor="middle">${hourLabel(t, true)}</text>`;
     }
 
     if (now) {
         const nx = x(now.t);
-        out += `<line x1="${nx}" x2="${nx}" y1="${hasBubble ? 32 : padT - 6}" y2="${base}" stroke="#334155" stroke-opacity=".45" stroke-width="1.25" stroke-dasharray="3 3"/>`;
-        out += `<text class="now-lbl" x="${nx}" y="${height - 4}" text-anchor="middle">Now</text>`;
+        out += `<line x1="${nx}" x2="${nx}" y1="${hasBubble ? 32 : padT - 4}" y2="${base}" stroke="#334155" stroke-opacity=".45" stroke-width="1.25" stroke-dasharray="3 3"/>`;
+        if (!hasBubble) out += `<text class="now-lbl" x="${clamp(nx, padL + 12, width - padR - 12)}" y="${padT - 8}" text-anchor="middle">Now</text>`;
     }
     if (now?.min != null) {
         const nx = x(now.t), ny = y(now.min);
@@ -158,14 +162,13 @@ export function trendChart({ t0, t1, series, now, marks = [], windows = [], widt
             out += `<text class="bubble-t" x="${bx + bw / 2}" y="19.5" text-anchor="middle">${label}<tspan class="v" style="fill:${nc}">${val}</tspan></text>`;
         }
     }
-    // Window labels: a two-line pill over the window, joined to it by a short stem.
+    // Window labels: a one-line pill over the window, joined to it by a short stem.
     for (const wb of winBoxes) {
-        const ly = 1 + wb.row * 36;
+        const ly = 3 + wb.row * 30;
         const cx = clamp((wb.wx0 + wb.wx1) / 2, wb.lx + 10, wb.lx + wb.lw - 10);
-        out += `<line x1="${cx}" x2="${cx}" y1="${ly + 34}" y2="${padT}" stroke="${LV.ok}" stroke-opacity=".45"/>`;
-        out += `<rect x="${wb.lx}" y="${ly}" width="${wb.lw}" height="34" rx="10" fill="#ecfdf3" stroke="${LV.ok}" stroke-opacity=".45"/>`;
-        out += `<text class="win-t" x="${wb.lx + wb.lw / 2}" y="${ly + 14}" text-anchor="middle">${wb.title}</text>`;
-        if (wb.sub) out += `<text class="win-s" x="${wb.lx + wb.lw / 2}" y="${ly + 28}" text-anchor="middle">${wb.sub}</text>`;
+        out += `<line x1="${cx}" x2="${cx}" y1="${ly + 24}" y2="${padT}" stroke="${LV.ok}" stroke-opacity=".45"/>`;
+        out += `<rect x="${wb.lx}" y="${ly}" width="${wb.lw}" height="24" rx="12" fill="#ecfdf3" stroke="${LV.ok}" stroke-opacity=".45"/>`;
+        out += `<text class="win-t" x="${wb.lx + wb.lw / 2}" y="${ly + 16}" text-anchor="middle">${wb.title}${wb.sub ? ` <tspan class="win-s">${wb.sub}</tspan>` : ''}</text>`;
     }
     // Dots with their labels to the right, nudged apart so two close values never overlap.
     const placed = marks.filter((m) => m.min != null && m.t >= t0 && m.t <= t1)

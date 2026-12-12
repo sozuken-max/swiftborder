@@ -2,7 +2,7 @@
 //
 // Sections are #/overview, #/forecast, #/map, #/cameras and #/trips, picked from the menu. #/map/woodlands and
 // #/map/tuas open the map zoomed to that crossing.
-import { DIRS, CROSSINGS, TUNING } from './config.js';
+import { DIRS, CROSSINGS, TUNING, PHOTO } from './config.js';
 import { refreshAll, onData, dataStatus, feedTime, crossing } from './data.js';
 import { $, $$, esc, store, clock, ago } from './util.js';
 import { initSheets, openSheet, icon } from './ui.js';
@@ -68,11 +68,28 @@ function route() {
 }
 
 // ── Header: direction and menu ─────────────────────────────────────────────
+// The page takes the direction's look (css html[data-dir]: photo, colour, the browser bar's tint) everywhere the
+// direction matters; Cameras, which shows both, keeps the neutral one.
 function syncHeader() {
-    const d = DIRS[state.dir], other = DIRS[state.dir === 'SG_TO_MY' ? 'MY_TO_SG' : 'SG_TO_MY'];
-    $('#dir-text').textContent = d.short;
-    $('#dir-pill').hidden = NO_DIR.has(state.tab);
-    $('#dir-pill').setAttribute('aria-label', `${d.label} (${d.short}). Switch to ${other.label}.`);
+    const neutral = NO_DIR.has(state.tab);
+    document.documentElement.dataset.dir = neutral ? 'none' : state.dir;
+    $('#theme-color').content = neutral ? '#cfe3f7' : DIRS[state.dir].theme;
+    framePhoto(PHOTO[DIRS[state.dir].photo]);
+    $('#dir-switch').hidden = neutral;
+    $$('#dir-switch [data-dir]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.dir === state.dir)));
+}
+
+// The hero photo's framing from config.js PHOTO, as css variables on the page (css .scene).
+function framePhoto(p) {
+    const css = document.documentElement.style;
+    css.setProperty('--photo-size', `${p.size}%`);
+    css.setProperty('--photo-x', `${p.x}cqw`);
+    css.setProperty('--photo-y', `${p.y}cqw`);
+    css.setProperty('--photo-h', `${p.height}px`);
+    css.setProperty('--photo-shade', String(p.shade));
+    css.setProperty('--photo-fade', `${p.fade}%`);
+    css.setProperty('--photo-wx', `${p.wide.x}px`);
+    css.setProperty('--photo-wy', `${p.wide.y}px`);
 }
 
 function setMenu(open) {
@@ -84,8 +101,9 @@ function setMenu(open) {
 }
 
 function initHeader() {
-    $('#dir-pill').addEventListener('click', () => {
-        ctx.set({ dir: state.dir === 'SG_TO_MY' ? 'MY_TO_SG' : 'SG_TO_MY' });
+    $('#dir-switch').addEventListener('click', (e) => {
+        const b = e.target.closest('button[data-dir]');
+        if (b && b.dataset.dir !== state.dir) ctx.set({ dir: b.dataset.dir });
     });
     $('#menu-btn').addEventListener('click', (e) => { e.stopPropagation(); setMenu($('#menu').hidden); });
     $('#menu').addEventListener('click', (e) => {
