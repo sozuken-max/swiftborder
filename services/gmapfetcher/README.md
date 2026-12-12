@@ -392,7 +392,8 @@ With `APPROACHES_ENABLED` (and `TOMTOM_ENABLED`), each run also:
 3. Keeps the pieces that lie within 15 m of a road in [`approach-roads.json`](approach-roads.json) and head the same
    way (within 45°), so the opposite carriageway never matches (`approachLines`). Tiles carry no road names, so
    that file names the roads: LTA DataMall links on each road pointing toward the checkpoint, built once by
-   [`tools/build_approach_roads.py`](tools/build_approach_roads.py) from a saved LTA crawl (its `NEAR_KM` and
+   [`scripts/build_approach_roads.py`](../../scripts/build_approach_roads.py) from a saved LTA crawl (kept outside
+   this folder: a `.py` file here makes the buildpack build the fetcher as Python) (its `NEAR_KM` and
    `FROM_LAT` set how much of each road; anything added must stay inside the two tiles, which a test checks).
 4. Writes `gs://swiftborder-public/approaches-tomtom.json` (`APPROACHES_OBJECT`, about 20 KB):
    `updated_at_sgt`, `unit` km/h, `direction` SG_TO_MY, `tiles` {style, zoom, ok, asked}, `roads`, and

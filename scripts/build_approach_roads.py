@@ -2,7 +2,9 @@
 toward the checkpoint. Run once, offline, from a saved LTA DataMall v4/TrafficSpeedBands crawl; the fetcher only
 reads the result. Road identity comes from LTA because TomTom's flow tiles carry no road names.
 
-usage: python3 build_approach_roads.py CRAWL.json[.gz] > ../approach-roads.json
+usage: python3 scripts/build_approach_roads.py CRAWL.json[.gz] > services/gmapfetcher/approach-roads.json
+
+Kept out of services/gmapfetcher/: a .py file there makes Cloud Build's buildpacks build the fetcher as Python.
 CRAWL is a list of pages, each {"raw": {"value": [link, ...]}} or a plain list of links.
 """
 import gzip, json, math, sys
@@ -42,7 +44,7 @@ for r in out:
     out[r].sort()
 json.dump({
     'about': 'LTA DataMall TrafficSpeedBands links on each road that point toward Woodlands Checkpoint; built by '
-             'tools/build_approach_roads.py. Contains information from LTA DataMall (see its terms of use).',
+             'scripts/build_approach_roads.py. Contains information from LTA DataMall (see its terms of use).',
     'checkpoint': list(CK),
     'roads': out,
 }, sys.stdout, separators=(',', ':'))

@@ -26,6 +26,9 @@ steps:
       - --publish
       - --path=services/gmapfetcher
       - --env=GOOGLE_FUNCTION_TARGET
+      # Node.js, said outright: left to detect, any .py file in this folder made the buildpack pick Python
+      # (build 21e28a42, 2026-12-12: "missing main.py").
+      - --env=GOOGLE_RUNTIME=nodejs
     env:
       - GOOGLE_FUNCTION_TARGET=$_FUNCTION_TARGET
 
