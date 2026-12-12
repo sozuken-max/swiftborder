@@ -20,6 +20,9 @@ export const API = {
     forecast: 'https://forecast-api-1095552466513.asia-southeast1.run.app/',
     // LTA traffic cameras via data.gov.sg.
     cameras: 'https://api.data.gov.sg/v1/transport/traffic-images',
+    // The last hour of those cameras' frames (gmapfetcher camerarun.js, every fetcher run): each frame's LTA image link
+    // and, when the fetcher keeps copies, its copy in this bucket.
+    cameraHistory: 'https://storage.googleapis.com/swiftborder-public/camera-history.json',
 };
 
 // Map tiles: OpenFreeMap, as the classic route maps use. MapLibre is loaded on first
@@ -138,5 +141,8 @@ export const TUNING = {
     trendStablePct: 10,        // within +/-10%: steady
     refreshMs: 300000,         // travel times
     cameraRefreshMs: 60000,    // camera images
+    cameraWindowMin: 60,       // the camera viewer's playback: the last hour of frames ...
+    cameraProbeMin: 4,         // ... found by asking the feed every 4 min since the fetcher's last run (LTA posts every ~5)
+    cameraFrameMs: 650,        // playback speed, per frame
     curveTimeoutMs: 240000,    // a cold forecast-api retrains before answering (~90 s)
 };

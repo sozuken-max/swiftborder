@@ -463,10 +463,57 @@ the 4.8 km both cover (BKE from Mandai Road to the checkpoint), 77% of the lengt
 reading 01:20, tiles 01:33 SGT, 12 Dec); the tiles showed a queue in the checkpoint lane starting about 1 km
 before the route's. LinkPulse draws the approaches under the route, so on the route's own stretch its colours show.
 
+## Camera history for LinkPulse (1.15.0)
+
+LinkPulse's camera viewer plays back the last hour of each LTA camera at the crossings, so a driver can see the
+queue grow or clear. With `CAMERAS_ENABLED`, each run also runs [`camerarun.js`](camerarun.js) (helpers in
+[`cameras.js`](cameras.js)):
+
+1. Reads its own last manifest (`gs://swiftborder-public/camera-history.json`, `CAMERA_OBJECT`) to know which frames
+   it has. None, or unreadable: it starts from nothing.
+2. Asks the data.gov.sg traffic-images feed (public, no key) for the current frame, and with `?date_time=T` for each
+   point on a fixed 4-minute grid (`CAMERA_PROBE_MIN`) after its newest frame, within the last hour
+   (`CAMERA_WINDOW_MIN`). The feed answers each with every camera's newest frame at or before T. LTA posts a frame
+   about every 5 minutes, all cameras together (280-320 s apart on 2026-12-12), so asking every 4 finds every frame.
+   Each answer covers all the cameras.
+3. Keeps each camera's frames of the last hour (about 12) and writes the manifest, gzipped (about 16 KB of JSON,
+   `Cache-Control: public, max-age=60`): per camera, oldest first, `{ t, url, md5, copy }`, where `url` is the
+   frame's LTA image link.
+4. With `CAMERA_COPY`, copies each new frame to `cameras/<id>/<YYYYMMDD-HHMMSS>.jpg` in the same bucket (one name
+   per frame, `Cache-Control: public, max-age=31536000, immutable`), and deletes copies whose frame is more than
+   90 minutes old (the window plus 30 minutes, so a page still holding the previous manifest finds them). A copy
+   that fails is retried next run.
+
+**Any run cadence.** A run asks only for the time since its newest frame, so the step works the same whether
+Cloud Scheduler runs the fetcher every 5, 10 or 20 minutes (`FETCH_INTERVAL_MIN` plays no part): about 2, 3 or 5 feed
+calls a run. A first run, or one after a gap of an hour or more, asks across the whole hour (15 calls).
+[`test/camerarun.test.js`](test/camerarun.test.js) runs it every 5, 10 and 20 minutes over two hours of a simulated
+feed and checks the manifest holds every frame of the last hour each time.
+
+**Why LTA's links, and copies beside them.** LinkPulse shows each frame from its LTA link
+(`images.data.gov.sg`, served from a CDN in Singapore at no cost to this project): a frame keeps the same address
+for life, so the browser downloads it once and, when it asks again, LTA answers `304 Not Modified` (an ETag
+check, no image). The page fills the time since the fetcher's last run from the same feed on the same grid, so those
+frames have the same addresses too. Old LTA links still served on 2026-12-12 for frames from 1 Dec. The copies are
+the project's own record of the hour, and the page falls back to a frame's copy if its LTA link fails. A live run
+from empty on 2026-12-12 took 7.6 s (16 feed calls, 71 frames from 6 cameras, 13.3 MB of copies).
+
+**Cost.** Feed calls are free. With copies: about 72 new objects an hour (about 52,000 Class A writes a month, about
+USD 0.26), one list a run, deletes free, about 20 MB stored at any time; downloads from LTA are free ingress. Page
+views cost the bucket only the manifest (a few KB) and any copy a page falls back to.
+
+**Where, and not where.** `swiftborder-public` is in `asia-southeast1` beside this service and LinkPulse's users,
+already public (CORS `*` on 2026-12-12) and written by this service. `swiftborder-frame-cache` is in
+`europe-west1` and not public: it would add a cross-region hop to every frame and a change to its access. Firebase
+Hosting serves what a deploy uploads, not files that change every few minutes.
+
+The step never fails the run and runs beside the providers. A feed answer that fails leaves its frame out; a run that
+finds nothing at all writes nothing, so the site keeps the last manifest.
+
 ## Configuration
 
 The switches are set by the deploy, from [`cloudbuild.yaml`](cloudbuild.yaml) (`--update-env-vars` in the Deploy
-step): `GMAPS_ENABLED`, `TOMTOM_ENABLED`, `APPROACHES_ENABLED`, `FETCH_INTERVAL_MIN` and `CALIBRATION_MODEL_URI`. To change one, change that
+step): `GMAPS_ENABLED`, `TOMTOM_ENABLED`, `APPROACHES_ENABLED`, `CAMERAS_ENABLED`, `CAMERA_COPY`, `FETCH_INTERVAL_MIN` and `CALIBRATION_MODEL_URI`. To change one, change that
 line and merge; the next build sets it. A value set by hand on the service is overwritten at the next deploy, so
 do not. Keys live in Secret Manager and on the service, never in the repo. Everything else keeps its default below
 or the value on the service (`--update-env-vars` leaves variables it does not name alone).
@@ -481,6 +528,11 @@ or the value on the service (`--update-env-vars` leaves variables it does not na
 | `FETCH_INTERVAL_MIN` | `20` (must match the scheduler) |
 | `APPROACHES_ENABLED` | `false`; with `TOMTOM_ENABLED`, fetches the approach roads' flow tiles (2 calls a run) |
 | `APPROACHES_OBJECT` | `approaches-tomtom.json` (must differ from the other objects) |
+| `CAMERAS_ENABLED` | `false`; keeps the last hour of LTA camera frames for LinkPulse (Camera history, above) |
+| `CAMERA_COPY` | `false`; also copies each frame into the bucket under `cameras/` |
+| `CAMERA_OBJECT` | `camera-history.json` (must differ from the other objects, outside `cameras/`) |
+| `CAMERA_IDS` | the 11 LinkPulse cameras: `2701`-`2706`, `4703`, `4712`-`4714`, `4716` |
+| `CAMERA_WINDOW_MIN` / `CAMERA_PROBE_MIN` | `60` (10-180) / `4` (1-4: must stay under LTA's shortest gap, 280 s) |
 | `BQ_DATASET` / `BQ_TABLE` | `causeway` / `travel_times` |
 | `BQ_LOCATION` | `US` |
 | `CALIBRATION_MODEL_URI` | `bundled` (`models/tomtom-to-google.json`); `gs://bucket/object` for a retrained model, falling back to the bundled one; `off` shows TomTom's own times. `cloudbuild.yaml` sets `gs://swiftborder-public/models/tomtom-to-google/latest.json` |

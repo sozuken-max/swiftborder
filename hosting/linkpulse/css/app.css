@@ -649,7 +649,22 @@ img { display: block; }
 .cam-body { padding: 9px 12px 11px; }
 .cam-body b { display: block; font-size: 13.5px; font-weight: 700; }
 .cam-body small { font-size: 11.5px; color: var(--muted); font-weight: 500; }
-.viewer img { width: 100%; border-radius: 16px; background: #1e293b; aspect-ratio: 16 / 9; object-fit: cover; }
+/* The camera viewer: the frame with its time in the corner (green on the newest), then play and a slider over the
+   last hour, its oldest time at the left and Now at the right. */
+.viewer-frame { position: relative; }
+.viewer img { display: block; width: 100%; border-radius: 16px; background: #1e293b; aspect-ratio: 16 / 9; object-fit: cover; }
+.viewer-stamp { position: absolute; left: 10px; top: 10px; padding: 4px 9px; border-radius: 999px; background: rgba(15, 23, 42, .62); color: #fff; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.viewer-stamp.now { background: var(--green); }
+.scrub { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
+.scrub[hidden] { display: none; }
+.scrub-play { width: 44px; height: 44px; flex: none; border-radius: 50%; background: var(--ink); color: #fff; display: grid; place-items: center; }
+.scrub-play .ic { width: 18px; height: 18px; }
+.scrub-play:disabled { background: rgba(15, 23, 42, .18); }
+.scrub-play:focus-visible { outline: 2px solid var(--green-2); outline-offset: 2px; }
+.scrub-track { flex: 1; min-width: 0; }
+.scrub-range { width: 100%; margin: 0; height: 28px; accent-color: var(--green); cursor: pointer; }
+.scrub-range:disabled { cursor: default; opacity: .5; }
+.scrub-ends { display: flex; justify-content: space-between; font-size: 11.5px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
 
 /* ── Trips ──────────────────────────────────────────────────────────────── */
 .track-card { overflow: hidden; }
