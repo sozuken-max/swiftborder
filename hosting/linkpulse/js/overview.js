@@ -1,11 +1,11 @@
-// Overview: how long your crossing takes now, in big type over the destination's photo, with a switch for the other one.
+// Overview: how long each crossing takes now, Woodlands and Tuas side by side over the destination's photo.
 // Below, both crossings side by side with no verdict (a still map that opens the live map, a row each), and one
 // chart of both crossings' last three hours and the next three that opens the detailed forecast.
 import { DIRS, CROSSINGS } from './config.js';
 import { crossing, dataStatus } from './data.js';
 import { esc, fmtDur, clock, level } from './util.js';
 import { trendChart, chartWidth, bindCharts } from './charts.js';
-import { icon, openSheet, crossingSwitch, flag, dirTag } from './ui.js';
+import { icon, openSheet, flag, dirTag } from './ui.js';
 import * as thumb from './mapthumb.js';
 
 const HOUR = 3600000;
@@ -13,17 +13,15 @@ const HOUR = 3600000;
 export function render(root, ctx) {
     const { state } = ctx;
     const w = crossing('woodlands', state.dir), t = crossing('tuas', state.dir);
-    const mine = state.crossing === 'tuas' ? t : w;
     const st = dataStatus();
 
     root.innerHTML = `
-        ${heroHtml(mine, state.dir, st)}
+        ${heroHtml(w, t, state.dir, st)}
         ${routesHtml(w, t, st, state.dir)}
         ${trendHtml(w, t, st, chartWidth(root), state.dir)}
         <p class="foot">Times cover each crossing's road stretch, not door to door.${everyText(w, t)}</p>`;
     thumb.mount(root.querySelector('[data-thumb]'));
     bindCharts(root);
-    root.querySelectorAll('[data-mine]').forEach((b) => b.addEventListener('click', () => ctx.set({ crossing: b.dataset.mine })));
     root.querySelector('[data-info]')?.addEventListener('click', () => infoSheet(w, t));
 }
 
@@ -34,24 +32,28 @@ function bigTime(min) {
     return `<span class="hero-num">${h}</span><span class="hero-unit">h</span>${r ? `<span class="hero-num">${r}</span><span class="hero-unit">min</span>` : ''}`;
 }
 
-// The one answer people open the app for: their crossing, their direction, the minutes now.
-function heroHtml(c, dirKey, st) {
-    const lv = level(c.now);
-    // One line under the minutes: the queue and the reading's time. Trend and the gap to usual are left out: from a
-    // reading every 20 minutes they are more often wrong than helpful.
-    const bits = [];
-    if (c.now != null) bits.push(queueText(c));
-    if (c.at) bits.push(`Updated ${clock(c.at)}`);
-    const big = c.now != null
-        ? `${bigTime(c.now)}<span class="hero-lv lv-${lv.key}">${esc(lv.text)}</span>`
-        : `<span class="hero-none">${st.loading ? 'Checking…' : 'No live time'}</span>`;
+// The answer people open the app for: both crossings, their direction, the minutes now. Each crossing has its level
+// and queue on one line under the minutes; trend and the gap to usual are left out, as from a reading every 20
+// minutes they are more often wrong than helpful. "Updated" is the older of the two readings, so neither is
+// fresher than it says.
+function heroHtml(w, t, dirKey, st) {
+    const times = [w.at, t.at].filter(Boolean);
+    const at = times.length ? Math.min(...times) : null;
+    const col = (c) => {
+        const lv = level(c.now);
+        const big = c.now != null ? bigTime(c.now) : `<span class="hero-none">${st.loading ? 'Checking…' : 'No live time'}</span>`;
+        return `<div class="hero-col" role="group" aria-label="${esc(c.name)}, ${esc(DIRS[dirKey].label.toLowerCase())}: ${c.now != null ? `${fmtDur(c.now)}, ${lv.text.toLowerCase()}, ${queueText(c).toLowerCase()}` : 'no live time'}">
+            <div class="hero-name">${esc(c.short)}</div>
+            <div class="hero-time" aria-hidden="true">${big}</div>
+            ${c.now != null ? `<div class="hero-meta" aria-hidden="true"><span class="hero-lv lv-${lv.key}">${esc(lv.text)}</span><span class="hero-q">${esc(queueText(c))}</span></div>` : ''}
+        </div>`;
+    };
     return `<section class="hero" aria-live="polite">
         <div class="hero-top">
-            <p class="hero-what"><span class="hero-dir">${flag(dirKey)}${esc(DIRS[dirKey].label)}</span><span class="hero-via">via</span></p>
-            ${crossingSwitch(c.key, 'mine').replace('seg seg-mini', 'seg seg-mini seg-glass')}
+            <p class="hero-what"><span class="hero-dir">${flag(dirKey)}${esc(DIRS[dirKey].label)}</span></p>
+            <p class="hero-upd">${at ? `Updated ${clock(at)}` : ''}<button type="button" class="info" data-info aria-label="How these numbers work">${icon('info')}</button></p>
         </div>
-        <div class="hero-time" aria-label="${esc(c.name)}, ${esc(DIRS[dirKey].label.toLowerCase())}: ${c.now != null ? `${fmtDur(c.now)}, ${lv.text.toLowerCase()}` : 'no live time'}">${big}</div>
-        <p class="hero-sub">${esc(bits.filter(Boolean).join(' · '))}<button type="button" class="info" data-info aria-label="How these numbers work">${icon('info')}</button></p>
+        <div class="hero-duo">${col(w)}${col(t)}</div>
     </section>`;
 }
 
