@@ -2,6 +2,10 @@
 
 Repo and deploy changes that are not worth repeating in long-lived READMEs. For what is live in GCP, query project `swiftborder` and refresh [docs/inventory.md](docs/inventory.md).
 
+## 2026-12-12 (Approach roads on OpenStreetMap lines)
+
+- `gmapfetcher/` 1.12.0 and `hosting/linkpulse/`: the approach roads are drawn on OpenStreetMap's own road lines instead of TomTom's simplified zoom-11 tile lines, which sat off the base map and broke into pieces at junctions and the tile edge. `scripts/build_approach_roads.mjs` builds once a connected road network from OpenFreeMap zoom-14 tiles (motorway to tertiary, ramps, one-way carriageways; tile cuts joined), routes each approach along it between waypoints placed from LTA's links, and writes chains of ≤100 m sections to `services/gmapfetcher/approach-roads.json` and `hosting/linkpulse/data/` (393 sections, 32 KB). Each run, `approachSpeeds` matches the 2 tiles onto the chains with a Viterbi pass (distance, heading, staying on one TomTom line unless lines connect) and the feed carries section speeds only (about 4 KB). LinkPulse draws the network as a continuous base line (`APPROACH_BASE`, green) and the speed colours on top. Still 2 calls a run. Checked on the 12 Dec 01:48 tiles: 386 of 393 sections got a speed; rendered locally with no page errors. Known gap: the KJE stops about 1 km short of the BKE (its join is not found in the graph). The Python reference builder is removed.
+
 ## 2026-12-12 (Tuas to Johor ends past the toll plaza)
 
 - `gmapfetcher/` 1.11.0: `tuas_sg_to_my` (TomTom only) ends at 1.384259, 103.592928, just past the toll plaza after Sultan Abu Bakar CIQ, instead of just after the CIQ: cars squeeze through the plaza's booths and that delay now counts in the Tuas SG → MY time. OSRM snaps the point 5 m away and gives 9,789 m (+681 m), now `tomtom_expected_m`. From this change Tuas SG → MY times and lengths are not comparable with earlier readings. The off-route test's Tuas Circus loop readings move by the same 681 m (11,432-11,679 m, still flagged).

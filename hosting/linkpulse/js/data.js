@@ -3,7 +3,7 @@
 import { API, CROSSINGS, DIRS, TUNING, QUEUE_RULE, CHECKPOINT_COUNTRY } from './config.js';
 import { parseSgt, fetchJson, mean, polyMeasure } from './util.js';
 
-const raw = { traffic: null, routes: null, approaches: null, curve: null, baseline: null, cameras: null };
+const raw = { traffic: null, routes: null, approaches: null, approachShapes: null, curve: null, baseline: null, cameras: null };
 const status = { loading: true, curve: 'idle', errors: {}, fetchedAt: 0 };
 const listeners = new Set();
 
@@ -29,6 +29,7 @@ export async function refreshAll() {
         grab('traffic', API.traffic),
         grab('routes', API.routes),
         grab('approaches', API.approaches),
+        raw.approachShapes ? null : grab('approachShapes', API.approachShapes),
         grab('baseline', `${API.forecast}?baseline=profile&hours=24`, 60000),
         grab('cameras', API.cameras),
     ]);
@@ -218,14 +219,39 @@ export function routeGeometry(cKey, dirKey) {
     return { ...r, pm: polyMeasure(r.shape), latest: r.readings.at(-1) || null };
 }
 
-// The approach roads to Woodlands, as { kmh, closed, c: [[lat, lng], ...] }: toward the checkpoint only, so only
-// for SG → MY, and none once the file is older than TUNING.staleAfterMin (it then shows nothing, not old colours).
-export function approachLines(dirKey, now = Date.now()) {
-    const a = raw.approaches;
-    if (dirKey !== (a?.direction || 'SG_TO_MY') || !Array.isArray(a?.lines)) return [];
-    const t = parseSgt(a.updated_at_sgt);
-    if (!t || now - t > TUNING.staleAfterMin * 60000) return [];
-    return a.lines.map(([, kmh, closed, c]) => ({ kmh, closed: closed === 1, c }));
+// The approach roads to Woodlands, toward the checkpoint only (so only for SG → MY), in two layers:
+//   base:    every section of the network (data/approach-roads.json, the same file the fetcher matches onto), drawn
+//            continuously whatever the traffic data;
+//   overlay: runs of sections with a speed from approaches-tomtom.json, each run one km/h colour band, joined along
+//            their chain so a colour changes only where the traffic does.
+// No overlay when the speeds are older than TUNING.staleAfterMin or belong to another version of the shapes.
+// Returns { base: [[[lat, lng], ...]], overlay: [{ kmh, closed, c }] } with each line in travel order.
+export function approachLayers(dirKey, bandOf, now = Date.now()) {
+    const a = raw.approaches, s = raw.approachShapes;
+    const none = { base: [], overlay: [] };
+    if (dirKey !== 'SG_TO_MY' || !Array.isArray(s?.sections) || !Array.isArray(s?.chains)) return none;
+    const base = [];
+    for (const [first, count] of s.chains) {
+        const c = [];
+        for (let k = 0; k < count; k++) c.push(...s.sections[first + k][1].slice(k ? 1 : 0));
+        base.push(c);
+    }
+    const t = parseSgt(a?.updated_at_sgt);
+    if (!Array.isArray(a?.speeds) || a.shapes !== s.version || !t || now - t > TUNING.staleAfterMin * 60000) return { base, overlay: [] };
+    const speed = new Map(a.speeds.map(([id, kmh, closed]) => [id, { kmh, closed: closed === 1 }]));
+    const overlay = [];
+    for (const [first, count] of s.chains) {
+        let run = null;
+        for (let k = 0; k < count; k++) {
+            const id = first + k, v = speed.get(id), c = s.sections[id][1];
+            if (!v) { run = null; continue; }
+            const band = bandOf(v.closed ? 0 : v.kmh);
+            if (run && run.band === band) { run.c.push(...c.slice(1)); continue; }
+            run = { band, kmh: v.kmh, closed: v.closed, c: [...c] };
+            overlay.push(run);
+        }
+    }
+    return { base, overlay };
 }
 
 export const feedTime = () => parseSgt(raw.traffic?.updated_at_sgt) || parseSgt(raw.routes?.updated_at_sgt);

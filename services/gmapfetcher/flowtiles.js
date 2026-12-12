@@ -143,8 +143,9 @@ function clip(ls, extent) {
 }
 
 // Every line feature in a tile: { layer, props, c: [[lat, lng], ...] }. Lines in a multi-line feature come out
-// one by one with the same props.
-export function decodeTile(buf, z, x, y) {
+// one by one with the same props. `clip: false` keeps the margin a tile repeats from its neighbours (whole lines,
+// for a caller that removes the duplicates itself).
+export function decodeTile(buf, z, x, y, { clip: doClip = true } = {}) {
   const out = [];
   const tile = reader(buf);
   for (const [f, w] of tile.fields()) {
@@ -177,13 +178,13 @@ export function decodeTile(buf, z, x, y) {
       if (type !== 2) continue; // lines only
       const props = {};
       for (let t = 0; t + 1 < tags.length; t += 2) props[keys[tags[t]]] = values[tags[t + 1]];
-      for (const l of clip(lines(geom), extent)) out.push({ layer: name, props, c: l.map(([px, py]) => toLatLng(z, x, y, extent, px, py)) });
+      for (const l of doClip ? clip(lines(geom), extent) : lines(geom)) out.push({ layer: name, props, c: l.map(([px, py]) => toLatLng(z, x, y, extent, px, py)) });
     }
   }
   return out;
 }
 
-// ---- Matching tile lines to the approach roads ----
+// ---- Speeds for the approach stretches ----
 
 const R = 6371000;
 const xy = (lat, lng, lat0) => [((lng * Math.PI) / 180) * Math.cos((lat0 * Math.PI) / 180) * R, ((lat * Math.PI) / 180) * R];
@@ -196,79 +197,129 @@ function segDist(p, a, b) {
   return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy);
 }
 
-// `ref` is approach-roads.json: { roads: { NAME: [[lat1, lng1, lat2, lng2], ...] } }, each segment pointing the
-// way traffic drives toward the checkpoint. A piece of a tile line belongs to the road of the nearest reference
-// segment within `maxM` metres whose heading is within `maxDeg` of the piece's; other pieces are dropped. So the
-// opposite carriageway (about 20 m away and heading the other way) never matches.
-export function approachLines(features, ref, { maxM = 15, maxDeg = 45, lat0 = 1.4 } = {}) {
+// `shapes` is approach-roads.json (scripts/build_approach_roads.mjs): one connected OpenStreetMap road network in
+// chains (runs without a fork), cut into sections of at most 100 m, each pointing toward the checkpoint. Only the
+// speed crosses over from the tiles, never their shape, so their simplified lines and the tile edge do not show.
+//
+// Matching uses the network, not distance alone. Along each chain, every section's candidates are the tile lines
+// within `maxM` of its middle that head its way (within `maxDeg`; the opposite carriageway never qualifies). A
+// Viterbi pass then picks one candidate per section, or none: staying on the same tile line costs nothing,
+// moving to a tile line that connects to it (ends within `joinM`) costs a little, jumping to an unconnected one
+// costs a lot. So a chain follows one TomTom line along its road and does not borrow a parallel slip road's or a
+// nearby road's speed for one section. A section matched to none gets no speed (LinkPulse's base layer shows).
+// Returns [[section id, km/h, closed 0/1], ...].
+export function approachSpeeds(features, shapes, { maxM = 35, maxDeg = 45, joinM = 20, sigmaM = 10, lat0 = 1.4 } = {}) {
   const cell = 0.005;
   const grid = new Map();
-  const segs = [];
-  for (const [road, list] of Object.entries(ref.roads)) {
-    for (const [a1, o1, a2, o2] of list) {
+  const ends = [];
+  features.forEach((f, fi) => {
+    const kmh = f.props.traffic_level;
+    if (typeof kmh !== 'number' || f.c.length < 2) return;
+    ends[fi] = [xy(...f.c[0], lat0), xy(...f.c.at(-1), lat0)];
+    for (let i = 0; i + 1 < f.c.length; i++) {
+      const [a1, o1] = f.c[i];
+      const [a2, o2] = f.c[i + 1];
       const A = xy(a1, o1, lat0);
       const B = xy(a2, o2, lat0);
       const n = Math.hypot(B[0] - A[0], B[1] - A[1]);
-      if (n < 1) continue;
-      const s = { road, A, B, ux: (B[0] - A[0]) / n, uy: (B[1] - A[1]) / n };
-      segs.push(s);
+      if (n < 0.5) continue;
+      const s = { fi, A, B, ux: (B[0] - A[0]) / n, uy: (B[1] - A[1]) / n, kmh, closed: f.props.road_closure === true };
       const i0 = Math.floor(Math.min(a1, a2) / cell) - 1;
       const i1 = Math.floor(Math.max(a1, a2) / cell) + 1;
       const j0 = Math.floor(Math.min(o1, o2) / cell) - 1;
       const j1 = Math.floor(Math.max(o1, o2) / cell) + 1;
-      for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
-        const k = `${i},${j}`;
+      for (let gi = i0; gi <= i1; gi++) for (let gj = j0; gj <= j1; gj++) {
+        const k = `${gi},${gj}`;
         if (!grid.has(k)) grid.set(k, []);
         grid.get(k).push(s);
       }
     }
-  }
+  });
+  const connected = (a, b) => {
+    if (a === b) return true;
+    for (const p of ends[a]) for (const q of ends[b]) if (Math.hypot(p[0] - q[0], p[1] - q[1]) <= joinM) return true;
+    return false;
+  };
   const cos = Math.cos((maxDeg * Math.PI) / 180);
+  // A section's middle point and heading.
+  const middle = (c) => {
+    const P = c.map(([a, o]) => xy(a, o, lat0));
+    const cum = [0];
+    for (let i = 1; i < P.length; i++) cum.push(cum[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]));
+    const want = cum.at(-1) / 2;
+    let i = 1;
+    while (i < P.length - 1 && cum[i] < want) i++;
+    const a = P[i - 1];
+    const b = P[i];
+    const n = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    const u = Math.min(1, Math.max(0, (want - cum[i - 1]) / n));
+    const lat = c[i - 1][0] + u * (c[i][0] - c[i - 1][0]);
+    const lng = c[i - 1][1] + u * (c[i][1] - c[i - 1][1]);
+    return { p: [a[0] + u * (b[0] - a[0]), a[1] + u * (b[1] - a[1])], ux: (b[0] - a[0]) / n, uy: (b[1] - a[1]) / n, lat, lng };
+  };
+  // Candidates for a section: the nearest piece of each tile line that qualifies, best 4.
+  const candidates = (c) => {
+    const q = middle(c);
+    const best = new Map();
+    for (const s of grid.get(`${Math.floor(q.lat / cell)},${Math.floor(q.lng / cell)}`) || []) {
+      if (s.ux * q.ux + s.uy * q.uy < cos) continue;
+      const d = segDist(q.p, s.A, s.B);
+      if (d <= maxM && d < (best.get(s.fi)?.d ?? Infinity)) best.set(s.fi, { fi: s.fi, d, kmh: s.kmh, closed: s.closed });
+    }
+    return [...best.values()].sort((x, y) => x.d - y.d).slice(0, 4);
+  };
+  const NONE = (maxM / sigmaM) ** 2; // a section matched to none costs as much as a line at maxM
+  const SWITCH = 1;                   // to a connected tile line
+  const JUMP = 6;                     // to an unconnected one
+  const TO_NONE = 2;                  // into or out of "none"
   const out = [];
-  for (const f of features) {
-    const kmh = f.props.traffic_level;
-    if (typeof kmh !== 'number') continue;
-    let run = null;
-    for (let i = 0; i + 1 < f.c.length; i++) {
-      const [a1, o1] = f.c[i];
-      const [a2, o2] = f.c[i + 1];
-      const P = xy(a1, o1, lat0);
-      const Q = xy(a2, o2, lat0);
-      const n = Math.hypot(Q[0] - P[0], Q[1] - P[1]);
-      let road = null;
-      if (n >= 0.5) {
-        const mid = [(P[0] + Q[0]) / 2, (P[1] + Q[1]) / 2];
-        const cand = grid.get(`${Math.floor((a1 + a2) / 2 / cell)},${Math.floor((o1 + o2) / 2 / cell)}`) || [];
-        let best = maxM;
-        for (const s of cand) {
-          if (((Q[0] - P[0]) * s.ux + (Q[1] - P[1]) * s.uy) / n < cos) continue;
-          const d = segDist(mid, s.A, s.B);
-          if (d <= best) { best = d; road = s.road; }
-        }
-      }
-      if (road && run && run.road === road) {
-        run.c.push(f.c[i + 1]);
-      } else {
-        run = road ? { road, kmh, closed: f.props.road_closure === true, c: [f.c[i], f.c[i + 1]] } : null;
-        if (run) out.push(run);
-      }
+  for (const [first, count] of shapes.chains) {
+    const states = [];
+    for (let k = 0; k < count; k++) states.push([...candidates(shapes.sections[first + k][1]), null]);
+    // Viterbi: cost[k][s] = best total cost ending in state s at section k.
+    let prevCost = states[0].map((s) => (s ? (s.d / sigmaM) ** 2 : NONE));
+    const back = [states[0].map(() => -1)];
+    for (let k = 1; k < count; k++) {
+      const cost = [];
+      const bk = [];
+      states[k].forEach((s, si) => {
+        const emit = s ? (s.d / sigmaM) ** 2 : NONE;
+        let best = Infinity;
+        let arg = 0;
+        states[k - 1].forEach((p, pi) => {
+          let tr;
+          if (!s && !p) tr = 0;
+          else if (!s || !p) tr = TO_NONE;
+          else if (s.fi === p.fi) tr = 0;
+          else tr = connected(s.fi, p.fi) ? SWITCH : JUMP;
+          const c = prevCost[pi] + tr;
+          if (c < best) { best = c; arg = pi; }
+        });
+        cost.push(best + emit);
+        bk.push(arg);
+      });
+      prevCost = cost;
+      back.push(bk);
+    }
+    let si = prevCost.indexOf(Math.min(...prevCost));
+    for (let k = count - 1; k >= 0; k--) {
+      const s = states[k][si];
+      if (s) out.push([first + k, Math.round(s.kmh), s.closed ? 1 : 0]);
+      si = back[k][si];
     }
   }
-  return out;
+  return out.sort((a, b) => a[0] - b[0]);
 }
 
-const r5 = (v) => Math.round(v * 1e5) / 1e5;
-
-// The approaches feed LinkPulse reads (`approaches-tomtom.json`). `lines` are [road index, km/h, closed 0/1,
-// [[lat, lng], ...]] at 5 decimals (about 1 m), one per stretch of one TomTom line on one road.
-export function buildApproaches({ lines: ls, updatedAtSgt, tilesOk, tilesAsked }) {
-  const roads = [...new Set(ls.map((l) => l.road))].sort();
+// The approaches feed LinkPulse reads (`approaches-tomtom.json`): speeds only. `shapes` names the approach-roads.json
+// version they belong to; LinkPulse draws them on its copy of that file and shows nothing if the versions differ.
+export function buildApproaches({ speeds, shapesVersion, updatedAtSgt, tilesOk, tilesAsked }) {
   return {
     updated_at_sgt: updatedAtSgt,
     unit: 'km/h',
     direction: 'SG_TO_MY',
     tiles: { style: APPROACH_TILES.style, zoom: APPROACH_TILES.zoom, ok: tilesOk, asked: tilesAsked },
-    roads,
-    lines: ls.map((l) => [roads.indexOf(l.road), Math.round(l.kmh), l.closed ? 1 : 0, l.c.map(([a, o]) => [r5(a), r5(o)])]),
+    shapes: shapesVersion,
+    speeds,
   };
 }

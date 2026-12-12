@@ -5,8 +5,8 @@
 // folded in, short moving gaps filled, the queue being the slow line reaching a checkpoint (from the fetcher), the
 // same speed scale, and each clearance's minutes coloured against half the trip's thresholds. Drawn in LinkPulse's
 // own light style; the map pans and zooms freely within Singapore and about 25 km round it (MAP.bounds).
-import { MAP, SPEED, CROSSINGS } from './config.js';
-import { recommend, routeGeometry, cameras, lineRuns, breakdown, approachLines } from './data.js';
+import { MAP, SPEED, CROSSINGS, APPROACH_BASE } from './config.js';
+import { recommend, routeGeometry, cameras, lineRuns, breakdown, approachLayers } from './data.js';
 import { esc, fmtDur, level, slice, pointAt, speedColor, store } from './util.js';
 import { icon, toast } from './ui.js';
 
@@ -115,10 +115,15 @@ const ll = (pts) => pts.map(([a, o]) => [o, a]);
 // The white casing and the speed-coloured line, empty until routeFeatures fills them. Shared with the
 // overview's map preview.
 export function addRouteLayers(m) {
-    // The approach roads go under the routes: where the two meet, the route's own colours show.
+    // The approach roads go under the routes (where the two meet, the route's own colours show): a white casing and a
+    // continuous base line along the whole network, then the traffic colours on top where there is a speed.
+    const w = (a, b) => ['interpolate', ['linear'], ['zoom'], 10, a, 15, b];
+    const round = { 'line-cap': 'round', 'line-join': 'round' };
+    m.addSource('approach-base', { type: 'geojson', data: empty() });
     m.addSource('approach', { type: 'geojson', data: empty() });
-    m.addLayer({ id: 'approach-casing', type: 'line', source: 'approach', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 5, 15, 10] } });
-    m.addLayer({ id: 'approach', type: 'line', source: 'approach', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 2.5, 15, 6] } });
+    m.addLayer({ id: 'approach-casing', type: 'line', source: 'approach-base', layout: round, paint: { 'line-color': '#ffffff', 'line-width': w(5, 10) } });
+    m.addLayer({ id: 'approach-base', type: 'line', source: 'approach-base', layout: round, paint: { 'line-color': APPROACH_BASE, 'line-width': w(2.5, 6) } });
+    m.addLayer({ id: 'approach', type: 'line', source: 'approach', layout: round, paint: { 'line-color': ['get', 'color'], 'line-width': w(2.5, 6) } });
     m.addSource('casing', { type: 'geojson', data: empty() });
     m.addSource('speed', { type: 'geojson', data: empty() });
     m.addLayer({ id: 'casing', type: 'line', source: 'casing', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 9, 15, 16] } });
@@ -145,16 +150,20 @@ export function routeFeatures(dir) {
         }
         for (const r of runs) speed.push({ type: 'Feature', properties: { color: r.color }, geometry: { type: 'LineString', coordinates: ll(slice(g.pm, r.from, r.to)) } });
     }
-    // The approach roads, on the same km/h colours; a closed road takes the stopped colour.
-    const approach = approachLines(dir).map((l) => ({ type: 'Feature', properties: { color: speedColor(l.closed ? 0 : l.kmh) }, geometry: { type: 'LineString', coordinates: ll(l.c) } }));
-    return { casing: { type: 'FeatureCollection', features: casing }, speed: { type: 'FeatureCollection', features: speed }, approach: { type: 'FeatureCollection', features: approach }, bounds };
+    // The approach roads: the base network, and the traffic colours on the same km/h scale (closed: stopped colour).
+    const layers = approachLayers(dir, speedColor);
+    const line = (c, props = {}) => ({ type: 'Feature', properties: props, geometry: { type: 'LineString', coordinates: ll(c) } });
+    const approachBase = layers.base.map((c) => line(c));
+    const approach = layers.overlay.map((r) => line(r.c, { color: r.band }));
+    return { casing: { type: 'FeatureCollection', features: casing }, speed: { type: 'FeatureCollection', features: speed }, approach: { type: 'FeatureCollection', features: approach }, approachBase: { type: 'FeatureCollection', features: approachBase }, bounds };
 }
 
 function draw(ctx, fit = false) {
     const dir = ctx.state.dir;
-    const { casing, speed, approach, bounds } = routeFeatures(dir);
+    const { casing, speed, approach, approachBase, bounds } = routeFeatures(dir);
     map.getSource('casing').setData(casing);
     map.getSource('speed').setData(speed);
+    map.getSource('approach-base').setData(approachBase);
     map.getSource('approach').setData(approach);
     placeMarkers(ctx);
     // Opened on one crossing (#/map/tuas, from the overview's rows): zoom to it once its route is in.
