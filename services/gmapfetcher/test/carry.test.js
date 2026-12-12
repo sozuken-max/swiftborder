@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CARRY_TAG, carryForward, parseInterval } from '../carry.js';
+import { CARRY_TAG, carryForward, parseInterval, insertWithFallback } from '../carry.js';
 
 const ok = {
   observed_at: '2026-10-24T04:00:03.000Z',
@@ -55,4 +55,38 @@ test('carried copies leave out the columns they are told to drop', () => {
   assert.equal('points' in copy, false);
   assert.equal('traffic' in copy, false);
   assert.equal(full.points.length, 1); // the real row keeps them
+});
+
+const rejected = (fields) => Object.assign(new Error('PartialFailureError'), {
+  errors: [{ row: {}, errors: fields.map((f) => ({ reason: 'invalid', message: `no such field: ${f}.` })) }],
+});
+
+test('insertWithFallback: drops only the columns the table lacks, one retry each, never the readings', async () => {
+  const has = new Set(['route_id', 'points', 'calibrated_sec']); // calibration_id not added yet
+  const seen = [];
+  const insert = async (batch) => {
+    seen.push(Object.keys(batch[0]));
+    const missing = Object.keys(batch[0]).filter((k) => !has.has(k));
+    if (missing.length) throw rejected(missing.slice(0, 1)); // BigQuery may name one field at a time
+  };
+  const rows = [{ route_id: 'a', points: [], calibrated_sec: 1, calibration_id: 'm' }];
+  const warnings = [];
+  const dropped = await insertWithFallback(insert, rows, ['points', 'calibrated_sec', 'calibration_id'], (w) => warnings.push(w));
+  assert.deepEqual(dropped, ['calibration_id']);
+  assert.deepEqual(seen.at(-1), ['route_id', 'points', 'calibrated_sec'], 'raw route data kept');
+  assert.equal(warnings.length, 1);
+
+  has.delete('calibrated_sec');
+  assert.deepEqual(await insertWithFallback(insert, rows, ['points', 'calibrated_sec', 'calibration_id']), ['calibrated_sec', 'calibration_id']);
+  assert.deepEqual(await insertWithFallback(async () => {}, rows, ['points']), []);
+});
+
+test('insertWithFallback: other errors, or a missing required column, still throw', async () => {
+  const rows = [{ route_id: 'a' }];
+  await assert.rejects(insertWithFallback(async () => { throw new Error('quota'); }, rows, ['points']), /quota/);
+  await assert.rejects(insertWithFallback(async () => { throw rejected(['route_id']); }, rows, []), /PartialFailure/);
+  // Named field is not optional: all optional ones are dropped once, then it gives up.
+  let n = 0;
+  await assert.rejects(insertWithFallback(async () => { n++; throw rejected(['route_id']); }, rows, ['points']), /PartialFailure/);
+  assert.equal(n, 2);
 });

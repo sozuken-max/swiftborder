@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { FEATURES, FORMAT, checkModel, featureRow, predictRoute } from '../gbm.js';
-import { calibratedSec, gridBin, makeCalibrator } from '../calibration.js';
+import { CALIBRATION_COLUMNS, annotateRows, calibratedSec, gridBin, makeCalibrator } from '../calibration.js';
 
 // Written by services/tomtomcal/make_gbm_fixture.py: a small model in the real export format, sklearn's own
 // predictions for its check rows, and what tomtom_to_google.predict_one returns for TomTom rows as BigQuery gives them.
@@ -97,4 +97,26 @@ test('calibratedSec: the model where it has an estimate, TomTom\'s own otherwise
   assert.equal(calibratedSec(c.route_id, 700, '2026-12-09T18:30', cal), 700); // off the grid
   assert.equal(calibratedSec(c.route_id, null, c.t, cal), null);
   assert.equal(makeCalibrator(null, c.rows), null);
+});
+
+test('annotateRows: calibrated_sec and calibration_id on real readings the model covers, raw columns untouched', () => {
+  const c = MODEL.live_cases[0]; // full 3-hour window, newest reading at 18:40
+  const history = c.rows.slice(0, -1);
+  const newest = c.rows[c.rows.length - 1];
+  const base = { observed_at_sgt: `${newest.t}:04`, status: 'OK', duration_in_traffic_sec: newest.sec, distance_m: newest.distance_m };
+  const rows = [
+    { ...base, route_id: c.route_id },
+    { ...base, route_id: 'tuas_sg_to_my' }, // no model for Tuas
+    { ...base, route_id: 'jb_to_woodlands', status: 'HTTP_500', duration_in_traffic_sec: null },
+  ];
+  const out = annotateRows(rows, history, MODEL);
+  assert.equal(out[0].calibrated_sec, c.expected_sec, 'the value the snapshot shows for this reading');
+  assert.equal(out[0].calibration_id, MODEL.id);
+  assert.equal(out[0].duration_in_traffic_sec, newest.sec, 'raw time unchanged');
+  assert.deepEqual([out[1].calibrated_sec, out[1].calibration_id], [null, null]);
+  assert.deepEqual([out[2].calibrated_sec, out[2].calibration_id], [null, null]);
+  assert.equal(rows[0].calibrated_sec, undefined, 'input not changed');
+  // No model (calibration off, or no history): the columns are there, null.
+  assert.deepEqual(annotateRows(rows, history, null).map((r) => r.calibrated_sec), [null, null, null]);
+  assert.deepEqual(CALIBRATION_COLUMNS, ['calibrated_sec', 'calibration_id']);
 });
