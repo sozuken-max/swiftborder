@@ -25,7 +25,7 @@ export function render(root, ctx) {
         ${routesHtml(w, t, st)}
         ${trendHtml(w, t, st, chartWidth(root))}
         <p class="foot">Times cover each crossing's road stretch, not door to door.${everyText(w, t)}</p>`;
-    thumb.mount(root.querySelector('[data-thumb]'), state.dir);
+    thumb.mount(root.querySelector('[data-thumb]'));
     bindCharts(root);
     root.querySelectorAll('[data-mine]').forEach((b) => b.addEventListener('click', () => ctx.set({ crossing: b.dataset.mine })));
     root.querySelector('[data-info]')?.addEventListener('click', () => infoSheet(w, t));
@@ -140,7 +140,7 @@ function infoSheet(w, t) {
             ${[w, t].map((c) => `<div class="sheet-sec"><h3>${icon('car')}${esc(c.name)}</h3><p>${src(c)}${c.at ? ` Latest: ${clock(c.at)}.` : ''}</p></div>`).join('')}
             <div class="sheet-sec"><h3>${icon('flat')}Trend</h3><p>The last 30 minutes against the hour before: 10% lower reads "Clearing", 10% higher "Building up".</p></div>
             <div class="sheet-sec"><h3>${icon('clock')}Usual</h3><p>Woodlands compares with the typical-day profile for this day and time. Tuas compares with the usual time for the route at this hour.</p></div>
-            <div class="sheet-sec"><h3>${icon('map')}Live map</h3><p>Colour is speed along the road. Tap a crossing to open the map on it: its time splits into the Singapore and Malaysia clearances, with the queue into each. The map can show your location; it stays on this device.</p></div>
+            <div class="sheet-sec"><h3>${icon('map')}Live map</h3><p>Colour is speed along the road. Both directions are drawn side by side, each on its own side of the road, with arrows the way it goes. Tap a crossing to see it as a straight line, Malaysia at the top and Singapore at the bottom: each direction's time splits into the Singapore and Malaysia clearances, with the queue into each. The direction at the top of the page picks which one is highlighted. The map can show your location; it stays on this device.</p></div>
             <div class="sheet-sec"><h3>${icon('info')}Not door to door</h3><p>Both are times for each crossing's road stretch, including the queue and checks the road data can see. The two crossings are measured a little differently, so compare them as a guide.</p></div>`,
     });
 }

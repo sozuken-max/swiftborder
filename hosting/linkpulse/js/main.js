@@ -14,7 +14,8 @@ import * as trips from './trips.js';
 
 const VIEWS = { overview, forecast, map: mapView, cameras: camerasView, trips };
 const PREFS_KEY = 'lp.prefs';
-// The direction changes nothing on these sections, so the header hides its switch there.
+// The direction changes nothing on these sections, so the header hides its switch there. (On the map it only picks
+// which direction is highlighted when a crossing is opened.)
 const NO_DIR = new Set(['cameras']);
 
 const saved = store.get(PREFS_KEY, {});
@@ -133,9 +134,9 @@ initSheets();
 initHeader();
 onData(() => renderCurrent());
 window.addEventListener('hashchange', route);
-// Escape leaves the map, unless a sheet or the menu is what it closes.
+// Escape closes the map's crossing panel, then leaves the map, unless a sheet or the menu is what it closes.
 document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && state.tab === 'map' && $('#sheet').hidden && $('#menu').hidden) ctx.back();
+    if (e.key === 'Escape' && state.tab === 'map' && $('#sheet').hidden && $('#menu').hidden && !mapView.escape()) ctx.back();
 });
 // The header is clear over the overview's photo and turns to glass once the page scrolls.
 const onScroll = () => $('.top').classList.toggle('scrolled', scrollY > 8);

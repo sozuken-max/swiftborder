@@ -1,20 +1,45 @@
-// Map: both crossings' routes in the chosen direction, coloured by live road speed, with a queue breakdown card
-// per crossing, LTA camera pins and the user's location. MapLibre is loaded the first time this tab opens.
+// Map: both crossings, both directions at once, coloured by live road speed, as on the classic route map. Each
+// direction is drawn on the left of its travel, half a line width off the road's centre (traffic keeps left), with
+// chevrons the way it goes once zoomed in. A banner per crossing names both directions and their minutes; a tap on
+// a banner, a line or a chip opens that crossing's panel: a straight north-up diagram, Malaysia at the top and
+// Singapore at the bottom, the two carriageways side by side as on the road (To Johor on the left going up, To
+// Singapore on the right going down), the strait between, and each clearance's queue and minutes beside its
+// checkpoint. The direction in the header changes nothing on the map and never moves it: it only picks which
+// direction is highlighted when a crossing is opened.
 //
 // The line and the queues follow the classic route map's rules (data.js lineRuns, breakdown): short stretches
 // folded in, short moving gaps filled, the queue being the slow line reaching a checkpoint (from the fetcher), the
 // same speed scale, and each clearance's minutes coloured against half the trip's thresholds. Drawn in LinkPulse's
 // own light style; the map pans and zooms freely within Singapore and about 25 km round it (MAP.bounds).
-import { MAP, SPEED, CROSSINGS, APPROACH_BASE } from './config.js';
-import { recommend, routeGeometry, cameras, lineRuns, breakdown, approachLayers } from './data.js';
-import { esc, fmtDur, level, slice, pointAt, speedColor, store } from './util.js';
+import { MAP, SPEED, CROSSINGS, DIRS, APPROACH_BASE } from './config.js';
+import { routeGeometry, cameras, lineRuns, breakdown, approachLayers } from './data.js';
+import { esc, fmtDur, level, slice, pointAt, speedColor, store, clock } from './util.js';
 import { icon, toast } from './ui.js';
 
-const FIT_PAD = { top: 70, left: 30, right: 30, bottom: 150 };
-// Both crossings at once: room above for the small queue cards, which sit over their crossing when zoomed out.
-const BOTH_PAD = { top: 110, left: 50, right: 50, bottom: 150 };
+const KEYS = ['woodlands', 'tuas'];
+// North first: To Johor goes up the map at both crossings, To Singapore down.
+const DIR_KEYS = ['SG_TO_MY', 'MY_TO_SG'];
+const FIT_PAD = { top: 70, left: 30, right: 30, bottom: 60 };
+// Both crossings at once: room above for the banners, which sit over their crossing when zoomed out.
+const BOTH_PAD = { top: 120, left: 50, right: 50, bottom: 150 };
+const WIDE = 700;
+// Where the countries' names go on the zoomed-out map: inland, clear of both crossings.
+const COUNTRIES = [['Singapore', [103.715, 1.355]], ['Malaysia', [103.62, 1.49]]];
+const COUNTRY_MAX_ZOOM = 12.5; // from this width the panel sits at the bottom left instead of across the bottom
 const LOC_KEY = 'lp.location';
-let map = null, loading = null, ready = false, ctxRef = null, markers = [], lastDir = null, rootRef = null, fitted = false, far = null;
+// The route lines' paint by zoom (px), the classic map's: each direction to the left of its travel, half a line width
+// off the road's centre, so the two directions of a bridge sit side by side.
+const zoomed = (stops) => ['interpolate', ['exponential', 1.5], ['zoom'], ...stops];
+const LINE = {
+    width: [10, 4, 13, 6.5, 15, 10.5, 18, 18],
+    casing: [10, 7, 13, 10, 15, 15, 18, 24],
+    offset: [10, -2, 13, -3.25, 15, -5.25, 18, -9],
+    halo: [10, 15, 13, 21, 15, 30, 18, 44],
+};
+let map = null, loading = null, ready = false, ctxRef = null, markers = [], rootRef = null, fitted = false, far = null;
+// The crossing open in the panel and the direction highlighted on it ({ crossing, dir }), or null. pillDir is the
+// header's direction last seen, so a change there (and only there) moves the highlight.
+let sel = null, pillDir = null;
 
 export function loadLib() {
     if (window.maplibregl) return Promise.resolve();
@@ -35,6 +60,8 @@ export function loadLib() {
     return loading;
 }
 
+const legendHtml = () => `${SPEED.filter((s) => s.label).map((s) => `<span><i style="background:${s.color}"></i>${s.label}</span>`).join('')}<span>km/h</span>`;
+
 export function render(root, ctx) {
     ctxRef = ctx;
     rootRef = root;
@@ -44,29 +71,36 @@ export function render(root, ctx) {
             <button type="button" class="map-close" id="map-close" aria-label="Close the map" title="Close the map">${icon('x')}</button>
             <div class="map-float">
                 <div class="map-float-l">
-                    <div class="map-legend" aria-label="Colour is road speed">${SPEED.filter((s) => s.label).map((s) => `<span><i style="background:${s.color}"></i>${s.label}</span>`).join('')}<span>km/h</span></div>
+                    <div class="map-legend" aria-label="Colour is road speed">${legendHtml()}</div>
                     <div class="map-chips" id="map-chips"></div>
                 </div>
                 <button type="button" class="map-loc" id="map-loc" data-state="off" aria-pressed="false">${icon('nav')}<span aria-live="polite"></span></button>
-            </div>`;
+            </div>
+            <section class="map-panel" id="map-panel" hidden></section>`;
         root.querySelector('#map-loc').addEventListener('click', locClick);
         root.querySelector('#map-close').addEventListener('click', () => ctxRef.back());
         root.querySelector('#map-loc').hidden = !geoOk();
+        root.querySelector('#map-panel').addEventListener('click', panelClick);
     }
-    renderChips(root, ctx);
+    // The header's direction: only the highlight of an open crossing follows it. Nothing moves.
+    if (sel && pillDir && ctx.state.dir !== pillDir) sel.dir = ctx.state.dir;
+    pillDir = ctx.state.dir;
+    renderChips(root);
+    renderPanel();
     renderLoc();
     if (map && ready) draw(ctx);
 }
 
-export async function enter(root, ctx) {
-    if (map) { map.resize(); render(root, ctx); resumeLocate(); return; }
+export function enter(root, ctx) {
+    pillDir = ctx.state.dir;
+    if (map) { map.resize(); render(root, ctx); resumeLocate(); return Promise.resolve(); }
     render(root, ctx);
-    try {
-        await loadLib();
-    } catch (e) {
+    return loadLib().then(() => makeMap(root), () => {
         root.querySelector('#map-loading').textContent = 'The map could not load. Check your connection.';
-        return;
-    }
+    });
+}
+
+function makeMap(root) {
     map = new window.maplibregl.Map({
         container: 'map',
         style: MAP.style,
@@ -91,29 +125,80 @@ export async function enter(root, ctx) {
         if (loc.fix) showFix();
         resumeLocate();
     });
-    // Zoomed out, the queue cards shrink to the crossing and its minutes and sit above it.
+    // Zoomed out, the banners sit above their crossing instead of beside it.
     map.on('zoom', () => {
+        map.getContainer().parentElement.classList.toggle('near', map.getZoom() >= COUNTRY_MAX_ZOOM);
         const now = map.getZoom() < MAP.detailZoom;
         if (now === far) return;
         far = now;
         map.getContainer().parentElement.classList.toggle('far', far);
-        if (ready) placeMarkers(ctxRef);
+        if (ready) placeMarkers();
     });
     far = map.getZoom() < MAP.detailZoom;
     map.getContainer().parentElement.classList.toggle('far', far);
     map.on('dragstart', () => { if (loc.follow) { loc.follow = false; renderLoc(); } });
+    // A tap on a line opens its crossing with that direction highlighted; a tap off the lines closes the panel.
+    // A few pixels' slack for fingers.
+    map.on('click', (e) => {
+        const { x, y } = e.point;
+        const f = map.queryRenderedFeatures([[x - 10, y - 10], [x + 10, y + 10]], { layers: ['speed', 'casing'] })[0];
+        if (f?.properties?.c) select(f.properties.c, f.properties.d);
+        else if (sel) select(null);
+    });
+    map.on('mouseenter', 'casing', () => { map.getCanvas().style.cursor = 'pointer'; });
+    map.on('mouseleave', 'casing', () => { map.getCanvas().style.cursor = ''; });
 }
 
 export function leave() {
     // No GPS while the map is not showing; the choice is kept and resumes on the way back.
     if (loc.on) stopLocate(false);
+    sel = null;
+    renderPanel();
+}
+
+// Escape closes the panel first; true when it did.
+export function escape() {
+    if (!sel) return false;
+    select(null);
+    return true;
 }
 
 const empty = () => ({ type: 'FeatureCollection', features: [] });
 const ll = (pts) => pts.map(([a, o]) => [o, a]);
+const line = (pts, props = {}) => ({ type: 'Feature', properties: props, geometry: { type: 'LineString', coordinates: ll(pts) } });
 
-// The white casing and the speed-coloured line, empty until routeFeatures fills them. Shared with the
-// overview's map preview.
+// A colour set aside: most of the way to the map's pale grey, so the highlighted direction stands out and the other
+// still reads as there.
+function fade(hex, t = 0.62, to = '#dbe2ea') {
+    const n = parseInt(hex.slice(1), 16), m = parseInt(to.slice(1), 16), g = [16, 8, 0].map((s) => (m >> s) & 255);
+    return `#${[16, 8, 0].map((s, i) => Math.round(((n >> s) & 255) * (1 - t) + g[i] * t).toString(16).padStart(2, '0')).join('')}`;
+}
+
+// The direction set aside on the panel: half its saturation taken out, then most of the way to the surface, so it
+// reads as a quiet version of itself rather than a pastel.
+function mute(hex) {
+    const n = parseInt(hex.slice(1), 16), c = [16, 8, 0].map((s) => (n >> s) & 255);
+    const grey = 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
+    return fade(`#${c.map((v) => Math.round(v * 0.5 + grey * 0.5).toString(16).padStart(2, '0')).join('')}`, 0.5, DIAGRAM.bg);
+}
+
+// A white chevron pointing along the line (east, before MapLibre turns it), drawn once per map at twice the size.
+function addChevron(m) {
+    if (m.hasImage('lp-chev')) return;
+    const s = 32, c = document.createElement('canvas');
+    c.width = c.height = s;
+    const g = c.getContext('2d');
+    g.strokeStyle = '#ffffff';
+    g.lineWidth = 4.5;
+    g.lineCap = 'round';
+    g.lineJoin = 'round';
+    g.beginPath();
+    g.moveTo(12, 10); g.lineTo(19, 16); g.lineTo(12, 22);
+    g.stroke();
+    m.addImage('lp-chev', g.getImageData(0, 0, s, s), { pixelRatio: 2 });
+}
+
+// The layers, empty until routeFeatures fills them. Shared with the overview's map preview.
 export function addRouteLayers(m) {
     // The approach roads go under the routes (where the two meet, the route's own colours show): a white casing and a
     // continuous base line along the whole network, then the traffic colours on top where there is a speed.
@@ -124,87 +209,148 @@ export function addRouteLayers(m) {
     m.addLayer({ id: 'approach-casing', type: 'line', source: 'approach-base', layout: round, paint: { 'line-color': '#ffffff', 'line-width': w(5, 10) } });
     m.addLayer({ id: 'approach-base', type: 'line', source: 'approach-base', layout: round, paint: { 'line-color': APPROACH_BASE, 'line-width': w(2.5, 6) } });
     m.addLayer({ id: 'approach', type: 'line', source: 'approach', layout: round, paint: { 'line-color': ['get', 'color'], 'line-width': w(2.5, 6) } });
+    // The highlighted direction: a soft dark glow under its line, wider than the casing.
+    m.addSource('halo', { type: 'geojson', data: empty() });
+    m.addLayer({ id: 'halo', type: 'line', source: 'halo', layout: round, paint: { 'line-color': '#0f172a', 'line-opacity': 0.22, 'line-blur': 3, 'line-width': zoomed(LINE.halo), 'line-offset': zoomed(LINE.offset) } });
     m.addSource('casing', { type: 'geojson', data: empty() });
     m.addSource('speed', { type: 'geojson', data: empty() });
-    m.addLayer({ id: 'casing', type: 'line', source: 'casing', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 9, 15, 16] } });
-    m.addLayer({ id: 'speed', type: 'line', source: 'speed', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 5.5, 15, 10] } });
+    const sorted = { ...round, 'line-sort-key': ['get', 'z'] };
+    m.addLayer({ id: 'casing', type: 'line', source: 'casing', layout: sorted, paint: { 'line-color': '#ffffff', 'line-width': zoomed(LINE.casing), 'line-offset': zoomed(LINE.offset) } });
+    m.addLayer({ id: 'speed', type: 'line', source: 'speed', layout: sorted, paint: { 'line-color': ['get', 'color'], 'line-width': zoomed(LINE.width), 'line-offset': zoomed(LINE.offset) } });
+    // Which way each direction goes, once the lines are wide enough to hold a chevron. The offset puts it on its
+    // own line: "up" in the chevron's frame is the left of travel.
+    addChevron(m);
+    const off = LINE.offset.flatMap((v, i) => (i % 2 ? [['literal', [0, v]]] : [v]));
+    m.addLayer({
+        id: 'arrows', type: 'symbol', source: 'casing', minzoom: 12.5,
+        layout: {
+            'symbol-placement': 'line', 'symbol-spacing': 40, 'icon-image': 'lp-chev', 'icon-rotation-alignment': 'map',
+            'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-offset': zoomed(off),
+            'icon-size': ['interpolate', ['exponential', 1.5], ['zoom'], 12.5, 0.75, 15, 1.35, 18, 2.3],
+        },
+        paint: { 'icon-opacity': ['case', ['==', ['get', 'z'], 0], 0.45, 0.9] },
+    });
 }
 
-// Both crossings' routes in one direction: the casing, the line in road-speed colours and the bounds that hold
-// both crossings' cores. Needs MapLibre loaded.
-export function routeFeatures(dir) {
-    const casing = [], speed = [];
+// Both crossings' routes in both directions: the casing, the line in road-speed colours, the halo under the
+// highlighted direction and the bounds that hold both crossings' cores. With a crossing open (`s`), its other
+// direction is faded. Needs MapLibre loaded.
+export function routeFeatures(s = null) {
+    const casing = [], speed = [], halo = [];
     const bounds = new window.maplibregl.LngLatBounds();
-    for (const cKey of ['woodlands', 'tuas']) {
-        const g = routeGeometry(cKey, dir);
-        if (!g) continue;
-        casing.push({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: ll(g.shape) } });
-        const core = coreBounds(cKey, dir);
+    for (const c of KEYS) {
+        const core = coreBounds(c);
         if (core) bounds.extend(core);
-        if (!g.latest) continue;
-        // Neighbours in the same colour are drawn as one line, so no round end shows where they meet.
-        const runs = [];
-        for (const [from, to, kmh] of lineRuns(g.latest, g.zones)) {
-            const color = speedColor(kmh), last = runs.at(-1);
-            if (last && last.color === color) last.to = to; else runs.push({ from, to, color });
+        for (const d of DIR_KEYS) {
+            const g = routeGeometry(c, d);
+            if (!g) continue;
+            const open = s?.crossing === c, dim = open && s.dir !== d;
+            const props = { c, d, z: dim ? 0 : open ? 2 : 1 };
+            casing.push(line(g.shape, props));
+            if (open && !dim) halo.push(line(g.shape));
+            if (!g.latest) continue;
+            // Neighbours in the same colour are drawn as one line, so no round end shows where they meet.
+            const runs = [];
+            for (const [from, to, kmh] of lineRuns(g.latest, g.zones)) {
+                const color = speedColor(kmh), last = runs.at(-1);
+                if (last && last.color === color) last.to = to; else runs.push({ from, to, color });
+            }
+            for (const r of runs) speed.push(line(slice(g.pm, r.from, r.to), { ...props, color: dim ? fade(r.color) : r.color }));
         }
-        for (const r of runs) speed.push({ type: 'Feature', properties: { color: r.color }, geometry: { type: 'LineString', coordinates: ll(slice(g.pm, r.from, r.to)) } });
     }
-    // The approach roads: the base network, and the traffic colours on the same km/h scale (closed: stopped colour).
-    const layers = approachLayers(dir, speedColor);
-    const line = (c, props = {}) => ({ type: 'Feature', properties: props, geometry: { type: 'LineString', coordinates: ll(c) } });
-    const approachBase = layers.base.map((c) => line(c));
-    const approach = layers.overlay.map((r) => line(r.c, { color: r.band }));
-    return { casing: { type: 'FeatureCollection', features: casing }, speed: { type: 'FeatureCollection', features: speed }, approach: { type: 'FeatureCollection', features: approach }, approachBase: { type: 'FeatureCollection', features: approachBase }, bounds };
+    // The approach roads (toward Woodlands, so To Johor only): the base network, and the traffic colours on the
+    // same km/h scale (closed: stopped colour).
+    const layers = approachLayers('SG_TO_MY', speedColor);
+    const fc = (features) => ({ type: 'FeatureCollection', features });
+    return {
+        casing: fc(casing), speed: fc(speed), halo: fc(halo),
+        approach: fc(layers.overlay.map((r) => line(r.c, { color: r.band }))),
+        approachBase: fc(layers.base.map((c) => line(c))),
+        bounds,
+    };
+}
+
+// Fills the layers addRouteLayers made.
+export function setRouteData(m, f) {
+    for (const k of ['casing', 'speed', 'halo']) m.getSource(k)?.setData(f[k]);
+    m.getSource('approach-base').setData(f.approachBase);
+    m.getSource('approach').setData(f.approach);
 }
 
 function draw(ctx, fit = false) {
-    const dir = ctx.state.dir;
-    const { casing, speed, approach, approachBase, bounds } = routeFeatures(dir);
-    map.getSource('casing').setData(casing);
-    map.getSource('speed').setData(speed);
-    map.getSource('approach-base').setData(approachBase);
-    map.getSource('approach').setData(approach);
-    placeMarkers(ctx);
-    // Opened on one crossing (#/map/tuas, from the overview's rows): zoom to it once its route is in.
-    if (ctx.state.mapFocus && flyTo(ctx.state.mapFocus, !fitted)) {
+    const f = routeFeatures(sel);
+    setRouteData(map, f);
+    placeMarkers();
+    // Opened on one crossing (#/map/tuas, from the overview's rows): open it, highlighted in the header's direction.
+    if (ctx.state.mapFocus && routeGeometry(ctx.state.mapFocus, ctx.state.dir)) {
+        const c = ctx.state.mapFocus;
         ctx.state.mapFocus = null;
+        select(c, ctx.state.dir, { instant: !fitted });
         fitted = true;
-    } else if ((fit || !fitted || lastDir !== dir) && !bounds.isEmpty() && !loc.follow) {
-        // Both crossings in view the first time there are routes, and when the direction changes.
+    } else if ((fit || !fitted) && !f.bounds.isEmpty() && !loc.follow) {
+        // Both crossings in view the first time there are routes. Never again on its own: not on a refresh, not
+        // when the header's direction changes.
         map.resize();
-        map.fitBounds(bounds, { padding: innerWidth < 500 ? BOTH_PAD : { ...BOTH_PAD, left: 200, right: 200 }, duration: fitted ? 600 : 0 });
+        map.fitBounds(f.bounds, { padding: innerWidth < 500 ? BOTH_PAD : { ...BOTH_PAD, left: 200, right: 200 }, duration: 0 });
         fitted = true;
     }
-    lastDir = dir;
 }
 
-// The crossing's core: from 600 m before its first checkpoint to its last checkpoint's exit (as the classic tile).
-function coreBounds(cKey, dir) {
-    const g = routeGeometry(cKey, dir);
-    if (!g) return null;
-    const zs = g.zones;
-    const len = g.latest?.distanceM || 7000;
-    const from = zs.length ? Math.max(0, Math.min(...zs.map((z) => z.from)) - 600 / len) : 0;
-    const to = zs.length ? Math.max(...zs.map((z) => z.to)) : 1;
-    const b = new window.maplibregl.LngLatBounds();
-    slice(g.pm, from, to).forEach(([a, o]) => b.extend([o, a]));
-    return b;
+// Opens a crossing in the panel with direction `dir` highlighted (the header's direction when not given), or closes
+// it (null). The map moves to the crossing only when it is a different crossing from the one open, or `zoom` asks.
+function select(cKey, dir, { zoom, instant = false } = {}) {
+    const moved = cKey && (zoom ?? sel?.crossing !== cKey);
+    sel = cKey ? { crossing: cKey, dir: dir || ctxRef.state.dir } : null;
+    renderPanel();
+    if (map && ready) {
+        setRouteData(map, routeFeatures(sel));
+        placeMarkers();
+        if (moved) flyTo(cKey, instant);
+    }
 }
+
+// The crossing's core: in both directions, from 600 m before its first checkpoint to its last checkpoint's exit
+// (as the classic tile).
+function coreBounds(cKey) {
+    const b = new window.maplibregl.LngLatBounds();
+    for (const d of DIR_KEYS) {
+        const g = routeGeometry(cKey, d);
+        if (!g) continue;
+        const zs = g.zones;
+        const len = g.latest?.distanceM || 7000;
+        const from = zs.length ? Math.max(0, Math.min(...zs.map((z) => z.from)) - 600 / len) : 0;
+        const to = zs.length ? Math.max(...zs.map((z) => z.to)) : 1;
+        slice(g.pm, from, to).forEach(([a, o]) => b.extend([o, a]));
+    }
+    return b.isEmpty() ? null : b;
+}
+
+// Room the panel takes over the map: across the bottom on a phone, at the bottom left on a wide screen.
+function panelPad() {
+    const p = rootRef?.querySelector('#map-panel');
+    const pad = { ...FIT_PAD };
+    if (!p || p.hidden) return pad;
+    if (innerWidth >= WIDE) pad.left = p.offsetWidth + 40;
+    else pad.bottom = p.offsetHeight + 24;
+    return pad;
+}
+
 function flyTo(cKey, instant = false) {
-    const b = map && coreBounds(cKey, ctxRef.state.dir);
-    if (!b || b.isEmpty()) return false;
+    const b = map && coreBounds(cKey);
+    if (!b) return false;
     if (loc.follow) { loc.follow = false; renderLoc(); }
     map.resize();
-    map.fitBounds(b, { padding: FIT_PAD, duration: instant ? 0 : 700, maxZoom: 15 });
+    map.fitBounds(b, { padding: panelPad(), duration: instant ? 0 : 700, maxZoom: 15 });
     return true;
 }
 
-function placeMarkers(ctx) {
+// An arrow pointing up (To Johor, north at both crossings) or down (To Singapore).
+const arrow = (d, cls = 'dir-arrow') => `<svg class="${cls}${d === 'MY_TO_SG' ? ' down' : ''}" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5l5.2 6.6H9.7V14.5H6.3V8.1H2.8z"/></svg>`;
+const minText = (b) => (b ? fmtDur(b.min) : '—');
+
+function placeMarkers() {
     markers.forEach((m) => m.remove());
     markers = [];
-    const dir = ctx.state.dir;
-    const rec = recommend(dir);
     for (const cam of [...cameras('woodlands'), ...cameras('tuas')]) {
         if (cam.lat == null) continue;
         const el = document.createElement('button');
@@ -212,58 +358,208 @@ function placeMarkers(ctx) {
         el.className = 'map-cam';
         el.setAttribute('aria-label', `Camera ${cam.id}, ${cam.label}`);
         el.innerHTML = icon('camera');
-        el.addEventListener('click', (e) => { e.stopPropagation(); ctx.viewCamera(cam.id); });
+        el.addEventListener('click', (e) => { e.stopPropagation(); ctxRef.viewCamera(cam.id); });
         markers.push(new window.maplibregl.Marker({ element: el }).setLngLat([cam.lon, cam.lat]).addTo(map));
     }
-    // A queue card per crossing, on the road between its checkpoints, on the side facing the other crossing
-    // (Woodlands' to the west, Tuas' to the east), so both sit over the Straits rather than off the screen; zoomed
-    // out, a small card above it, reaching the same way.
-    for (const c of [rec.w, rec.t]) {
-        const b = breakdown(c.key, dir);
-        const g = routeGeometry(c.key, dir);
+    // Zoomed out, which side is which: the two countries' names over their land (hidden from COUNTRY_MAX_ZOOM).
+    for (const [name, at] of COUNTRIES) {
+        const el = document.createElement('div');
+        el.className = 'map-country';
+        el.textContent = name;
+        el.setAttribute('aria-hidden', 'true');
+        markers.push(new window.maplibregl.Marker({ element: el }).setLngLat(at).addTo(map));
+    }
+    // A banner per crossing, on the road between its checkpoints, on the side facing the other crossing (Woodlands'
+    // to the west, Tuas' to the east), so both sit over the Straits rather than off the screen; zoomed out, above it,
+    // reaching the same way. The open crossing's banner gives way to its panel.
+    for (const c of KEYS) {
+        if (sel?.crossing === c) continue;
+        const g = routeGeometry(c, 'SG_TO_MY') || routeGeometry(c, 'MY_TO_SG');
         if (!g?.zones.length) continue;
         const zs = [...g.zones].sort((a, b) => a.from - b.from);
         const at = zs.length > 1 ? (zs[0].to + zs[1].from) / 2 : (zs[0].from + zs[0].to) / 2;
         const [lat, lon] = pointAt(g.pm, at);
-        const west = c.key === 'woodlands';
-        const el = document.createElement('button');
-        el.type = 'button';
-        el.className = `map-q lv-${level(b?.min).key}`;
-        el.innerHTML = queueCard(c, b);
-        el.setAttribute('aria-label', queueLabel(c, b));
-        el.addEventListener('click', (e) => { e.stopPropagation(); flyTo(c.key); });
-        const place = far ? { anchor: west ? 'bottom-right' : 'bottom-left', offset: [west ? 14 : -14, -10] } : { anchor: west ? 'right' : 'left', offset: [west ? -16 : 16, 0] };
+        const west = c === 'woodlands';
+        const el = document.createElement('div');
+        el.className = 'map-q';
+        el.innerHTML = banner(c);
+        el.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const row = e.target.closest('[data-dir]');
+            select(c, row ? row.dataset.dir : null, { zoom: true });
+        });
+        const place = far ? { anchor: west ? 'bottom-right' : 'bottom-left', offset: [west ? 14 : -14, -10] } : { anchor: west ? 'right' : 'left', offset: [west ? -22 : 22, 0] };
         markers.push(new window.maplibregl.Marker({ element: el, ...place }).setLngLat([lon, lat]).addTo(map));
     }
 }
 
-// A clearance's queue in a word or two, as on the classic map.
-const queueText = (l, known) => (!known ? 'Queue not in reading' : !l.queueM ? 'No queue' : `${l.back ? 'Back to back' : 'Queue'} ${(l.queueM / 1000).toFixed(1)} km`);
+// The crossing's name, then a row per direction: an arrow the way it goes, where to, and its minutes. Every part
+// opens the panel; a row with its direction highlighted.
+function banner(c) {
+    const C = CROSSINGS[c];
+    const rows = DIR_KEYS.map((d) => {
+        const b = breakdown(c, d);
+        return `<button type="button" class="q-dir" data-dir="${d}" aria-label="${esc(C.name)}, ${esc(DIRS[d].label)}: ${b ? fmtDur(b.min) : 'no live time'}. Show details.">
+                ${arrow(d)}<span>${esc(DIRS[d].label)}</span><b class="lv-${level(b?.min).key}">${minText(b)}</b></button>`;
+    }).join('');
+    return `<button type="button" class="q-head" aria-label="${esc(C.name)}: show both directions">${esc(C.short)}${icon('chev-right')}</button>${rows}`;
+}
+
+// Small chips under the legend: a tap opens that crossing and moves the map to it.
+function renderChips(root) {
+    const box = root.querySelector('#map-chips');
+    box.innerHTML = KEYS.map((k) => `<button type="button" class="map-chip" data-fly="${k}" aria-label="Show ${esc(CROSSINGS[k].name)}">${esc(CROSSINGS[k].short)}${icon('chev-right')}</button>`).join('');
+    box.querySelectorAll('[data-fly]').forEach((b) => b.addEventListener('click', () => select(b.dataset.fly, null, { zoom: true })));
+}
+
+// ── The crossing panel: a straight, north-up diagram ─────────────────────────
+// Positions on the diagram run from 0 (the south end, in Singapore) to 1 (the north end, in Malaysia). Each
+// route's checkpoints land on the same marks whatever their real distances, so both carriageways line up: the
+// Singapore checkpoint at SG, the Malaysian one at MY, the bridge and the border between. Between two marks the
+// line keeps its real proportions. Three arrows per carriageway, one in each stretch between the marks (`arrows`),
+// the middle one off the border line.
+const MARK = { sg: [0.22, 0.35], my: [0.65, 0.78], border: 0.5, arrows: [0.11, 0.42, 0.89] };
+// bg: the diagram's surface, which the faded direction is mixed toward; none: a stretch without a reading.
+const DIAGRAM = { h: 244, pad: 16, lane: 14, gap: 9, bg: '#f2f3f6', none: '#d1d5db' };
+
+// A clearance's queue, always in the same form ("Queue 0.0 km" when there is none).
+const queueText = (l, known) => (!known ? 'Queue not in reading' : `Queue ${(l.queueM / 1000).toFixed(1)} km`);
+// When the second queue reaches the first checkpoint's exit (the classic map's "back to back"): a tailback that
+// starts as cars leave the other checkpoint.
+const tailText = (l, b) => (b.known && l.back ? `Tailback to ${b.legs[0].country} checkpoint` : '');
 // A clearance's minutes take the trip's colours against half its thresholds (a trip has two clearances).
 const legLevel = (l) => level(l.min * 2).key;
 
-// The map's minutes are all the route reading's (TomTom), as on the classic map: the card's total and its two
-// clearances, which add up to it. Woodlands' total can differ from the overview's (data.js breakdown).
-function queueCard(c, b) {
-    const head = `<span class="q-head"><b>${esc(c.short)}</b><span class="q-min lv-${level(b?.min).key}">${b ? fmtDur(b.min) : '—'}</span></span>`;
-    if (!b) return head;
-    return head + b.legs.map((l) => `<span class="q-row"><i>${esc(l.country)}</i><span>${esc(queueText(l, b.known))}</span><b class="lv-${legLevel(l)}">${l.min} min</b></span>`).join('');
-}
-function queueLabel(c, b) {
-    const parts = [`${c.name}: ${b ? fmtDur(b.min) : 'no live time'}`];
-    if (b) for (const l of b.legs) parts.push(`${l.country} clearance ${queueText(l, b.known).toLowerCase()}, ${l.min} min`);
-    return `${parts.join('. ')}. Zoom to it.`;
+// One direction on the diagram: its speed runs as [north0, north1, colour], and its breakdown.
+function lane(c, d) {
+    const g = routeGeometry(c, d), b = breakdown(c, d);
+    if (!g || !b) return { b, runs: [] };
+    const zs = [...g.zones].sort((x, y) => x.from - y.from);
+    const up = d === 'SG_TO_MY';
+    // The route's shares at its start, checkpoints and end, and where each lands from south (0) to north (1).
+    let xs = [0, 1], ys = up ? [0, 1] : [1, 0];
+    if (zs.length >= 2) {
+        xs = [0, zs[0].from, zs[0].to, zs[1].from, zs[1].to, 1];
+        ys = up ? [0, ...MARK.sg, ...MARK.my, 1] : [1, MARK.my[1], MARK.my[0], MARK.sg[1], MARK.sg[0], 0];
+    }
+    const north = (s) => {
+        let i = 1;
+        while (i < xs.length - 1 && xs[i] < s) i++;
+        const span = xs[i] - xs[i - 1] || 1e-9;
+        return ys[i - 1] + ((ys[i] - ys[i - 1]) * (s - xs[i - 1])) / span;
+    };
+    return { b, runs: lineRuns(g.latest, g.zones).map(([a, z, kmh]) => [north(a), north(z), speedColor(kmh)]) };
 }
 
-// Small chips under the legend: each crossing's minutes, the same as its card; a tap zooms to it.
-function renderChips(root, ctx) {
-    const dir = ctx.state.dir;
-    const t = { woodlands: breakdown('woodlands', dir), tuas: breakdown('tuas', dir) };
-    const chip = (key) => `<button type="button" class="map-chip" data-fly="${key}" aria-label="Zoom to ${esc(CROSSINGS[key].name)}">
-            ${esc(CROSSINGS[key].short)} <b class="lv-${level(t[key]?.min).key}">${t[key] ? fmtDur(t[key].min, { compact: true }) : '—'}</b></button>`;
-    const box = root.querySelector('#map-chips');
-    box.innerHTML = chip('woodlands') + chip('tuas');
-    box.querySelectorAll('[data-fly]').forEach((b) => b.addEventListener('click', () => flyTo(b.dataset.fly)));
+function panelClick(e) {
+    const t = e.target.closest('[data-pick], [data-close]');
+    if (!t || !sel) return;
+    if (t.hasAttribute('data-close')) return select(null);
+    select(sel.crossing, t.dataset.pick, { zoom: false });
+}
+
+function renderPanel() {
+    const p = rootRef?.querySelector('#map-panel');
+    if (!p) return;
+    rootRef.classList.toggle('panel-open', !!sel);
+    if (!sel) { p.hidden = true; p.innerHTML = ''; return; }
+    const c = sel.crossing, C = CROSSINGS[c];
+    const lanes = { SG_TO_MY: lane(c, 'SG_TO_MY'), MY_TO_SG: lane(c, 'MY_TO_SG') };
+    const at = Math.max(...DIR_KEYS.map((d) => lanes[d].b?.at || 0));
+    const head = (d) => {
+        const { b } = lanes[d];
+        const on = sel.dir === d;
+        return `<button type="button" class="mp-dir${on ? ' on' : ''}" data-pick="${d}" aria-pressed="${on}">
+                <span class="mp-dir-to">${arrow(d)}${esc(DIRS[d].label)}</span>
+                <b class="mp-dir-min lv-${level(b?.min).key}">${minText(b)}</b>
+                <span class="mp-dir-sub">${esc(DIRS[d].short)}</span></button>`;
+    };
+    p.hidden = false;
+    p.setAttribute('aria-label', `${C.name}, both directions`);
+    p.innerHTML = `
+        <div class="mp-top">
+            <div><h2>${esc(C.name)}</h2><p>${at ? `Road reading ${esc(clock(at))}` : 'No live reading'}</p></div>
+            <button type="button" class="mp-close" data-close aria-label="Close">${icon('x')}</button>
+        </div>
+        <div class="mp-dirs">${head('SG_TO_MY')}<span class="mp-mid" aria-hidden="true"></span>${head('MY_TO_SG')}</div>
+        ${diagram(c, lanes)}
+        <div class="mp-foot"><span class="map-legend mp-legend" aria-label="Colour is road speed">${legendHtml()}</span></div>`;
+    // The panel's height changes the map's free area: keep the attribution above it.
+    rootRef.style.setProperty('--panel-h', `${innerWidth >= WIDE ? 0 : p.offsetHeight}px`);
+}
+
+// The diagram: the two countries' bands with the border between, the two carriageways in road-speed colours with
+// arrowheads and cut-out chevrons, a platform under both at each checkpoint, and beside each carriageway its two clearances at their checkpoints.
+function diagram(c, lanes) {
+    const { h, pad, lane: lw, gap } = DIAGRAM;
+    const C = CROSSINGS[c];
+    const W = lw * 2 + gap + 28;          // the lanes' strip
+    const y = (n) => pad + (1 - n) * (h - 2 * pad);
+    const xOf = { SG_TO_MY: 14, MY_TO_SG: 14 + lw + gap };   // To Johor on the left, as on the road
+    const f = (v) => v.toFixed(1);
+    // A checkpoint: a white platform under both carriageways, a little wider than them, with a hairline edge.
+    const plaza = (m) => `<rect class="lin-plaza" x="5" y="${f(y(m[1]) - 4)}" width="${W - 10}" height="${f(y(m[0]) - y(m[1]) + 8)}" rx="6"/>`;
+    let svg = plaza(MARK.sg) + plaza(MARK.my), defs = '';
+    for (const d of DIR_KEYS) {
+        const x = xOf[d], x1 = x + lw, cx = x + lw / 2, up = d === 'SG_TO_MY', dim = sel.dir !== d;
+        // The colours as one vertical gradient with hard stops (no seams between stretches); a stretch without a
+        // reading is grey. The faded direction is mixed toward the background, solid, so nothing shows through.
+        const col = (c0) => (dim ? mute(c0) : c0);
+        const runs = lanes[d].runs.map(([a, b, c0]) => [Math.min(a, b), Math.max(a, b), c0]).sort((p, q) => p[0] - q[0]);
+        const segs = [];
+        let at = 0;
+        for (const [lo, hi, c0] of runs) {
+            if (lo > at + 0.002) segs.push([at, lo, DIAGRAM.none]);
+            segs.push([Math.max(lo, at), hi, c0]);
+            at = Math.max(at, hi);
+        }
+        if (at < 0.998) segs.push([at, 1, DIAGRAM.none]);
+        const stops = segs.map(([lo, hi, c0]) => `<stop offset="${lo.toFixed(4)}" stop-color="${col(c0)}"/><stop offset="${hi.toFixed(4)}" stop-color="${col(c0)}"/>`).join('');
+        defs += `<linearGradient id="lin-g-${d}" gradientUnits="userSpaceOnUse" x1="0" y1="${f(y(0))}" x2="0" y2="${f(y(1))}">${stops}</linearGradient>`;
+        // Arrows the way it goes, cut out of the line (a mask), so the background shows through and their ends
+        // stop exactly at the line's edges.
+        const rise = lw * 0.8, k = up ? 1 : -1;
+        const chevs = MARK.arrows.map((n) => `<path d="M${x - 1} ${f(y(n) + (k * rise) / 2)}L${cx} ${f(y(n) - (k * rise) / 2)}L${x1 + 1} ${f(y(n) + (k * rise) / 2)}"/>`).join('');
+        defs += `<mask id="lin-m-${d}" maskUnits="userSpaceOnUse" x="0" y="0" width="${W}" height="${h}"><rect width="${W}" height="${h}" fill="#fff"/><g fill="none" stroke="#000" stroke-width="2.6" stroke-linejoin="miter">${chevs}</g></mask>`;
+        // The carriageway as one shape: a softly rounded tail and an arrowhead at its end.
+        const r = 3, fl = 3.5, th = 10;
+        const tail = up ? y(0) : y(1), base = up ? y(1) : y(0), s = up ? -1 : 1;   // s: the way it goes on screen
+        const shape = `M${x} ${f(base)}V${f(tail + s * -r)}Q${x} ${f(tail)} ${x + r} ${f(tail)}H${x1 - r}Q${x1} ${f(tail)} ${x1} ${f(tail + s * -r)}V${f(base)}H${x1 + fl}L${cx} ${f(base + s * th)}L${x - fl} ${f(base)}Z`;
+        svg += `<path d="${shape}" fill="url(#lin-g-${d})" mask="url(#lin-m-${d})" stroke-linejoin="round"/>`;
+    }
+    svg = `<defs>${defs}</defs>${svg}`;
+    // Each clearance beside its checkpoint, on its carriageway's side: To Johor's on the left, To Singapore's on
+    // the right, in the order driven.
+    const labels = DIR_KEYS.map((d) => {
+        const b = lanes[d].b, side = d === 'SG_TO_MY' ? 'l' : 'r', dim = sel.dir !== d;
+        if (!b) return `<div class="lin-lab ${side}${dim ? ' dim' : ''}" style="top:${f(y(0.5))}px"><span>No live reading</span></div>`;
+        return b.legs.filter((l) => l.checkpoint).map((l) => {
+            const m = l.country === 'MY' ? MARK.my : MARK.sg;
+            return `<div class="lin-lab ${side}${dim ? ' dim' : ''}" style="top:${f(y((m[0] + m[1]) / 2))}px">
+                    <span class="lin-cp">${esc(l.checkpoint)}</span>
+                    <b>${esc(l.country)} clearance <em class="lv-${legLevel(l)}">${l.min} min</em></b>
+                    <span>${esc(queueText(l, b.known))}</span>${tailText(l, b) ? `<span class="lin-tail">${esc(tailText(l, b))}</span>` : ''}</div>`;
+        }).join('');
+    }).join('');
+    const band = (top, bottom) => `top:${f(top)}px;height:${f(bottom - top)}px`;
+    return `
+        <div class="lin" style="height:${h}px;--strip:${W}px" role="img" aria-label="${esc(linSummary(c, lanes))}">
+            <div class="lin-band my" style="${band(0, y(MARK.border))}"><span><b>Malaysia</b> ${esc(C.shores.MY)}</span></div>
+            <div class="lin-band sg" style="${band(y(MARK.border), h)}"><span><b>Singapore</b> ${esc(C.shores.SG)}</span></div>
+            <div class="lin-border" style="top:${f(y(MARK.border))}px"><span>Border</span><i></i></div>
+            <svg class="lin-strip" width="${W}" height="${h}" viewBox="0 0 ${W} ${h}" aria-hidden="true">${svg}</svg>
+            ${labels}
+        </div>`;
+}
+
+function linSummary(c, lanes) {
+    const parts = [`${CROSSINGS[c].name}, Malaysia at the top, Singapore at the bottom.`];
+    for (const d of DIR_KEYS) {
+        const b = lanes[d].b;
+        if (!b) { parts.push(`${DIRS[d].label}: no live reading.`); continue; }
+        parts.push(`${DIRS[d].label}, ${fmtDur(b.min)}: ${b.legs.filter((l) => l.checkpoint).map((l) => `${l.country} clearance ${l.min} min, ${queueText(l, b.known).toLowerCase()}${tailText(l, b) ? `, ${tailText(l, b).replace('Tailback', 'tailback')}` : ''}`).join('; ')}.`);
+    }
+    return parts.join(' ');
 }
 
 // ── Your location ─────────────────────────────────────────────────────────────
