@@ -4,14 +4,15 @@
 // Today runs from 3am to 3am (data.js dayView), with three lines per crossing in the one line code every chart uses
 // (config.js LINE): today's readings so far (solid, the crossing's colour), the forecast where the crossing has one
 // (dashed, Woodlands up to 5.5 h ahead) and one past day to compare with (solid grey), picked with the chooser: yesterday, the same day last week
-// ("Last Saturday") or the typical day for this weekday ("Typical Saturday", the average of the last 4). The busy and
+// ("Last Saturday") or the typical day for this weekday ("Typical Saturday"). The busy and
 // heavy lines are the guide to when it is quiet or not; nothing else picks a time for you.
-import { CROSSINGS, COMPARE, LINE } from './config.js';
+import { CROSSINGS, COMPARE, LINE, SMOOTH } from './config.js';
 import { crossing, dataStatus, refreshCurve, dayView } from './data.js';
 import { esc, clock } from './util.js';
 import { trendChart, chartWidth, bindCharts, lineKey } from './charts.js';
 import { icon, dirSwitch } from './ui.js';
 import { historyCard, bindHistory } from './history.js';
+import { smoothSeries } from './smooth.js';
 
 export function render(root, ctx) {
     const { state } = ctx;
@@ -36,18 +37,18 @@ export function render(root, ctx) {
 }
 
 const compareLabel = (key, weekday) => COMPARE[key].label(weekday);
-const DAY = 24 * 3600000, HALF_H = 30 * 60000;
+const HOUR = 3600000, DAY = 24 * HOUR;
 
 function todayCard(cs, views, compare, st, width) {
     const weekday = views[0].weekday;
     const name = compareLabel(compare, weekday);
-    const weeks = views.find((v) => v.weeks)?.weeks;
     const anyForecast = cs.some((c) => c.forecast.length && c.now != null);
     // The window is always 24 h wide, so the hours never squeeze. Most of the day it is 3am to 3am. From about 9:30pm
-    // the forecast (5.5 h) runs past 3am: the end moves on to its last point (to the half hour) and the start moves
-    // up by as much, dropping the quiet early morning first. Both charts share it, so they stay lined up.
+    // the forecast (5.5 h) runs past 3am: the end moves on to its last point (to the hour) and the start moves
+    // up by as much, dropping the quiet early morning first. Both edges stay on the hour, so the axis's first label is
+    // the window's start. Both charts share it, so they stay lined up.
     const fcEnd = Math.max(0, ...cs.flatMap((c) => (c.now != null ? c.forecast.map((p) => p.t) : [])));
-    const t1 = Math.max(views[0].end, Math.ceil(fcEnd / HALF_H) * HALF_H);
+    const t1 = Math.max(views[0].end, Math.ceil(fcEnd / HOUR) * HOUR);
     const t0 = t1 - DAY;
     const short = (t) => clock(t).replace(':00', '').replace(' AM', 'am').replace(' PM', 'pm');
     const nextDay = new Date(views[0].end).toLocaleDateString('en-US', { weekday: 'long', timeZone: 'Asia/Singapore' });
@@ -58,7 +59,7 @@ function todayCard(cs, views, compare, st, width) {
     const legend = [
         `<span>${lineKey(LINE.today.kind, ink)}${LINE.today.label}</span>`,
         anyForecast ? `<span>${lineKey(LINE.forecast.kind, ink)}${LINE.forecast.label}</span>` : '',
-        `<span>${lineKey(LINE.past.kind, LINE.past.color)}${esc(name)}${compare === 'typical' && weeks ? ` <small>(average of the last ${weeks})</small>` : ''}</span>`,
+        `<span>${lineKey(LINE.past.kind, LINE.past.color)}${esc(name)}</span>`,
     ].join('');
 
     return `<section class="card fc-today">
@@ -74,7 +75,8 @@ function crossingChart(c, v, compare, name, st, width, t0, t1) {
     const color = CROSSINGS[c.key].color;
     const hasModel = !!CROSSINGS[c.key].forecast;
     const forecast = c.forecast.length && c.now != null ? [{ t: c.at, min: c.now }, ...c.forecast] : [];
-    const past = v.past[compare];
+    // The past day is smoothed for display (config.js SMOOTH); today and the forecast are drawn as read.
+    const past = smoothSeries(v.past[compare], { sigmaMin: SMOOTH.sigmaMin[compare] ?? 0, maxGapMin: SMOOTH.maxGapMin });
 
     const series = [{ points: v.today, color, kind: LINE.today.kind, width: LINE.today.width, name: LINE.today.label }];
     if (forecast.length) series.push({ points: forecast, color, kind: LINE.forecast.kind, width: LINE.forecast.width, name: LINE.forecast.label });
@@ -90,8 +92,8 @@ function crossingChart(c, v, compare, name, st, width, t0, t1) {
     // 'idle': the page's first draw, before the forecast is asked for; it is on its way, not failed.
     if (hasModel && !c.forecast.length && (st.curve === 'idle' || st.curve === 'loading' || st.curve === 'warming')) {
         status = `<div class="warm"><span class="spinner"></span><div>
-            <b style="font-size:13px">${st.curve === 'warming' ? 'Waking the forecast model…' : 'Loading the forecast…'}</b>
-            ${st.curve === 'warming' ? '<p class="card-note">A cold start retrains the model first and can take one to two minutes.</p>' : ''}</div></div>`;
+            <b style="font-size:13px">Loading the forecast…</b>
+            ${st.curve === 'warming' ? '<p class="card-note">This can take a minute or two.</p>' : ''}</div></div>`;
     } else if (hasModel && !c.forecast.length) {
         status = `<p class="card-note">The forecast did not load this time. <button type="button" class="link-btn" data-retry>${icon('refresh')}Try again</button></p>`;
     }

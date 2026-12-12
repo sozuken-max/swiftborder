@@ -464,9 +464,10 @@ html[data-dir="MY_TO_SG"] .dir-switch .dir-swap { transform: rotate(180deg); }
 
 /* ── Map ──────────────────────────────────────────────────────────────────
    A section like the others: the title and the direction switch on the photo, then the map in a card that fills the
-   rest of the window (the page does not scroll, so a drag always moves the map). Over the map: crossing banners,
-   camera pins, your location, the full-screen button, and at the bottom the speed key, the crossing chips and the
-   location button. Full screen (html.map-full) the card covers the window, header included, and the direction
+   rest of the window (the page does not scroll, so a drag always moves the map). Over the map, by how often each is
+   used, as on the big maps apps: at the top the crossing chips (left) and the full-screen button (right); at the
+   bottom the location button (a round icon, right, under the thumb) and the speed key, the least used, small at the
+   left. Crossing banners, camera pins and your location sit on the map itself. Full screen (html.map-full) the card covers the window, header included, and the direction
    switch moves onto the map. */
 .app[data-tab="map"] { height: 100dvh; overflow: hidden; }
 .app[data-tab="map"] .scroller { height: 100%; min-height: 0; padding-bottom: calc(var(--safe-b) + 16px); }
@@ -487,9 +488,12 @@ html.map-full, html.map-full body { overflow: hidden; }
 html.map-full .map-shell { position: fixed; inset: 0; z-index: 36; border-radius: 0; border: 0; min-height: 0; }
 .map-wrap { position: absolute; inset: 0; overflow: hidden; }
 #map { position: absolute; inset: 0; }
-/* Top of the map, at the right: the direction switch (full screen only, where the page's head is covered), then the
-   full-screen button. */
-.map-top { position: absolute; top: 10px; left: 10px; right: 10px; z-index: 4; display: flex; align-items: center; justify-content: flex-end; gap: 8px; pointer-events: none; }
+/* Top of the map: the crossing chips at the left; at the right the direction switch (full screen only, where the page's
+   head is covered), then the full-screen button. Full screen on a narrow phone the chips take a row of their own
+   under the others, so nothing is squeezed. */
+.map-top { position: absolute; top: 10px; left: 10px; right: 10px; z-index: 4; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; pointer-events: none; }
+.map-top .map-chips { margin-right: auto; }
+@container map (max-width: 430px) { html.map-full .map-top .map-chips { order: 2; flex-basis: 100%; } }
 .map-top > * { pointer-events: auto; }
 .map-top-dir { display: none; }
 html.map-full .map-top { top: calc(env(safe-area-inset-top, 0px) + 12px); left: max(12px, calc((100% - var(--col)) / 2 + 12px)); right: max(12px, calc((100% - var(--col)) / 2 + 12px)); }
@@ -528,7 +532,6 @@ html.map-full .map-top-dir { display: block; }
 }
 html.map-full .map-float { bottom: calc(var(--safe-b) + 20px); }
 .map-float > * { pointer-events: auto; }
-.map-float-l { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; }
 .map-legend, .map-chip, .map-loc, .map-q {
     background: var(--glass-strong);
     -webkit-backdrop-filter: var(--blur);
@@ -536,17 +539,20 @@ html.map-full .map-float { bottom: calc(var(--safe-b) + 20px); }
     border: 1px solid var(--glass-edge);
     box-shadow: 0 6px 18px -8px rgba(15, 23, 42, .35);
 }
-.map-legend { display: flex; gap: 8px; align-items: center; padding: 5px 10px; border-radius: 999px; font-size: 10.5px; font-weight: 600; color: var(--ink-2); white-space: nowrap; }
+.map-legend { display: flex; gap: 8px; align-items: center; padding: 5px 10px; border-radius: 999px; font-size: 10.5px; font-weight: 600; color: var(--ink-2); white-space: nowrap; min-width: 0; }
 .map-legend i { display: inline-block; width: 12px; height: 4px; border-radius: 3px; margin-right: 3px; vertical-align: middle; }
+/* A narrow map (a 320 px phone) tightens the legend so it clears the location button */
+@container map (max-width: 340px) { .map-float .map-legend { gap: 5px; padding: 5px 8px; } .map-float .map-legend i { width: 8px; margin-right: 2px; } }
 .map-chips { display: flex; gap: 6px; }
 .map-chip { display: inline-flex; align-items: center; gap: 5px; height: 34px; padding: 0 12px; border-radius: 999px; font-size: 12.5px; font-weight: 700; color: var(--ink-2); }
 .map-chip b { font-family: var(--font-head); font-size: 14px; color: var(--lv); }
-/* Location: a pill with a word or two, or a round button; solid green while following */
+/* Location: a round button (44 px, a thumb's reach at the bottom right); a pill with a word or two only while it is
+   locating or cannot; solid blue while following */
 .map-loc { flex: none; display: inline-flex; align-items: center; gap: 7px; height: 44px; min-width: 44px; padding: 0; justify-content: center; border-radius: 999px; font-size: 13px; font-weight: 700; color: var(--ink); }
 .map-loc.has-text { padding: 0 14px 0 12px; }
 .map-loc .ic { width: 18px; height: 18px; color: var(--sky); stroke-width: 0; }
 .map-loc span:empty { display: none; }
-/* A narrow map (a 320 px phone): the location button keeps its icon only, so the crossing chips fit beside it. */
+/* A narrow map (a 320 px phone): the location button keeps its icon only, so the speed key fits beside it. */
 @container map (max-width: 300px) { .map-loc.has-text { padding: 0; } .map-loc span { display: none; } }
 .map-loc[data-state="busy"] .ic { animation: blink 1.1s infinite; }
 .map-loc[data-state="blocked"] .ic { color: var(--lv-danger); }
@@ -642,7 +648,7 @@ html.map-full .map-panel { padding-bottom: calc(var(--safe-b) + 10px); }
 .lin-svg { display: block; position: relative; overflow: visible; }
 .lin-qk { position: absolute; top: 0; text-align: right; white-space: nowrap; font-size: 11px; line-height: 14px; font-weight: 700; color: var(--ink-2); }
 .lin-qk.none { font-weight: 600; color: var(--muted); }
-.lin-cut { fill: none; stroke: #fff; stroke-width: 2.25; stroke-linejoin: miter; }
+.lin-cut { fill: #fff; }
 .lin-dot { fill: #fff; stroke: var(--ink-2); stroke-width: 2.5; }
 .lin-qb { fill: none; stroke: rgba(60, 60, 67, .45); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .lin-country { min-width: 0; font-size: 10.5px; line-height: 16px; font-weight: 600; color: rgba(60, 60, 67, .6); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -664,9 +670,9 @@ html.map-full .map-panel { padding-bottom: calc(var(--safe-b) + 10px); }
 .map-me.rough .me-pulse { display: none; }
 @keyframes mePulse { from { transform: scale(1); opacity: .85; } to { transform: scale(3.2); opacity: 0; } }
 .maplibregl-ctrl-attrib { font-size: 10px; }
-/* Above the speed key and chips (MapLibre's own stylesheet loads after this one, hence .map-shell). */
-.map-shell .maplibregl-ctrl-bottom-right { bottom: 56px; }
-html.map-full .map-shell .maplibregl-ctrl-bottom-right { bottom: calc(var(--safe-b) + 70px); }
+/* The map's credit (i), just above the location button (MapLibre's own stylesheet loads after this one, hence .map-shell). */
+.map-shell .maplibregl-ctrl-bottom-right { bottom: 60px; }
+html.map-full .map-shell .maplibregl-ctrl-bottom-right { bottom: calc(var(--safe-b) + 74px); }
 
 /* ── Cameras ────────────────────────────────────────────────────────────── */
 .cam-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }

@@ -55,7 +55,8 @@ function yAxis({ x0, x1, y, ticks, top, bottom }) {
     return out;
 }
 
-// Lines go through the readings as they are: no averaging and no in-between points. A gap of more than
+// Lines go through the points they are given: no averaging and no in-between points (Forecast's past-day line
+// arrives already smoothed, smooth.js). A gap of more than
 // 2.5 times the series' usual spacing (a missed fetch) breaks the line, so the curve never draws a stretch
 // nobody read. The spacing comes from the series itself, so a 10- or 20-minute feed both work.
 function segments(points) {
@@ -126,15 +127,15 @@ export function trendChart({ t0, t1, series, now, marks = [], width = 340, heigh
         }
     }
 
-    // Time axis: a label and a tick every `tickEvery` hours (2 by default) on the clock's even hours, a short tick
-    // every hour between, so the spacing is the same on every chart and nothing gives way to "now". "Now" is said
-    // above the plot, by the bubble or a label at the top of its line.
+    // Time axis: a label and a tick every `tickEvery` hours (2 by default), counted from the chart's first whole hour,
+    // so the first label sits at the start ("7am" on a chart from 7am), and a short tick every hour between. Nothing
+    // gives way to "now", which is said above the plot (the bubble, or a label at the top of its line).
     const every = (tickEvery || 2) * HOUR;
-    const sgOffset = 8 * HOUR;
-    for (let t = Math.ceil((t0 + sgOffset) / HOUR) * HOUR - sgOffset; t <= t1; t += HOUR) {
+    const first = Math.ceil(t0 / HOUR) * HOUR; // SGT is a whole number of hours from UTC
+    for (let t = first; t <= t1; t += HOUR) {
         const tx = x(t);
         if (tx < padL - 0.5 || tx > width - padR + 0.5) continue;
-        const major = (t + sgOffset) % every === 0;
+        const major = (t - first) % every === 0;
         out += `<line class="xtick" x1="${tx}" x2="${tx}" y1="${base}" y2="${base + (major ? 5 : 3)}"${major ? '' : ' stroke-opacity=".55"'}/>`;
         if (major) out += `<text x="${tx}" y="${height - 4}" text-anchor="middle">${hourLabel(t, true)}</text>`;
     }

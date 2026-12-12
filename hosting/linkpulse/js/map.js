@@ -95,13 +95,10 @@ export function render(root, ctx) {
             <div class="page-head map-head"><h2 class="page-title">Live map</h2><span data-dir-slot></span></div>
             <div class="map-shell" id="map-shell">
                 <div class="map-wrap"><div id="map"></div><div class="map-loading" id="map-loading">Loading map…</div></div>
-                <div class="map-top"><span class="map-top-dir" data-dir-slot></span>
+                <div class="map-top"><div class="map-chips" id="map-chips"></div><span class="map-top-dir" data-dir-slot></span>
                     <button type="button" class="map-expand" id="map-expand"></button></div>
                 <div class="map-float">
-                    <div class="map-float-l">
-                        <div class="map-legend" aria-label="Colour is road speed">${legendHtml()}</div>
-                        <div class="map-chips" id="map-chips"></div>
-                    </div>
+                    <div class="map-legend" aria-label="Colour is road speed">${legendHtml()}</div>
                     <button type="button" class="map-loc" id="map-loc" data-state="off" aria-pressed="false">${icon('nav')}<span aria-live="polite"></span></button>
                 </div>
                 <section class="map-panel" id="map-panel" hidden></section>
@@ -496,8 +493,10 @@ const MARK = { cp: [[0.24, 0.36], [0.62, 0.74]], border: 0.5 };
 // lane: the line's thickness; dot: a checkpoint's dot (at its exit); minRun: a stretch narrower than this (px) on the
 // diagram takes its longer neighbour's colour, so no sliver of colour shows; none: a stretch without a reading.
 const DIAGRAM = { lane: 10, dot: 14, minRun: 8, none: '#d1d5db' };
-// The white chevrons behind the line's point: each `step` px further back than the last.
-const ARROW_CUT = { step: 7 };
+// The white chevrons behind the line's point: `gap` px wide, every `step` px. They are filled bands parallel to the point
+// (not strokes, whose corners bulge), and the first sits `step - gap` behind the tip, so the point and the chevron
+// between the cuts come out exactly the same width.
+const ARROW_CUT = { step: 7, gap: 2.25 };
 
 // A clearance's queue (its tail to the checkpoint's exit, data.js queueSpan): the label over the line, and the
 // screen-reader text. Under 50 m is no queue.
@@ -606,9 +605,13 @@ function diagram(c, d, ln, width) {
     // across it just behind the point, parallel to it (as on the map's lines), clipped to the line.
     const th = CHEV_SLOPE * (lw / 2), xb = x1 - th;
     const shape = `M${f(x0)} ${lt}H${f(xb)}L${f(x1)} ${yL}L${f(xb)} ${lb}H${f(x0)}L${f(x0 + th)} ${yL}Z`;
-    const cuts = [1, 2].map((k) => {
-        const o = k * ARROW_CUT.step;
-        return `<path class="lin-cut" d="M${f(xb - o)} ${lt - 1}L${f(x1 - o)} ${yL}L${f(xb - o)} ${lb + 1}"/>`;
+    const { step, gap } = ARROW_CUT;
+    const run = th / (lw / 2), e = 2; // the arms' slope (x per y), and how far a cut runs past the line's edges (clipped)
+    const cuts = [0, 1].map((k) => {
+        const o = step - gap + k * step; // front edge of cut k, behind the tip
+        const arm = (dx) => `M${f(xb - dx - e * run)} ${lt - e}L${f(x1 - dx)} ${yL}L${f(xb - dx - e * run)} ${lb + e}`;
+        const front = arm(o), back = arm(o + gap).slice(1).split('L').reverse().join('L');
+        return `<path class="lin-cut" d="${front}L${back}Z"/>`;
     }).join('');
     const exitX = (i) => x(MARK.cp[i][1]);
     const dots = MARK.cp.map((_, i) => `<circle class="lin-dot" cx="${f(exitX(i))}" cy="${yL}" r="${dot / 2 - 1.25}"/>`).join('');
@@ -768,7 +771,8 @@ function renderLoc() {
     const b = rootRef?.querySelector('#map-loc');
     if (!b) return;
     const state = loc.blocked ? 'blocked' : !loc.on ? 'off' : !loc.fix ? 'busy' : !inBounds(loc.fix) ? 'away' : loc.follow ? 'follow' : 'free';
-    const text = { off: 'My location', busy: 'Locating…', blocked: 'Location blocked', away: 'Outside the map' }[state] || '';
+    // A round icon button, as on every maps app; words only while it is working or cannot (the label says the rest).
+    const text = { busy: 'Locating…', blocked: 'Location blocked', away: 'Outside the map' }[state] || '';
     const label = {
         off: 'Show my location. It stays on this device.',
         busy: 'Finding your location',
