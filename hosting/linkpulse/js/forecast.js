@@ -22,8 +22,9 @@ export function render(root, ctx) {
     const hist = historyCard(cKey, state.dir, width);
 
     root.innerHTML = `
-        <div class="page-head">
-            <div><h2 class="page-title">Forecast and history</h2><p class="page-sub">${dirTag(state.dir)}<span>${weekday(Date.now())}</span></p></div>
+        <div class="page-head"><h2 class="page-title">Forecast and history</h2></div>
+        <div class="page-head page-row">
+            <p class="page-sub">${dirTag(state.dir)}<span class="page-day">${weekday(Date.now())}</span></p>
             ${crossingSwitch(cKey, 'fc')}
         </div>
         ${cKey === 'woodlands' ? woodlands(c, st, width) : tuas(c, width)}

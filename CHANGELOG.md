@@ -2,6 +2,12 @@
 
 Repo and deploy changes that are not worth repeating in long-lived READMEs. For what is live in GCP, query project `swiftborder` and refresh [docs/inventory.md](docs/inventory.md).
 
+## 2026-12-12 (LinkPulse: the photo on every section)
+
+- `hosting/linkpulse`: the destination's photo now sits behind the top of Forecast and history, Cameras and Your crossings as well as the overview, so every section shows which way the app is set (the full-screen map keeps its glass header). Section titles are white over the photo, the direction chip is filled in its colour and the crossing switch is white glass; the header stays clear until the page scrolls. Cameras takes the direction's photo and colour too; it still has no switch, as the direction changes nothing there.
+- Forecast and history: the title has its own row so it no longer wraps beside the Woodlands | Tuas switch; the direction chip, the day and the switch sit on the row under it (the day is hidden below 400 px wide).
+- Checked in Chromium at 320, 360, 393 and 1280 px wide on every section in both directions: no sideways scroll, the title on one line, no page errors.
+
 ## 2026-12-12 (LinkPulse: which way, at a glance)
 
 - `hosting/linkpulse`: every page with a direction now takes its destination's colour, so it is clear without reading the header whether the numbers are for the trip to Johor or to Singapore: teal and the Malaysian flag for To JB, indigo and the Singapore flag for To SG (`html[data-dir]`, `DIRS[...].theme`), with the destination's photo behind the overview's hero. Neither hue is a congestion colour or a crossing's chart colour. Cameras has no direction.

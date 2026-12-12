@@ -14,9 +14,9 @@ import * as trips from './trips.js';
 
 const VIEWS = { overview, forecast, map: mapView, cameras: camerasView, trips };
 const PREFS_KEY = 'lp.prefs';
-// The direction changes nothing on these sections, so the header hides its switch there. (On the map it only picks
-// which direction is highlighted when a crossing is opened.)
-const NO_DIR = new Set(['cameras']);
+// The direction changes no numbers on these sections, so the header hides its switch there; they still wear its
+// photo and colour. (On the map it only picks which direction is highlighted when a crossing is opened.)
+const NO_SWITCH = new Set(['cameras']);
 
 const saved = store.get(PREFS_KEY, {});
 const state = {
@@ -68,14 +68,13 @@ function route() {
 }
 
 // ── Header: direction and menu ─────────────────────────────────────────────
-// The page takes the direction's look (css html[data-dir]: photo, colour, the browser bar's tint) everywhere the
-// direction matters; Cameras, which shows both, keeps the neutral one.
+// Every section takes the direction's look (css html[data-dir]: photo, colour, the browser bar's tint), so the app
+// reads the same way throughout.
 function syncHeader() {
-    const neutral = NO_DIR.has(state.tab);
-    document.documentElement.dataset.dir = neutral ? 'none' : state.dir;
-    $('#theme-color').content = neutral ? '#cfe3f7' : DIRS[state.dir].theme;
+    document.documentElement.dataset.dir = state.dir;
+    $('#theme-color').content = DIRS[state.dir].theme;
     framePhoto(PHOTO[DIRS[state.dir].photo]);
-    $('#dir-switch').hidden = neutral;
+    $('#dir-switch').hidden = NO_SWITCH.has(state.tab);
     $$('#dir-switch [data-dir]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.dir === state.dir)));
 }
 
@@ -156,7 +155,7 @@ window.addEventListener('hashchange', route);
 document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && state.tab === 'map' && $('#sheet').hidden && $('#menu').hidden && !mapView.escape()) ctx.back();
 });
-// The header is clear over the overview's photo and turns to glass once the page scrolls.
+// The header is clear over the photo and turns to glass once the page scrolls.
 const onScroll = () => $('.top').classList.toggle('scrolled', scrollY > 8);
 window.addEventListener('scroll', onScroll, { passive: true });
 onScroll();
