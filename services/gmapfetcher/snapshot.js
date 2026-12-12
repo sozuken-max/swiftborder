@@ -42,3 +42,13 @@ export function fillMidpoints(points, { gapMin = 10, marginMin = 1, stepMin = 5 
   }
   return out;
 }
+
+// TomTom's series: real readings `raw` [t, sec, speed_kmh] and the same readings calibrated (calibration.js
+// calibratePoint, same timestamps) -> [t, sec, speed_kmh, interpolated, sec_raw]. Both are filled on the same
+// 5-minute grid, so a filled point lies between two calibrated readings and its sec_raw between TomTom's.
+export function fillCalibrated(raw, calibrated, opts = {}) {
+  if (raw.length !== calibrated.length) throw new Error('raw and calibrated points differ in length');
+  const r = fillMidpoints(raw, opts);
+  const c = fillMidpoints(calibrated, opts);
+  return c.map((p, i) => [...p, r[i][1]]);
+}

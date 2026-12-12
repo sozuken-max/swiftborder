@@ -1,0 +1,177 @@
+"""Weekly training run for the TomTom -> Google calibration (Cloud Run Job `tomtom-calibration-train`).
+
+    python job.py                       # BigQuery -> train -> Cloud Storage (what the job runs)
+    python job.py --csv data.csv --out ./run --no-upload   # offline, from a v_provider_compare export
+
+One run:
+  1. Reads every Woodlands bin from BigQuery `causeway.v_provider_compare` (TomTom and Google minutes side by
+     side, raw readings; carried-forward rows are already dropped by the view). Same columns as the training
+     export the model was validated on: bin_sgt, route_id, gmaps_min, tomtom_min, tomtom_m.
+  2. Walk-forward check (tomtom_to_google.evaluate): the last 3 weeks, each scored by a model trained on what
+     came before it.
+  3. Fits one model per route on all of it (tomtom_to_google.train).
+  4. Writes the run to gs://$MODEL_BUCKET/$MODEL_PREFIX/runs/<run id>/:
+       models.joblib  the sklearn models (Python: joblib.load, then tomtom_to_google.predict_one/predict_frame)
+       models.json    the same trees as JSON (model_json.py), what gmapfetcher runs
+       report.json    the walk-forward table, row counts, and whether it was promoted
+  5. Promotes it (copies models.json and models.joblib to latest.json / latest.joblib) only if, for every
+     route: at least MIN_TRAIN labelled rows, a walk-forward MAE under raw TomTom's, and the JSON trees
+     reproduce sklearn's predictions. Otherwise latest.* keeps the last good model and the run exits 3, so
+     the failed execution shows in Cloud Run.
+
+Nothing is written to BigQuery: it only reads. Training happens here and nowhere else; gmapfetcher only
+loads latest.json.
+"""
+from __future__ import annotations
+
+import argparse
+import io
+import json
+import os
+import sys
+from datetime import datetime, timedelta, timezone
+
+import joblib
+import pandas as pd
+
+import model_json
+import tomtom_to_google as t2g
+
+SGT = timezone(timedelta(hours=8))
+EXIT_NOT_PROMOTED = 3
+
+BQ_PROJECT = os.environ.get("BQ_PROJECT", "swiftborder")
+BQ_LOCATION = os.environ.get("BQ_LOCATION", "US")
+BQ_VIEW = os.environ.get("BQ_VIEW", "causeway.v_provider_compare")
+MODEL_BUCKET = os.environ.get("MODEL_BUCKET", "swiftborder-models")
+MODEL_PREFIX = os.environ.get("MODEL_PREFIX", "tomtom-to-google").strip("/")
+MIN_TRAIN = int(os.environ.get("MIN_TRAIN", "1000"))  # labelled 20-min bins per route (about 2 weeks)
+
+QUERY = """
+SELECT FORMAT_DATETIME('%Y-%m-%dT%H:%M:%S', bin_sgt) AS bin_sgt, route_id, gmaps_min, tomtom_min, tomtom_m
+FROM `{project}.{view}`
+WHERE route_id IN UNNEST(@routes)
+ORDER BY bin_sgt
+"""
+
+
+def load_bigquery() -> pd.DataFrame:
+    from google.cloud import bigquery
+
+    client = bigquery.Client(project=BQ_PROJECT, location=BQ_LOCATION)
+    cfg = bigquery.QueryJobConfig(query_parameters=[
+        bigquery.ArrayQueryParameter("routes", "STRING", list(t2g.ROUTES))])
+    sql = QUERY.format(project=BQ_PROJECT, view=BQ_VIEW)
+    return client.query(sql, job_config=cfg).to_dataframe(create_bqstorage_client=False)
+
+
+def run(df: pd.DataFrame, run_id: str, trained_at: str, min_train: int = MIN_TRAIN) -> dict:
+    """Evaluate, train and export. Returns {"models", "json", "report", "promote"}; writes nothing."""
+    reasons = []
+    try:
+        ev = t2g.evaluate(df)
+    except ValueError as err:  # e.g. a fold with nothing before it to train on (under ~4 weeks of history)
+        reasons.append(f"walk-forward check failed: {err}"[:300])
+        ev = pd.DataFrame(columns=["direction", "mae_model", "mae_raw_tomtom", "within_5min_%"])
+    models = t2g.train(df)
+
+    d = t2g.clean(df)
+    check_X = {}
+    for rid, g in d.groupby("route_id"):
+        X = t2g.build_features(g)
+        check_X[rid] = X[X["tt_lag0"].notna()].tail(7 * 72)  # the last week of bins
+    summary = ev.groupby("direction")[["mae_model", "mae_raw_tomtom", "within_5min_%"]].mean().round(2)
+    evaluation = {"method": "walk-forward, 3 weekly folds, mean absolute error vs Google (min)",
+                  "folds": json.loads(ev.to_json(orient="records", date_format="iso")),
+                  "mean": json.loads(summary.to_json(orient="index"))}
+    doc = model_json.export(models, check_X, id=run_id, trained_at_sgt=trained_at, evaluation=evaluation)
+
+    for rid, name in t2g.ROUTES.items():
+        m = models.get(rid)
+        if m is None:
+            reasons.append(f"{rid}: no model (no rows)")
+            continue
+        if m.n_train_ < min_train:
+            reasons.append(f"{rid}: {m.n_train_} labelled rows < MIN_TRAIN {min_train}")
+        if name not in summary.index or not summary.loc[name, "mae_model"] < summary.loc[name, "mae_raw_tomtom"]:
+            reasons.append(f"{rid}: walk-forward MAE not under raw TomTom's")
+        for c in doc["routes"][rid]["checks"]:
+            if abs(model_json.predict_row(doc["routes"][rid], c["x"]) - c["y"]) > 1e-9:
+                reasons.append(f"{rid}: JSON trees do not reproduce sklearn")
+                break
+
+    report = {"id": run_id, "trained_at_sgt": trained_at, "promoted": not reasons, "not_promoted_because": reasons,
+              "rows_read": int(len(df)), "routes": {rid: {"n_train": m.n_train_, "trained_until": m.trained_until_}
+                                                     for rid, m in models.items()},
+              "evaluation": evaluation, "sklearn": doc["sklearn"],
+              "model_params": {k: v for k, v in t2g.MODEL_PARAMS.items()}}
+    return {"models": models, "json": doc, "report": report, "promote": not reasons}
+
+
+def _joblib_bytes(models: dict) -> bytes:
+    buf = io.BytesIO()
+    joblib.dump(models, buf)
+    return buf.getvalue()
+
+
+def upload(result: dict, bucket_name: str = MODEL_BUCKET, prefix: str = MODEL_PREFIX) -> list[str]:
+    from google.cloud import storage
+
+    bucket = storage.Client(project=BQ_PROJECT).bucket(bucket_name)
+    run_dir = f"{prefix}/runs/{result['report']['id']}"
+    files = {
+        "models.json": (json.dumps(result["json"], separators=(",", ":")).encode(), "application/json"),
+        "models.joblib": (_joblib_bytes(result["models"]), "application/octet-stream"),
+        "report.json": (json.dumps(result["report"], indent=1).encode(), "application/json"),
+    }
+    written = []
+    for name, (body, ctype) in files.items():
+        bucket.blob(f"{run_dir}/{name}").upload_from_string(body, content_type=ctype)
+        written.append(f"gs://{bucket_name}/{run_dir}/{name}")
+    if result["promote"]:
+        # report.json last in the run folder, latest.json last of all: a reader never sees a half-written pair.
+        bucket.blob(f"{prefix}/latest.joblib").upload_from_string(files["models.joblib"][0],
+                                                                  content_type="application/octet-stream")
+        bucket.blob(f"{prefix}/latest.json").upload_from_string(files["models.json"][0],
+                                                                content_type="application/json")
+        written += [f"gs://{bucket_name}/{prefix}/latest.joblib", f"gs://{bucket_name}/{prefix}/latest.json"]
+    return written
+
+
+def write_local(result: dict, out_dir: str) -> list[str]:
+    os.makedirs(out_dir, exist_ok=True)
+    paths = {name: os.path.join(out_dir, name) for name in ("models.json", "models.joblib", "report.json")}
+    with open(paths["models.json"], "w") as f:
+        json.dump(result["json"], f, separators=(",", ":"))
+    joblib.dump(result["models"], paths["models.joblib"])
+    with open(paths["report.json"], "w") as f:
+        json.dump(result["report"], f, indent=1)
+    return list(paths.values())
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--csv", help="read a v_provider_compare export instead of BigQuery")
+    ap.add_argument("--out", help="also write the run's files to this folder")
+    ap.add_argument("--no-upload", action="store_true", help="do not write to Cloud Storage")
+    args = ap.parse_args(argv)
+
+    now = datetime.now(SGT)
+    run_id = "tt2g-" + now.strftime("%Y%m%dT%H%M")
+    df = pd.read_csv(args.csv) if args.csv else load_bigquery()
+    result = run(df, run_id, now.strftime("%Y-%m-%dT%H:%M:%S"))
+
+    written = []
+    if args.out:
+        written += write_local(result, args.out)
+    if not args.no_upload:
+        written += upload(result)
+
+    rep = result["report"]
+    print(json.dumps({"id": rep["id"], "promoted": rep["promoted"], "not_promoted_because": rep["not_promoted_because"],
+                      "routes": rep["routes"], "mean": rep["evaluation"]["mean"], "written": written}))
+    return 0 if result["promote"] else EXIT_NOT_PROMOTED
+
+
+if __name__ == "__main__":
+    sys.exit(main())

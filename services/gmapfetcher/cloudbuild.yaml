@@ -47,8 +47,10 @@ steps:
       - --labels=managed-by=gcp-cloud-build-deploy-cloud-run,commit-sha=$COMMIT_SHA,gcb-build-id=$BUILD_ID,gcb-trigger-id=$_TRIGGER_ID
       # The switches. FETCH_INTERVAL_MIN must match the Cloud Scheduler job Gmap-Woodlands (every 20 min: the
       # public feeds read 20 minutes apart on 2026-12-12). APPROACHES_ENABLED: LinkPulse's approach roads, 2
-      # TomTom flow-tile calls a run (README, "Approach roads").
-      - --update-env-vars=GMAPS_ENABLED=true,TOMTOM_ENABLED=true,APPROACHES_ENABLED=true,FETCH_INTERVAL_MIN=20
+      # TomTom flow-tile calls a run (README, "Approach roads"). CALIBRATION_MODEL_URI: the TomTom -> Google model
+      # this service only reads; the Cloud Run Job tomtom-calibration-train (services/tomtomcal) writes it weekly.
+      # Until that job has run once, the object is missing and the site shows TomTom's own times.
+      - --update-env-vars=GMAPS_ENABLED=true,TOMTOM_ENABLED=true,APPROACHES_ENABLED=true,FETCH_INTERVAL_MIN=20,CALIBRATION_MODEL_URI=gs://swiftborder-models/tomtom-to-google/latest.json
       - --quiet
 
 substitutions:

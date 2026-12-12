@@ -1,4 +1,7 @@
-"""Fit the TomTom -> checkpoint.sg calibration in services/gmapfetcher/calibration.js.
+"""Fit the TomTom -> checkpoint.sg calibration that services/gmapfetcher/calibration.js used in 1.8.x.
+
+Superseded (gmapfetcher 1.13.0, 12 Dec 2026): calibration.js now runs the TomTom -> Google model trained weekly by
+services/tomtomcal (findings 15). Kept as the record of findings 14; its k table no longer goes anywhere.
 
 Inputs (neither is committed: the TomTom export is a data extract, the chart is checkpoint.sg's):
   --tomtom  CSV export of causeway.travel_times_tomtom (route_id, observed_at_sgt, status, error_message,

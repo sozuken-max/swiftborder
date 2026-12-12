@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { QUEUE_RULE, buildRouteMap, compactReading, cumulative, lineOf, nearestShare, parseHours, queuesAndSlowdowns, slowRuns, speedOver } from '../routemap.js';
 import { routesFor } from '../routes.js';
-import { CALIBRATION_ID, calibratedSec, calibrateReading } from '../calibration.js';
+import { calibratedSec, calibrateReading } from '../calibration.js';
 
 // Five points going north, about 1.1 km apart (4.45 km in all).
 const P = [0, 1, 2, 3, 4].map((k, i) => ({ i, lat: 1.43 + k * 0.01, lng: 103.77 }));
@@ -81,12 +81,25 @@ test('buildRouteMap: newest line per route, checkpoints as zones, every TomTom r
   assert.equal(map.routes.tuas_sg_to_my.shape, null);
   assert.deepEqual(map.routes.tuas_sg_to_my.readings, []);
   assert.equal(map.window_hours, 3);
-  // Display values are calibrated (calibration.js); TomTom's own time rides along.
-  const last = w.readings[1];
+  // No calibrator: TomTom's own times, and the file says calibration is off.
+  assert.equal(w.readings[1].sec, 900);
+  assert.equal(w.readings[1].sec_raw, 900);
+  assert.equal(map.calibration.id, 'off');
+});
+
+test('buildRouteMap: with a calibrator, display values are calibrated and TomTom\'s own time rides along', () => {
+  const calibrator = {
+    model: { id: 'stub', routes: { mandai_to_shell_jb: {} } },
+    sec: (id, t) => (id === 'mandai_to_shell_jb' && t === '2026-12-09T18:40' ? 1300 : null),
+  };
+  const map = buildRouteMap({ rows: [row()], routes: routesFor('tomtom'), hours: 3, updatedAtSgt: 'x', calibrator });
+  const w = map.routes.mandai_to_shell_jb;
+  const last = w.readings[0];
   assert.equal(last.sec_raw, 900);
-  assert.equal(last.sec, calibratedSec('mandai_to_shell_jb', 900, '2026-12-09T18:40', 400));
-  assert.deepEqual(last.segs, calibrateReading('mandai_to_shell_jb', compactReading(row()), w.zones).segs);
-  assert.equal(map.calibration.id, CALIBRATION_ID);
+  assert.equal(last.sec, calibratedSec('mandai_to_shell_jb', 900, '2026-12-09T18:40', calibrator));
+  assert.equal(last.sec, 1300);
+  assert.deepEqual(last.segs, calibrateReading('mandai_to_shell_jb', compactReading(row()), w.zones, calibrator).segs);
+  assert.equal(map.calibration.id, 'stub');
 });
 
 // A 10 km route with two checkpoints. Legs: 0-0.55, 0.55-0.9, then the road after, 0.9-1.

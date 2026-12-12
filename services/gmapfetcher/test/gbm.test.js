@@ -1,0 +1,100 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { FEATURES, FORMAT, checkModel, featureRow, predictRoute } from '../gbm.js';
+import { calibratedSec, gridBin, makeCalibrator } from '../calibration.js';
+
+// Written by services/tomtomcal/make_gbm_fixture.py: a small model in the real export format, sklearn's own
+// predictions for its check rows, and what tomtom_to_google.predict_one returns for TomTom rows as BigQuery gives them.
+const MODEL = JSON.parse(readFileSync(new URL('./fixtures/tt2g-model.json', import.meta.url), 'utf8'));
+
+test('fixture is the exported format with the same features as gbm.js', () => {
+  assert.equal(MODEL.format, FORMAT);
+  assert.deepEqual(MODEL.features, FEATURES);
+  assert.deepEqual(Object.keys(MODEL.routes).sort(), ['jb_to_woodlands', 'mandai_to_shell_jb']);
+});
+
+test('predictRoute reproduces sklearn on every check row (missing lags included)', () => {
+  let withMissing = 0;
+  for (const [id, route] of Object.entries(MODEL.routes)) {
+    for (const c of route.checks) {
+      if (c.x.includes(null)) withMissing++;
+      assert.ok(Math.abs(predictRoute(route, c.x) - c.y) < 1e-9, `${id} ${JSON.stringify(c)}`);
+    }
+  }
+  assert.ok(withMissing > 0, 'the fixture has rows with missing lags');
+  assert.deepEqual(checkModel(MODEL), []);
+});
+
+test('predictRoute: numeric, missing and categorical splits', () => {
+  const route = {
+    baseline: 10,
+    trees: [
+      [[0, 5, 1, 1, 2], [1], [2]], // x0 <= 5 or missing -> +1, else +2
+      [[2, [5, 6], 0, 1, 2, [0, 1, 2, 3, 4, 5, 6]], [100], [200]], // weekend left; unseen or missing -> right
+    ],
+  };
+  assert.equal(predictRoute(route, [4, 0, 5]), 10 + 1 + 100);
+  assert.equal(predictRoute(route, [6, 0, 1]), 10 + 2 + 200);
+  assert.equal(predictRoute(route, [null, 0, NaN]), 10 + 1 + 200);
+  assert.equal(predictRoute(route, [5, 0, 9]), 10 + 1 + 200); // 9: never seen, so as missing (right)
+});
+
+test('checkModel refuses a wrong format, other features, or trees that do not match their checks', () => {
+  assert.match(checkModel(null)[0], /format/);
+  assert.match(checkModel({ ...MODEL, features: ['tt_lag0'] })[0], /features/);
+  assert.match(checkModel({ ...MODEL, hod: MODEL.hod.slice(1) })[0], /hod/);
+  const route = MODEL.routes.jb_to_woodlands;
+  const broken = { ...MODEL, routes: { ...MODEL.routes, jb_to_woodlands: { ...route, baseline: route.baseline + 0.5 } } };
+  assert.match(checkModel(broken).join(), /jb_to_woodlands: \d+ of \d+ check rows differ/);
+  const noChecks = { ...MODEL, routes: { jb_to_woodlands: { ...route, checks: [] } } };
+  assert.match(checkModel(noChecks).join(), /no check rows/);
+});
+
+test('featureRow: hour on a 24 h circle, dow 0 = Monday, missing lags as NaN', () => {
+  const x = featureRow([30, null, 28, NaN, 1, 2, 3, 4, 5], '2026-12-09T18:40'); // Wednesday
+  assert.equal(x.length, FEATURES.length);
+  assert.ok(Number.isNaN(x[1]) && Number.isNaN(x[3]));
+  const h = 18 + 40 / 60;
+  assert.equal(x[9], Math.sin(2 * Math.PI * h / 24));
+  assert.equal(x[10], Math.cos(2 * Math.PI * h / 24));
+  assert.equal(x[11], 2);
+  assert.equal(featureRow(Array(9).fill(1), '2026-12-13T00:00')[11], 6); // Sunday
+  // With the model's table, its doubles (training's), not Math.sin's: they differ by 1 ulp at 16:00.
+  const at16 = featureRow(Array(9).fill(1), '2026-12-09T16:00', MODEL.hod);
+  assert.deepEqual(at16.slice(9, 11), MODEL.hod[48]);
+  assert.equal(MODEL.hod[48][0], -0.8660254037844384, 'numpy\'s sin(4 pi / 3)');
+  assert.notEqual(Math.sin(2 * Math.PI * 16 / 24), MODEL.hod[48][0], 'why the table exists');
+  assert.equal(featureRow(Array(9).fill(1), '2026-12-14T00:00')[11], 0); // Monday
+});
+
+test('gridBin: floored to 10 minutes, only :00, :20 and :40', () => {
+  assert.equal(gridBin('2026-12-09T18:40'), '2026-12-09T18:40');
+  assert.equal(gridBin('2026-12-09T18:49'), '2026-12-09T18:40');
+  assert.equal(gridBin('2026-12-09T18:31'), null);
+  assert.equal(gridBin('2026-12-09T18:50'), null);
+  assert.equal(gridBin('nope'), null);
+});
+
+test('makeCalibrator matches tomtom_to_google.predict_one on every live case', () => {
+  assert.ok(MODEL.live_cases.length >= 8);
+  for (const c of MODEL.live_cases) {
+    const cal = makeCalibrator(MODEL, c.rows);
+    assert.equal(cal.sec(c.route_id, c.t), c.expected_sec, c.name);
+  }
+  // The cases tell the inputs apart, so a lag, bin or day handled wrongly would show.
+  const got = MODEL.live_cases.map((c) => c.expected_sec).filter((v) => v != null);
+  assert.ok(new Set(got).size >= got.length - 1, JSON.stringify(got));
+});
+
+test('calibratedSec: the model where it has an estimate, TomTom\'s own otherwise', () => {
+  const c = MODEL.live_cases[0];
+  const cal = makeCalibrator(MODEL, c.rows);
+  const tomtom = c.rows[c.rows.length - 1].sec;
+  assert.equal(calibratedSec(c.route_id, tomtom, c.t, cal), c.expected_sec);
+  assert.equal(calibratedSec(c.route_id, tomtom, c.t, null), tomtom); // no model loaded
+  assert.equal(calibratedSec('tuas_sg_to_my', 700, c.t, cal), 700); // no model for the route
+  assert.equal(calibratedSec(c.route_id, 700, '2026-12-09T18:30', cal), 700); // off the grid
+  assert.equal(calibratedSec(c.route_id, null, c.t, cal), null);
+  assert.equal(makeCalibrator(null, c.rows), null);
+});

@@ -1,0 +1,66 @@
+# CI/CD for Cloud Run Job tomtom-calibration-train (services/tomtomcal/): test, docker build + push, deploy the job.
+# The job is the weekly TomTom -> Google refit; Cloud Scheduler tomtom-calibration-weekly runs it (README.md).
+# Deploying changes the job's image and settings only; it does not run it. Nothing here is a secret: the job
+# reads BigQuery and writes Cloud Storage as its service account.
+#
+# No trigger exists yet. Run by hand from the repo root (SHORT_SHA is only filled in by a trigger):
+#   gcloud builds submit --project=swiftborder --region=asia-southeast1 \
+#     --config=services/tomtomcal/cloudbuild.yaml --substitutions=SHORT_SHA=$(git rev-parse --short HEAD) .
+# or create a push trigger on ^main$ with included files services/tomtomcal/** (README.md, "Deploy").
+
+steps:
+  - id: Test
+    name: mirror.gcr.io/library/python:3.11-slim@sha256:0dd364ba7e10242f07755449e3a3d0e35f9efd987952737b90def6709ab0c5ce
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        set -euo pipefail
+        pip install -q --disable-pip-version-check --root-user-action=ignore -r services/tomtomcal/requirements-dev.txt
+        cd services/tomtomcal && python -m pytest -q -p no:cacheprovider
+
+  - id: Build
+    name: gcr.io/cloud-builders/docker
+    args:
+      - build
+      - --tag=$_IMAGE:$SHORT_SHA
+      - --tag=$_IMAGE:latest
+      - services/tomtomcal
+
+  - id: Push
+    name: gcr.io/cloud-builders/docker
+    entrypoint: bash
+    args: [-c, 'docker push $_IMAGE:$SHORT_SHA && docker push $_IMAGE:latest']
+
+  - id: Deploy
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim@sha256:7c2dbc4eeba1e500b788be19cae33599cefe3294949a62c034bd1c2002329f69
+    entrypoint: gcloud
+    args:
+      - run
+      - jobs
+      - deploy
+      - $_JOB_NAME
+      - --project=swiftborder
+      - --region=$_REGION
+      - --image=$_IMAGE:$SHORT_SHA
+      # One task, no retry: a run that does not promote exits 3 on purpose, and a retry would only repeat it.
+      - --tasks=1
+      - --max-retries=0
+      - --task-timeout=1800s
+      - --cpu=2
+      - --memory=2Gi
+      # Where the models go; gmapfetcher reads gs://$MODEL_BUCKET/$MODEL_PREFIX/latest.json (its
+      # CALIBRATION_MODEL_URI). MIN_TRAIN: labelled 20-minute bins a route needs before a model is promoted.
+      - --update-env-vars=MODEL_BUCKET=swiftborder-models,MODEL_PREFIX=tomtom-to-google,MIN_TRAIN=1000,BQ_LOCATION=US
+      - --update-labels=managed-by=cloud-build,commit-sha=$SHORT_SHA
+
+substitutions:
+  _IMAGE: asia-southeast1-docker.pkg.dev/swiftborder/cloud-run-source-deploy/tomtom-calibration-train
+  _JOB_NAME: tomtom-calibration-train
+  _REGION: asia-southeast1
+
+options:
+  logging: CLOUD_LOGGING_ONLY
+  substitutionOption: ALLOW_LOOSE
+
+timeout: 1800s

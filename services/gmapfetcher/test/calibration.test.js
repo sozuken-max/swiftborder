@@ -1,55 +1,23 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MODELS, PLACEMENT, calibratedSec, calibratePoint, calibrateReading, coefficients, placeExtra } from '../calibration.js';
-import { routesFor } from '../routes.js';
+import { PLACEMENT, calibrationInfo, calibratePoint, calibrateReading, placeExtra } from '../calibration.js';
 
-// A model for the tests: the shipped MODELS is empty (calibration off until a refit).
-const M = {
-  jb_to_woodlands: [
-    { from: 0, to: 6, weekday: 0.5, weekend: 0.5 },
-    { from: 6, to: 24, weekday: 1.2, weekend: 0.8 },
-  ],
-  mandai_to_shell_jb: [{ from: 0, to: 24, weekday: 1, weekend: 1 }],
-};
-
-test('shipped calibration is off: every TomTom route shows TomTom\'s own time', () => {
-  for (const r of routesFor('tomtom')) {
-    assert.equal(calibratedSec(r.route_id, 1768, '2026-12-10T00:20', 1011), 1768, r.route_id);
-  }
+// A stand-in calibrator (makeCalibrator's shape): a fixed estimate for one route at one time. The real model is
+// tested against Python in gbm.test.js.
+const stub = (estimates) => ({
+  model: { id: 'stub', routes: { mandai_to_shell_jb: {} }, evaluation: { mean: { 'SG to JB': { mae_model: 4.2 } } } },
+  sec: (id, t) => estimates[`${id}|${t}`] ?? null,
 });
+const CAL = stub({ 'mandai_to_shell_jb|2026-12-09T18:40': 1400 });
 
-test('every model in MODELS covers all 24 hours with a finite k, weekday and weekend', () => {
-  for (const models of [MODELS, M]) {
-    for (const [id, bands] of Object.entries(models)) {
-      assert.equal(bands[0].from, 0, id);
-      assert.equal(bands[bands.length - 1].to, 24, id);
-      for (let k = 1; k < bands.length; k++) assert.equal(bands[k].from, bands[k - 1].to, id);
-      for (const b of bands) assert.ok(Number.isFinite(b.weekday) && Number.isFinite(b.weekend), id);
-    }
-  }
-});
-
-test('coefficients: SGT band and weekend from the time string', () => {
-  assert.equal(coefficients('jb_to_woodlands', '2026-12-09T05:59', M), 0.5); // Wednesday night
-  assert.equal(coefficients('jb_to_woodlands', '2026-12-09T07:40', M), 1.2); // Wednesday
-  assert.equal(coefficients('jb_to_woodlands', '2026-12-12T07:40', M), 0.8); // Saturday
-  assert.equal(coefficients('jb_to_woodlands', 'not a time', M), null);
-  assert.equal(coefficients('woodlands_google', '2026-12-09T07:40', M), null);
-  assert.equal(coefficients('jb_to_woodlands', '2026-12-09T07:40'), null); // shipped: off
-});
-
-test('calibratedSec: TomTom + k x delay over free flow; clear traffic and unknowns keep TomTom', () => {
-  // 29.5 min with 16.9 free: k = 1 adds the 12.6 min delay once (1.8.0 made this 55 min).
-  assert.equal(calibratedSec('mandai_to_shell_jb', 1768, '2026-12-10T00:20', 1011, M), 1768 + 757);
-  assert.equal(calibratedSec('jb_to_woodlands', 2400, '2026-12-09T07:40', 1000, M), Math.round(2400 + 1.2 * 1400));
-  // Clear road (at or under free flow): TomTom's own time, whatever k is.
-  assert.equal(calibratedSec('jb_to_woodlands', 1000, '2026-12-09T07:40', 1000, M), 1000);
-  assert.equal(calibratedSec('jb_to_woodlands', 900, '2026-12-09T07:40', 1000, M), 900);
-  // No free-flow time, no model, no time, no reading.
-  assert.equal(calibratedSec('jb_to_woodlands', 2400, '2026-12-09T07:40', null, M), 2400);
-  assert.equal(calibratedSec('not_a_route', 600, '2026-12-09T03:00', 300, M), 600);
-  assert.equal(calibratedSec('jb_to_woodlands', 600, null, 300, M), 600);
-  assert.equal(calibratedSec('jb_to_woodlands', null, '2026-12-09T03:00', 300, M), null);
+test('calibrationInfo names the model, or says it is off', () => {
+  assert.equal(calibrationInfo(null).id, 'off');
+  const info = calibrationInfo(CAL);
+  assert.equal(info.id, 'stub');
+  assert.equal(info.model, 'tomtom_to_google');
+  assert.deepEqual(info.routes, ['mandai_to_shell_jb']);
+  assert.deepEqual(info.walk_forward_mae_min, { 'SG to JB': { mae_model: 4.2 } });
+  assert.match(info.raw_in, /travel_times_tomtom/);
 });
 
 const METRES = 4000;
@@ -105,6 +73,9 @@ test('placeExtra: two checkpoints share the time by their queue time; no checkpo
   const g2 = queueLen(0.35, 0.8) - 0.1;
   assert.ok(g1 > 0 && Math.abs(g2 / g1 - 2) < 0.05, `${g1} ${g2}`);
 
+  const faster = placeExtra([[0, 0.5, 30], [0.5, 1, 60]], METRES, -60, ZONES);
+  assert.ok(Math.abs(total(faster) - (total([[0, 0.5, 30], [0.5, 1, 60]]) - 60)) < 1, JSON.stringify(faster));
+
   const even = placeExtra([[0, 1, 60]], METRES, 240, []);
   assert.ok(Math.abs(total(even) - (total([[0, 1, 60]]) + 240)) < 1);
   assert.deepEqual(placeExtra([[0, 1, 60]], METRES, 0, ZONES), [[0, 1, 60]]);
@@ -120,28 +91,34 @@ test('calibrateReading: calibrated sec, TomTom sec_raw, stretches add up, jams a
     segs: [[0, 0.4, 72], [0.4, 0.5, 6], [0.5, 0.6, 12], [0.6, 1, 72]],
     jams: [[0.4, 0.5, 700, 6, 4]],
   };
-  const out = calibrateReading('mandai_to_shell_jb', reading, ZONES, M);
+  const out = calibrateReading('mandai_to_shell_jb', reading, ZONES, CAL);
   assert.equal(out.sec_raw, 900);
-  assert.equal(out.sec, 900 + (900 - 400));
+  assert.equal(out.sec, 1400);
   assert.equal(out.free_sec, 400);
   assert.equal(out.typical_sec, 600);
   assert.deepEqual(out.jams, reading.jams);
   assert.ok(Math.abs(total(out.segs) - (total(reading.segs) + out.sec - 900)) < 3);
   assert.equal(reading.sec, 900, 'input not changed');
   assert.equal(calibrateReading('mandai_to_shell_jb', null), null);
-  // Shipped (off): TomTom's time and stretches as sent.
-  const off = calibrateReading('mandai_to_shell_jb', reading, ZONES);
-  assert.equal(off.sec, 900);
-  assert.deepEqual(off.segs, reading.segs);
+  // No model, or no estimate for this reading: TomTom's time and stretches as sent.
+  for (const cal of [null, stub({})]) {
+    const off = calibrateReading('mandai_to_shell_jb', reading, ZONES, cal);
+    assert.equal(off.sec, 900);
+    assert.deepEqual(off.segs, reading.segs);
+  }
+  // Under TomTom's time: every stretch faster by one factor, still adding up.
+  const under = calibrateReading('mandai_to_shell_jb', reading, ZONES, stub({ 'mandai_to_shell_jb|2026-12-09T18:40': 800 }));
+  assert.equal(under.sec, 800);
+  assert.ok(Math.abs(total(under.segs) - (total(reading.segs) - 100)) < 3, JSON.stringify(under.segs));
+  assert.ok(under.segs.every(([a, b, kmh], i) => kmh > reading.segs[i][2] && a === reading.segs[i][0] && b === reading.segs[i][1]));
 });
 
-test('calibratePoint: calibrated time and speed, TomTom time appended', () => {
-  const [t, sec, kmh, interp, raw] = calibratePoint('mandai_to_shell_jb', ['2026-12-09T18:40', 900, 28, true], 400, M);
+test('calibratePoint: calibrated time, and the speed of the same distance in that time', () => {
+  const [t, sec, kmh] = calibratePoint('mandai_to_shell_jb', ['2026-12-09T18:40', 900, 28], CAL);
   assert.equal(t, '2026-12-09T18:40');
   assert.equal(sec, 1400);
   assert.ok(Math.abs(kmh - (28 * 900) / sec) < 0.01);
-  assert.equal(interp, true);
-  assert.equal(raw, 900);
-  assert.deepEqual(calibratePoint('mandai_to_shell_jb', ['2026-12-09T18:40', null, null, false], 400, M), ['2026-12-09T18:40', null, null, false, null]);
-  assert.deepEqual(calibratePoint('mandai_to_shell_jb', ['2026-12-09T18:40', 900, 28, false], 400), ['2026-12-09T18:40', 900, 28, false, 900]);
+  assert.deepEqual(calibratePoint('mandai_to_shell_jb', ['2026-12-09T18:40', null, null], CAL), ['2026-12-09T18:40', null, null]);
+  assert.deepEqual(calibratePoint('mandai_to_shell_jb', ['2026-12-09T18:40', 900, 28], null), ['2026-12-09T18:40', 900, 28]);
+  assert.deepEqual(calibratePoint('tuas_sg_to_my', ['2026-12-09T18:40', 900, 28], CAL), ['2026-12-09T18:40', 900, 28]);
 });
