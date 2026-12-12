@@ -18,12 +18,17 @@ const LTA = ltaTimes();
 const IDS = ['2701', '4703'];
 
 // The feed: ?date_time=T -> each camera's newest frame at or before T; no date_time -> the newest before `clock()`.
-function fakeFetch(clock, { fail = () => false } = {}) {
+// Images are a JPEG's start marker, the url and its end marker; `cut(url)` leaves the end marker off, as LTA's
+// cut-off frames do.
+function fakeFetch(clock, { fail = () => false, cut = () => false } = {}) {
   const calls = [];
   const fn = async (url) => {
     calls.push(url);
     if (fail(url)) return { ok: false, status: 503 };
-    if (url.startsWith('https://img/')) return { ok: true, arrayBuffer: async () => new TextEncoder().encode(url).buffer };
+    if (url.startsWith('https://img/')) {
+      const bytes = Buffer.concat([Buffer.from([0xff, 0xd8]), Buffer.from(url), Buffer.from(cut(url) ? [] : [0xff, 0xd9])]);
+      return { ok: true, arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length) };
+    }
     const m = /date_time=([^&]+)/.exec(url);
     const t = m ? at(m[1]) : clock();
     const f = LTA.filter((x) => x <= t).at(-1);
@@ -105,4 +110,21 @@ test('failures: a failed feed answer is reported, the run goes on; nothing at al
   const down = await runCameraHistory({ bucket: empty, now, copy: true, ...opts, fetchFn: fakeFetch(() => now, { fail: () => true }) });
   assert.equal(down.frames, 0);
   assert.equal(empty.objects.size, 0);
+});
+
+test('a frame LTA cut off is copied and marked incomplete, and stays marked on later runs', async () => {
+  const bucket = fakeBucket();
+  let now = at('2026-12-12T19:00:30');
+  const bad = (url) => url === `https://img/2701/${LTA.filter((x) => x <= at('2026-12-12T18:40:00')).at(-1)}.jpg`;
+  const fetchFn = fakeFetch(() => now, { cut: bad });
+  const first = await runCameraHistory({ bucket, now, copy: true, fetchFn, ...opts });
+  assert.equal(first.incomplete, 1);
+  now += 20 * MIN;
+  const second = await runCameraHistory({ bucket, now, copy: true, fetchFn, ...opts });
+  assert.equal(second.incomplete, 0); // nothing new is cut off; the old frame keeps its mark from the manifest
+  const man = JSON.parse(bucket.objects.get('camera-history.json').data);
+  const marked = Object.values(man.cameras).flat().filter((f) => f.incomplete);
+  assert.equal(marked.length, 1);
+  assert.ok(bad(marked[0].url) && marked[0].copy, 'the cut-off frame, with its copy');
+  assert.ok(Object.values(man.cameras).flat().filter((f) => !f.incomplete).every((f) => !('incomplete' in f)), 'complete frames carry no field');
 });

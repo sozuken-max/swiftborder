@@ -1,7 +1,8 @@
-// LinkPulse mobile preview: state, routing between sections, the header (direction and menu) and the about sheet.
+// LinkPulse mobile preview: state, routing between sections, the header (shortcuts and menu), the direction switch
+// and the about sheet.
 //
-// Sections are #/overview, #/forecast, #/map, #/cameras and #/trips, picked from the menu. #/map/woodlands and
-// #/map/tuas open the map zoomed to that crossing.
+// Sections are #/overview, #/forecast, #/map, #/cameras and #/trips: Live map and Forecast from the header's
+// shortcuts, all of them from the menu. #/map/woodlands and #/map/tuas open the map zoomed to that crossing.
 import { DIRS, CROSSINGS, TUNING, PHOTO } from './config.js';
 import { refreshAll, onData, dataStatus, feedTime, crossing } from './data.js';
 import { $, $$, esc, store, clock, ago } from './util.js';
@@ -14,9 +15,6 @@ import * as trips from './trips.js';
 
 const VIEWS = { overview, forecast, map: mapView, cameras: camerasView, trips };
 const PREFS_KEY = 'lp.prefs';
-// The direction changes no numbers on these sections, so the header hides its switch there; they still wear its
-// photo and colour. (On the map it only picks which direction is highlighted when a crossing is opened.)
-const NO_SWITCH = new Set(['cameras']);
 
 const saved = store.get(PREFS_KEY, {});
 const state = {
@@ -36,9 +34,6 @@ const ctx = {
         if (rerender) renderCurrent();
     },
     go(tab) { location.hash = `#/${tab}`; },
-    // Out of a full-screen section (the map's close button, Escape): to the section the person came from, or the
-    // overview when they landed here from a link. It replaces the entry, so it never leaves LinkPulse.
-    back() { location.replace(`#/${prevTab && prevTab !== state.tab ? prevTab : 'overview'}`); },
     rerender: () => renderCurrent(),
     viewCamera: (id) => camerasView.viewCamera(id),
 };
@@ -48,36 +43,30 @@ function renderCurrent() {
     VIEWS[state.tab].render($(`#view-${state.tab}`), ctx);
 }
 
-// The section open before this one, for back().
-let prevTab = null;
-
 function route() {
     const [, tab, sub] = location.hash.match(/^#\/(\w+)(?:\/(\w+))?/) || [];
     const next = VIEWS[tab] ? tab : 'overview';
     if (next === 'map' && CROSSINGS[sub]) state.mapFocus = sub;
     const prev = state.tab;
-    if (prev !== next) { VIEWS[prev].leave?.(); prevTab = prev; }
+    if (prev !== next) VIEWS[prev].leave?.();
     state.tab = next;
     $('#app').dataset.tab = next;
     $$('.view').forEach((v) => { v.hidden = v.dataset.view !== next; });
-    $$('#menu [data-tab]').forEach((a) => (a.dataset.tab === next ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
+    $$('#menu [data-tab], .top [data-nav]').forEach((a) => ((a.dataset.tab || a.dataset.nav) === next ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
     if (prev !== next) window.scrollTo(0, 0);
     const view = VIEWS[next];
     if (view.enter) { syncHeader(); view.enter($(`#view-${next}`), ctx); }
     else renderCurrent();
 }
 
-// ── Header: direction and menu ─────────────────────────────────────────────
+// ── Direction and menu ─────────────────────────────────────────────────────
 // Every section takes the direction's look (css html[data-dir]: photo, colour, the browser bar's tint), so the app
-// reads the same way throughout.
+// reads the same way throughout. The switch is the direction chip itself (ui.js dirSwitch), where the direction
+// changes what is shown: the overview, Forecast and the live map.
 function syncHeader() {
     document.documentElement.dataset.dir = state.dir;
     $('#theme-color').content = DIRS[state.dir].theme;
     framePhoto(PHOTO[DIRS[state.dir].photo]);
-    const btn = $('#dir-btn'), other = DIRS[otherDir()];
-    btn.hidden = NO_SWITCH.has(state.tab);
-    btn.setAttribute('aria-label', `Direction: ${DIRS[state.dir].label}. Switch to ${other.label}`);
-    btn.title = `Switch to ${other.label}`;
 }
 
 const otherDir = () => (state.dir === 'SG_TO_MY' ? 'MY_TO_SG' : 'SG_TO_MY');
@@ -104,9 +93,13 @@ function setMenu(open) {
 }
 
 function initHeader() {
-    $('#dir-btn').addEventListener('click', () => {
+    // Any direction chip. The page redraws, so focus goes to the new chip and a keyboard user can switch back.
+    document.addEventListener('click', (e) => {
+        if (!e.target.closest('[data-dir-switch]')) return;
+        const hadFocus = !!document.activeElement?.closest('[data-dir-switch]');
         ctx.set({ dir: otherDir() });
         toast(DIRS[state.dir].label);
+        if (hadFocus) $$(`#view-${state.tab} [data-dir-switch]`).find((b) => b.offsetParent)?.focus({ preventScroll: true });
     });
     $('#menu-btn').addEventListener('click', (e) => { e.stopPropagation(); setMenu($('#menu').hidden); });
     $('#menu').addEventListener('click', (e) => {
@@ -155,9 +148,9 @@ initSheets();
 initHeader();
 onData(() => renderCurrent());
 window.addEventListener('hashchange', route);
-// Escape closes the map's crossing panel, then leaves the map, unless a sheet or the menu is what it closes.
+// Escape closes the map's crossing panel, then its full screen, unless a sheet or the menu is what it closes.
 document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && state.tab === 'map' && $('#sheet').hidden && $('#menu').hidden && !mapView.escape()) ctx.back();
+    if (e.key === 'Escape' && state.tab === 'map' && $('#sheet').hidden && $('#menu').hidden) mapView.escape();
 });
 // The header is clear over the photo and turns to glass once the page scrolls.
 const onScroll = () => $('.top').classList.toggle('scrolled', scrollY > 8);

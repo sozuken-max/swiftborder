@@ -1,7 +1,7 @@
 // One camera-history run (cameras.js), with the bucket and fetch passed in so tests run it without Google clients.
 import {
   FEED_URL, askSince, buildManifest, copyName, framesFromManifest, mergeFrames, parseFeed, probeTimes, pruneFrames,
-  sgtParam, staleCopies,
+  jpegComplete, sgtParam, staleCopies,
 } from './cameras.js';
 
 // Runs `fn` over `items`, at most `limit` at a time.
@@ -15,7 +15,7 @@ async function pool(items, limit, fn) {
 }
 
 // Reads its own last manifest to know what it has, asks the feed for the current frame and for the grid points
-// since its newest frame, copies the new frames if `copy`, deletes copies past the window and writes the manifest.
+// since its newest frame, copies the new frames if `copy` (marking any LTA cut off: cameras.js jpegComplete), deletes copies past the window and writes the manifest.
 // Never throws: like the approach roads, the cameras are a picture beside the routes. A feed answer that fails leaves
 // its frame out (the viewer shows what there is); nothing found at all writes nothing, so the site keeps the last
 // manifest. `bucket` is a @google-cloud/storage Bucket (file().download/save/delete, getFiles).
@@ -47,7 +47,7 @@ export async function runCameraHistory({ bucket, now, object, ids, windowMin, pr
     pruneFrames(byId, now, windowMin);
     if (!byId.size) return { asked: asks.length, added: 0, frames: 0, errors };
 
-    let copied = 0, deleted = 0;
+    let copied = 0, deleted = 0, incomplete = 0;
     if (copy) {
       // Every frame in the window without a copy: the new ones, and any whose copy failed last time.
       const todo = [...byId.entries()].flatMap(([id, m]) => [...m.values()].filter((f) => !f.copy).map((frame) => ({ id, frame })));
@@ -56,7 +56,10 @@ export async function runCameraHistory({ bucket, now, object, ids, windowMin, pr
           const res = await fetchFn(frame.url, { signal: AbortSignal.timeout(15000) });
           if (!res.ok) throw new Error(`HTTP_${res.status}`);
           const name = copyName(id, frame.t);
-          await bucket.file(name).save(Buffer.from(await res.arrayBuffer()), {
+          const bytes = Buffer.from(await res.arrayBuffer());
+          // Kept and copied all the same (the copy is what LTA sent); the manifest says it is cut off.
+          frame.incomplete = !jpegComplete(bytes);
+          await bucket.file(name).save(bytes, {
             contentType: 'image/jpeg',
             resumable: false,
             // One name per frame, never rewritten: a browser may keep it as long as it likes.
@@ -64,6 +67,7 @@ export async function runCameraHistory({ bucket, now, object, ids, windowMin, pr
           });
           frame.copy = name;
           copied++;
+          if (frame.incomplete) incomplete++;
         } catch (err) {
           note(`copy ${id}`, err);
         }
@@ -86,7 +90,7 @@ export async function runCameraHistory({ bucket, now, object, ids, windowMin, pr
       metadata: { cacheControl: 'public, max-age=60' },
     });
     const frames = [...byId.values()].reduce((n, m) => n + m.size, 0);
-    return { asked: asks.length, added: added.length, frames, cameras: byId.size, copied, deleted, errors };
+    return { asked: asks.length, added: added.length, frames, cameras: byId.size, copied, incomplete, deleted, errors };
   } catch (err) {
     note('cameras', err);
     console.error('[cameras] failed:', errors.at(-1));

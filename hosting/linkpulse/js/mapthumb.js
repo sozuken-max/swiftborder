@@ -1,4 +1,4 @@
-// The overview's map preview: a still map of both crossings' routes in both directions, coloured by live road
+// The overview's map preview: a still map of both crossings' routes in the page's direction, coloured by live road
 // speed, as on the live map. It does not pan or zoom, so a swipe over it always scrolls the page; a tap anywhere opens the live
 // map (the "lite map" pattern: a static preview in a scrolling page, the full map one tap away).
 //
@@ -10,9 +10,10 @@ import { pointAt, esc } from './util.js';
 import { icon } from './ui.js';
 
 const PAD = { top: 34, bottom: 34, left: 26, right: 26 };
-let el = null, map = null, ready = false, labels = [];
+let el = null, map = null, ready = false, labels = [], dir = 'SG_TO_MY';
 
-export function mount(slot) {
+export function mount(slot, dirKey) {
+    dir = dirKey;
     if (!el) build();
     slot.replaceWith(el);
     if (ready) { map.resize(); draw(); }
@@ -47,7 +48,7 @@ function build() {
 }
 
 function draw() {
-    const f = routeFeatures(), { bounds } = f;
+    const f = routeFeatures(dir), { bounds } = f;
     setRouteData(map, f);
     if (!bounds.isEmpty()) map.fitBounds(bounds, { padding: PAD, duration: 0, maxZoom: 13 });
     // Each crossing's name beside its checkpoints, on the side facing the other crossing, as on the live map.
