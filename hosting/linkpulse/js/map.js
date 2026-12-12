@@ -169,9 +169,17 @@ const line = (pts, props = {}) => ({ type: 'Feature', properties: props, geometr
 
 // A colour set aside: most of the way to the map's pale grey, so the highlighted direction stands out and the other
 // still reads as there.
-function fade(hex, t = 0.62) {
-    const n = parseInt(hex.slice(1), 16), g = [0xdb, 0xe2, 0xea];
+function fade(hex, t = 0.62, to = '#dbe2ea') {
+    const n = parseInt(hex.slice(1), 16), m = parseInt(to.slice(1), 16), g = [16, 8, 0].map((s) => (m >> s) & 255);
     return `#${[16, 8, 0].map((s, i) => Math.round(((n >> s) & 255) * (1 - t) + g[i] * t).toString(16).padStart(2, '0')).join('')}`;
+}
+
+// The direction set aside on the panel: half its saturation taken out, then most of the way to the surface, so it
+// reads as a quiet version of itself rather than a pastel.
+function mute(hex) {
+    const n = parseInt(hex.slice(1), 16), c = [16, 8, 0].map((s) => (n >> s) & 255);
+    const grey = 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
+    return fade(`#${c.map((v) => Math.round(v * 0.5 + grey * 0.5).toString(16).padStart(2, '0')).join('')}`, 0.5, DIAGRAM.bg);
 }
 
 // A white chevron pointing along the line (east, before MapLibre turns it), drawn once per map at twice the size.
@@ -410,7 +418,8 @@ function renderChips(root) {
 // Singapore checkpoint at SG, the Malaysian one at MY, the bridge and the border between. Between two marks the
 // line keeps its real proportions. Three arrows per carriageway, one in each stretch between the marks (`arrows`).
 const MARK = { sg: [0.22, 0.35], my: [0.65, 0.78], border: 0.5, arrows: [0.11, 0.5, 0.89] };
-const DIAGRAM = { h: 244, pad: 16, lane: 13, gap: 9 };
+// bg: the diagram's surface, which the faded direction is mixed toward; none: a stretch without a reading.
+const DIAGRAM = { h: 244, pad: 16, lane: 14, gap: 9, bg: '#f2f3f6', none: '#d1d5db' };
 
 // A clearance's queue, always in the same form ("Queue 0.0 km" when there is none).
 const queueText = (l, known) => (!known ? 'Queue not in reading' : `Queue ${(l.queueM / 1000).toFixed(1)} km`);
@@ -478,8 +487,8 @@ function renderPanel() {
     rootRef.style.setProperty('--panel-h', `${innerWidth >= WIDE ? 0 : p.offsetHeight}px`);
 }
 
-// The diagram: the two countries' bands with the border between, the two carriageways in road-speed colours with arrowheads and chevrons, a
-// frame round both at each checkpoint, and beside each carriageway its two clearances at their checkpoints.
+// The diagram: the two countries' bands with the border between, the two carriageways in road-speed colours with
+// arrowheads and cut-out chevrons, a platform under both at each checkpoint, and beside each carriageway its two clearances at their checkpoints.
 function diagram(c, lanes) {
     const { h, pad, lane: lw, gap } = DIAGRAM;
     const C = CROSSINGS[c];
@@ -487,26 +496,37 @@ function diagram(c, lanes) {
     const y = (n) => pad + (1 - n) * (h - 2 * pad);
     const xOf = { SG_TO_MY: 14, MY_TO_SG: 14 + lw + gap };   // To Johor on the left, as on the road
     const f = (v) => v.toFixed(1);
-    const plaza = (m) => `<rect class="lin-plaza" x="4" y="${f(y(m[1]) - 3)}" width="${W - 8}" height="${f(y(m[0]) - y(m[1]) + 6)}" rx="5"/>`;
-    let svg = '';
+    // A checkpoint: a white platform under both carriageways, a little wider than them, with a hairline edge.
+    const plaza = (m) => `<rect class="lin-plaza" x="5" y="${f(y(m[1]) - 4)}" width="${W - 10}" height="${f(y(m[0]) - y(m[1]) + 8)}" rx="6"/>`;
+    let svg = plaza(MARK.sg) + plaza(MARK.my), defs = '';
     for (const d of DIR_KEYS) {
-        const x = xOf[d], up = d === 'SG_TO_MY', dim = sel.dir !== d;
-        const runs = lanes[d].runs;
-        let g = `<rect x="${x}" y="${f(y(1))}" width="${lw}" height="${f(y(0) - y(1))}" rx="3" fill="#cbd5e1"/>`;
-        for (const [a, b, col] of runs) {
-            const top = y(Math.max(a, b)), bot = y(Math.min(a, b));
-            g += `<rect x="${x}" y="${f(top)}" width="${lw}" height="${f(Math.max(1, bot - top))}" fill="${col}"/>`;
+        const x = xOf[d], x1 = x + lw, cx = x + lw / 2, up = d === 'SG_TO_MY', dim = sel.dir !== d;
+        // The colours as one vertical gradient with hard stops (no seams between stretches); a stretch without a
+        // reading is grey. The faded direction is mixed toward the background, solid, so nothing shows through.
+        const col = (c0) => (dim ? mute(c0) : c0);
+        const runs = lanes[d].runs.map(([a, b, c0]) => [Math.min(a, b), Math.max(a, b), c0]).sort((p, q) => p[0] - q[0]);
+        const segs = [];
+        let at = 0;
+        for (const [lo, hi, c0] of runs) {
+            if (lo > at + 0.002) segs.push([at, lo, DIAGRAM.none]);
+            segs.push([Math.max(lo, at), hi, c0]);
+            at = Math.max(at, hi);
         }
-        // A few arrows the way it goes, each a white chevron cut across the whole line, and an arrowhead at its end.
-        for (const n of MARK.arrows) {
-            const yy = y(n), k = up ? 1 : -1, hw = lw / 2;
-            g += `<path class="lin-chev" d="M${x} ${f(yy + k * hw * 0.9)}L${x + hw} ${f(yy - k * hw * 0.5)}L${x + lw} ${f(yy + k * hw * 0.9)}"/>`;
-        }
-        const tip = up ? `M${x - 4} ${f(y(1))}h${lw + 8}l-${lw / 2 + 4} -11z` : `M${x - 4} ${f(y(0))}h${lw + 8}l-${lw / 2 + 4} 11z`;
-        g += `<path class="lin-tip" d="${tip}"/>`;
-        svg += `<g class="lin-lane${dim ? ' dim' : ''}">${g}</g>`;
+        if (at < 0.998) segs.push([at, 1, DIAGRAM.none]);
+        const stops = segs.map(([lo, hi, c0]) => `<stop offset="${lo.toFixed(4)}" stop-color="${col(c0)}"/><stop offset="${hi.toFixed(4)}" stop-color="${col(c0)}"/>`).join('');
+        defs += `<linearGradient id="lin-g-${d}" gradientUnits="userSpaceOnUse" x1="0" y1="${f(y(0))}" x2="0" y2="${f(y(1))}">${stops}</linearGradient>`;
+        // Arrows the way it goes, cut out of the line (a mask), so the background shows through and their ends
+        // stop exactly at the line's edges.
+        const rise = lw * 0.8, k = up ? 1 : -1;
+        const chevs = MARK.arrows.map((n) => `<path d="M${x - 1} ${f(y(n) + (k * rise) / 2)}L${cx} ${f(y(n) - (k * rise) / 2)}L${x1 + 1} ${f(y(n) + (k * rise) / 2)}"/>`).join('');
+        defs += `<mask id="lin-m-${d}" maskUnits="userSpaceOnUse" x="0" y="0" width="${W}" height="${h}"><rect width="${W}" height="${h}" fill="#fff"/><g fill="none" stroke="#000" stroke-width="2.6" stroke-linejoin="miter">${chevs}</g></mask>`;
+        // The carriageway as one shape: a softly rounded tail and an arrowhead at its end.
+        const r = 3, fl = 3.5, th = 10;
+        const tail = up ? y(0) : y(1), base = up ? y(1) : y(0), s = up ? -1 : 1;   // s: the way it goes on screen
+        const shape = `M${x} ${f(base)}V${f(tail + s * -r)}Q${x} ${f(tail)} ${x + r} ${f(tail)}H${x1 - r}Q${x1} ${f(tail)} ${x1} ${f(tail + s * -r)}V${f(base)}H${x1 + fl}L${cx} ${f(base + s * th)}L${x - fl} ${f(base)}Z`;
+        svg += `<path d="${shape}" fill="url(#lin-g-${d})" mask="url(#lin-m-${d})" stroke-linejoin="round"/>`;
     }
-    svg += plaza(MARK.sg) + plaza(MARK.my);
+    svg = `<defs>${defs}</defs>${svg}`;
     // Each clearance beside its checkpoint, on its carriageway's side: To Johor's on the left, To Singapore's on
     // the right, in the order driven.
     const labels = DIR_KEYS.map((d) => {
