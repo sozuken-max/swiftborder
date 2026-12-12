@@ -139,7 +139,7 @@
             <input type="password" id="pw" autocomplete="current-password" aria-label="Password" required>
             <div class="err" id="gate-err" role="alert"></div>
             <button class="btn primary" type="submit">Unlock</button>
-            <div class="muted">Kept in this tab only until you close it or press Lock.</div>
+            <div class="muted">Kept in this tab only until you close it or press Lock. Your filters are remembered in this browser.</div>
         </form>
     </div>
 
@@ -215,6 +215,10 @@
             <div class="f">
                 <span class="lbl">&nbsp;</span>
                 <label class="check"><input type="checkbox" id="spread" checked> Show 25–75% spread</label>
+            </div>
+            <div class="f">
+                <span class="lbl">&nbsp;</span>
+                <button class="btn" id="reset" type="button" title="Back to the default filters and the last 4 weeks">Reset filters</button>
             </div>
         </div>
         <div class="status" id="status" role="status"></div>
@@ -312,8 +316,10 @@
         const state = {
             data: null,
             crossings: new Set(['woodlands', 'tuas']),
-            direction: ['SG_TO_MY', 'MY_TO_SG'].includes(params.get('dir')) ? params.get('dir') : 'SG_TO_MY',
+            direction: 'SG_TO_MY',
             wsources: new Set(['gmaps', 'tomtom', 'tomtom_cal']),
+            // { days: n } = the last n days ending today (moves with the calendar), or { from, to } = fixed days.
+            range: { days: 28 },
         };
 
         // ── dates (all date strings are SGT calendar days, YYYY-MM-DD) ─────────────────
@@ -699,7 +705,8 @@
 
         function renderHeatSelect() {
             const sel = $('heat-series');
-            const prev = sel.value;
+            const prev = pending.heat || sel.value;
+            pending.heat = '';
             sel.textContent = '';
             for (const e of selected()) {
                 const o = document.createElement('option');
@@ -827,7 +834,8 @@
 
         function renderCompareOptions() {
             const sel = $('compare');
-            const prev = sel.value;
+            const prev = pending.overlay || sel.value;
+            pending.overlay = '';
             sel.textContent = '';
             const none = document.createElement('option');
             none.value = '';
@@ -898,6 +906,9 @@
         async function load() {
             if (!password()) { lock(); return; }
             const from = $('from').value, to = $('to').value;
+            // A preset ("4 wk") stays "the last 4 weeks" on later visits; dates typed by hand stay fixed.
+            const n = state.range.days;
+            const range = n && to === sgtToday() && from === addDays(to, -(n - 1)) ? { days: n } : { from, to };
             const id = ++inflight;
             const status = $('status');
             status.className = 'status';
@@ -930,11 +941,10 @@
                 const calNote = body.calibrated_available === false
                     ? ' TomTom calibrated: not in BigQuery yet (the calibrated_sec column has not been added), so that series is empty.' : '';
                 status.textContent = `${total.toLocaleString()} real readings, ${fmtDay(body.from)} – ${fmtDay(body.to)}. Generated ${new Date(body.generated_at).toLocaleString('en-SG', { timeZone: 'Asia/Singapore' })} SGT.${calNote}`;
-                const p = new URLSearchParams(location.search);
-                p.set('from', body.from); p.set('to', body.to); p.set('dir', state.direction);
-                history.replaceState(null, '', `${location.pathname}?${p}`);
+                state.range = range;
                 renderCompareOptions();
                 renderAll();
+                saveSettings();
             } catch (err) {
                 if (id !== inflight) return;
                 status.className = 'status err';
@@ -942,6 +952,87 @@
             } finally {
                 if (id === inflight) document.body.classList.remove('loading');
             }
+        }
+
+        // ── remembered filters ────────────────────────────────────────────────────────
+        // Every filter is written to the address bar (a refresh or a shared link shows the same view) and to
+        // localStorage (the next visit starts where you left off). Not the password: that stays in sessionStorage.
+        const SETTINGS_KEY = 'swiftborder-backend-filters';
+        const SETTING_KEYS = ['dir', 'crossing', 'wsource', 'days', 'bin', 'overlay', 'spread', 'heat', 'range', 'from', 'to'];
+        const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+        const optionValues = (id) => [...$(id).options].map((o) => o.value);
+        const chipValues = (id) => [...$(id).querySelectorAll('button')].map((b) => b.dataset.v);
+        // Missing keys fall back to the defaults; unknown values are ignored.
+        function readSettings(p) {
+            const list = (key, allowed) => (p.has(key) ? p.get(key).split(',').filter((v) => allowed.includes(v)) : allowed);
+            const one = (key, allowed, dflt) => (allowed.includes(p.get(key)) ? p.get(key) : dflt);
+            const today = sgtToday();
+            let range = { days: 28 };
+            const n = Number(p.get('range'));
+            if (Number.isInteger(n) && n >= 1 && n <= 120) range = { days: n };
+            else if (ISO_DAY.test(p.get('to') || '') || ISO_DAY.test(p.get('from') || '')) {
+                const to = ISO_DAY.test(p.get('to') || '') && p.get('to') <= today ? p.get('to') : today;
+                const from = ISO_DAY.test(p.get('from') || '') && p.get('from') <= to ? p.get('from') : addDays(to, -27);
+                range = { from, to };
+            }
+            return {
+                dir: one('dir', ['SG_TO_MY', 'MY_TO_SG'], 'SG_TO_MY'),
+                crossing: list('crossing', chipValues('crossings')),
+                wsource: list('wsource', chipValues('wsource')),
+                days: one('days', optionValues('dayfilter'), 'all'),
+                bin: one('bin', optionValues('bin'), '20'),
+                overlay: ISO_DAY.test(p.get('overlay') || '') ? p.get('overlay') : '',
+                spread: p.get('spread') !== '0',
+                heat: ENTITIES.some((e) => e.id === p.get('heat')) ? p.get('heat') : '',
+                range,
+            };
+        }
+        // The overlay day and heatmap series only have options once data is loaded, so they wait here.
+        const pending = { overlay: '', heat: '' };
+        function applySettings(s) {
+            state.direction = s.dir;
+            for (const x of $('directions').querySelectorAll('button')) x.setAttribute('aria-pressed', String(x.dataset.v === state.direction));
+            for (const [groupId, set, values] of [['crossings', state.crossings, s.crossing], ['wsource', state.wsources, s.wsource]]) {
+                set.clear();
+                for (const v of values) set.add(v);
+                for (const b of $(groupId).querySelectorAll('button')) b.setAttribute('aria-pressed', String(set.has(b.dataset.v)));
+            }
+            $('dayfilter').value = s.days;
+            $('bin').value = s.bin;
+            $('spread').checked = s.spread;
+            pending.overlay = s.overlay;
+            pending.heat = s.heat;
+            // Cleared here; renderCompareOptions and renderHeatSelect pick the pending values up.
+            $('compare').value = '';
+            $('heat-series').value = '';
+            state.range = s.range;
+            showRange();
+        }
+        function showRange() {
+            const r = state.range;
+            $('to').value = r.days ? sgtToday() : r.to;
+            $('from').value = r.days ? addDays(sgtToday(), -(r.days - 1)) : r.from;
+        }
+        function saveSettings() {
+            const s = new URLSearchParams();
+            s.set('dir', state.direction);
+            s.set('crossing', [...state.crossings].join(','));
+            s.set('wsource', [...state.wsources].join(','));
+            s.set('days', $('dayfilter').value);
+            s.set('bin', $('bin').value);
+            const overlay = pending.overlay || $('compare').value;
+            if (overlay) s.set('overlay', overlay);
+            if (!$('spread').checked) s.set('spread', '0');
+            const heat = pending.heat || $('heat-series').value;
+            if (heat) s.set('heat', heat);
+            if (state.range.days) s.set('range', String(state.range.days));
+            else { s.set('from', state.range.from); s.set('to', state.range.to); }
+            try { localStorage.setItem(SETTINGS_KEY, s.toString()); } catch { /* storage blocked: the address bar still has it */ }
+            // Keep anything else in the address (?api= for a local forecast-api).
+            const url = new URLSearchParams(location.search);
+            for (const k of SETTING_KEYS) url.delete(k);
+            for (const [k, v] of s) url.set(k, v);
+            history.replaceState(null, '', `${location.pathname}?${url}`);
         }
 
         // ── controls ──────────────────────────────────────────────────────────────────
@@ -953,6 +1044,7 @@
                 if (set.has(v)) set.delete(v); else set.add(v);
                 b.setAttribute('aria-pressed', String(set.has(v)));
                 renderAll();
+                saveSettings();
             });
         }
         toggleChips('crossings', state.crossings);
@@ -961,30 +1053,40 @@
             if (!b || b.dataset.v === state.direction) return;
             state.direction = b.dataset.v;
             for (const x of $('directions').querySelectorAll('button')) x.setAttribute('aria-pressed', String(x.dataset.v === state.direction));
-            const p = new URLSearchParams(location.search);
-            p.set('dir', state.direction);
-            history.replaceState(null, '', `${location.pathname}?${p}`);
             renderAll();
+            saveSettings();
         });
-        for (const x of $('directions').querySelectorAll('button')) x.setAttribute('aria-pressed', String(x.dataset.v === state.direction));
         toggleChips('wsource', state.wsources);
-        for (const id of ['dayfilter', 'bin', 'compare', 'spread']) $(id).addEventListener('change', () => (id === 'compare' || id === 'spread' ? renderAverage() : renderAll()));
-        $('heat-series').addEventListener('change', renderHeat);
+        for (const id of ['dayfilter', 'bin', 'compare', 'spread']) {
+            $(id).addEventListener('change', () => {
+                if (id === 'compare' || id === 'spread') renderAverage(); else renderAll();
+                saveSettings();
+            });
+        }
+        $('heat-series').addEventListener('change', () => { renderHeat(); saveSettings(); });
         $('presets').addEventListener('click', (ev) => {
             const b = ev.target.closest('button');
             if (!b) return;
-            $('to').value = sgtToday();
-            $('from').value = addDays(sgtToday(), -(Number(b.dataset.days) - 1));
+            state.range = { days: Number(b.dataset.days) };
+            showRange();
+            load();
+        });
+        $('reset').addEventListener('click', () => {
+            applySettings(readSettings(new URLSearchParams()));
+            saveSettings();
+            if (state.data) { renderCompareOptions(); renderAll(); }
             load();
         });
         $('load').addEventListener('click', load);
         let resizeTimer;
         window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(renderAll, 150); });
 
-        const today = sgtToday();
-        for (const id of ['from', 'to']) $(id).max = today;
-        $('to').value = params.get('to') || today;
-        $('from').value = params.get('from') || addDays($('to').value, -27);
+        for (const id of ['from', 'to']) $(id).max = sgtToday();
+        // A link with filters in it wins; otherwise this browser's last filters; otherwise the defaults.
+        let stored = new URLSearchParams();
+        try { stored = new URLSearchParams(localStorage.getItem(SETTINGS_KEY) || ''); } catch { /* storage blocked */ }
+        applySettings(readSettings(SETTING_KEYS.some((k) => params.has(k)) ? params : stored));
+        saveSettings();
         load();
     })();
     </script>

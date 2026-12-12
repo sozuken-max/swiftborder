@@ -2,6 +2,10 @@
 
 Repo and deploy changes that are not worth repeating in long-lived READMEs. For what is live in GCP, query project `swiftborder` and refresh [docs/inventory.md](docs/inventory.md).
 
+## 2026-12-12 (/backend remembers its filters)
+
+- `hosting/backend/`: a browser refresh no longer resets the page. Every filter (date range, crossing, direction, Woodlands sources, days, time step, overlay day, 25–75% spread, heatmap series) is written to the address bar and to `localStorage` (`swiftborder-backend-filters`). A link with filters in it wins, then this browser's last filters, then the defaults. A range preset stays rolling (`range=7` is the last 7 days on any later day); dates typed by hand stay fixed (`from`/`to`, so old links still work). New **Reset filters** button. The password stays in `sessionStorage` only. Checked in Chromium against a mock response: refresh, a new tab, Reset and an old `?from=&to=&dir=` link; no page errors.
+
 ## 2026-12-12 (Calibrated TomTom in BigQuery and on /backend)
 
 - `gmapfetcher/` 1.14.0: each real Woodlands TomTom row also gets `calibrated_sec` and `calibration_id` in `causeway.travel_times_tomtom` (schema file `bq/travel_times_tomtom_calibration_columns.json`), so the model's history can be checked. `duration_in_traffic_sec` and every other existing column stay TomTom's reply as sent. The lags come from one extra query per run of the last 200 minutes (`queryRecentReadings`); if it fails the rows are written without the estimate. The fetcher adds the two columns to the table itself on its first run (`ensureColumns`, nullable only, existing columns kept), so no `bq update` is needed. If that is refused, or the new columns are not yet accepted by streaming inserts, `insertWithFallback` (`carry.js`) retries without only the columns BigQuery names as unknown, so the raw route columns are no longer dropped with them. No backfill.
