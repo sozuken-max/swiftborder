@@ -2,6 +2,13 @@
 
 Repo and deploy changes that are not worth repeating in long-lived READMEs. For what is live in GCP, query project `swiftborder` and refresh [docs/inventory.md](docs/inventory.md).
 
+## 2026-12-12 (LinkPulse map: steady arrows, a segmented direction switch)
+
+- `hosting/linkpulse/js/map.js`: the map's direction arrows are fixed points every 300 m along each route (`arrowPoints`), turned to the road's bearing, instead of symbols MapLibre lays along the line at screen spacing, which re-laid them at every zoom (more appeared as you zoomed in) and drifted off their line because MapLibre multiplies `icon-offset` by `icon-size`. The offset is now the line's offset divided by the size, worked out every half zoom on the same curve, so each arrow stays on its own carriageway from zoom 13 to 18. Every other arrow shows from zoom 13; the ones between join from zoom 15; none moves.
+- One arrow shape everywhere (`CHEV_SLOPE` 1.1, a little flatter than before): the map's chevrons, the panel's cut-out chevrons, and the panel lines' ends, which are now a plain point no wider than the line instead of a flared arrowhead.
+- The panel's To Johor / To Singapore heads are a segmented control (grey track, raised white thumb on the highlighted direction, hover and press states); the other direction is no longer faded, which made it read as disabled.
+- Checked in Chromium on the live feeds (12 Dec, 19:00 SGT) at zooms 13 to 17 over the Causeway and on the panel at 393x800, plus a test feed for the tailback line; no page errors.
+
 ## 2026-12-12 (LinkPulse map: both directions, banners, a north-up crossing diagram)
 
 - `hosting/linkpulse/js/map.js`: the live map draws both directions of both crossings at once, as the classic route map does: each direction on the left of its travel, half a line width off the road's centre (the classic `LINE_PAINT` widths and offsets), with white chevrons the way it goes from zoom 12.5. Each crossing has one banner with both directions (↑ To Johor, ↓ To Singapore) and their minutes, at every zoom; zoomed out, SINGAPORE and MALAYSIA are written over their land. The header's SG → MY / MY → SG pill no longer redraws or refits the map: it only picks which direction is highlighted when a crossing is opened (and moves the highlight of an open one). The map fits both crossings once, then moves only when a crossing is opened.
