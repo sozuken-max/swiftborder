@@ -112,71 +112,44 @@ html[data-dir="MY_TO_SG"] { --dir: #4f46e5; --dir-ink: #3730a3; --dir-soft: rgba
 html[data-dir="SG_TO_MY"] .bd-my, html[data-dir="MY_TO_SG"] .bd-sg { opacity: 1; transform: none; }
 
 /* ── Scene (overview) + header ──────────────────────────────────────────────
-   The destination's photo, seen from the causeway: the deck and its traffic (js/scene.js) cross the photo's
-   foot, and below the deck the page's backdrop takes over. Laid out in pixels from the top, so phone and
-   desktop show the same picture, only wider. --deck is the road's line; the overview's hero ends just under it. */
+   The destination's photo behind the overview's hero, under a white wash so it reads as a backdrop and dark text
+   stays clear, fading into the page's backdrop at its foot. Laid out in pixels from the top, so phone and desktop
+   show the same picture, only wider. --deck is where the hero ends. */
 .scene {
     --deck: 300px;
     position: absolute;
     inset: 0 0 auto 0;
-    height: calc(var(--deck) + 150px);
+    height: calc(var(--deck) + 40px);
     z-index: 0;
     overflow: hidden;
     display: none;
-    color: #0b1120;
+    -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 80%, transparent 100%);
+    mask-image: linear-gradient(180deg, #000 0%, #000 80%, transparent 100%);
 }
 .app[data-tab="overview"] .scene { display: block; }
 .scene .photo {
     position: absolute;
-    inset: 0 0 auto 0;
-    height: calc(var(--deck) + 6px);
-    background: #334155 center / cover no-repeat;
+    inset: 0;
+    background: #cbd5e1 50% 0% / cover no-repeat;
     opacity: 0;
     transition: opacity .6s var(--ease);
 }
 /* Only the shown photo is fetched at first; the other one once the page has settled (main.js adds .photos-warm). */
 html[data-dir="SG_TO_MY"] .photo-my, html.photos-warm .photo-my { background-image: url(../img/dir-my.webp); }
 html[data-dir="MY_TO_SG"] .photo-sg, html.photos-warm .photo-sg { background-image: url(../img/dir-sg.webp); }
-.scene .photo-my { background-position: 50% 0%; } /* hills behind the hero, the JOHOR BAHRU sign just above the deck */
-.scene .photo-sg { background-position: 50% 50%; } /* Marina Bay Sands whole, the bay just above the deck */
+/* Malaysia: sky behind the header, palms and hills behind the minutes, the JOHOR BAHRU sign near the foot.
+   Singapore: sky behind the minutes, the Marina Bay Sands SkyPark and the skyline just under them. */
 html[data-dir="SG_TO_MY"] .photo-my, html[data-dir="MY_TO_SG"] .photo-sg { opacity: 1; }
-/* Shade for the white header and hero text, deepest at the top and just above the deck, with a touch of the
-   direction's colour. */
-.scene::before {
+/* The wash: firmest under the header and the minutes, lightest at the foot, where the landmark says where you are
+   going; a breath of the direction's colour at the top. */
+.scene::after {
     content: '';
     position: absolute;
-    inset: 0 0 auto 0;
-    height: calc(var(--deck) + 6px);
-    z-index: 1;
+    inset: 0;
     background:
-        linear-gradient(180deg, rgba(6, 12, 26, .62) 0%, rgba(6, 12, 26, .34) 34%, rgba(6, 12, 26, .12) 62%, rgba(6, 12, 26, .4) 100%),
-        linear-gradient(180deg, transparent 40%, color-mix(in srgb, var(--dir) 30%, transparent) 100%);
+        linear-gradient(180deg, rgba(248, 250, 252, .62) 0%, rgba(248, 250, 252, .42) 30%, rgba(248, 250, 252, .3) 55%, rgba(248, 250, 252, .18) 78%, rgba(248, 250, 252, .3) 100%),
+        linear-gradient(180deg, color-mix(in srgb, var(--dir) 10%, transparent), transparent 60%);
 }
-.scene > :not(.photo) { z-index: 2; }
-.scene .water {
-    position: absolute;
-    inset: var(--deck) 0 0 0;
-    background: linear-gradient(180deg, rgba(6, 12, 26, .5) 0%, color-mix(in srgb, var(--dir) 18%, transparent) 30%, transparent 100%);
-}
-.scene .deck {
-    position: absolute;
-    left: 0;
-    right: 0;
-    top: var(--deck);
-    height: 10px;
-    background: linear-gradient(180deg, #3a4560 0 1.5px, #0e1626 1.5px);
-    box-shadow: 0 6px 14px -4px rgba(6, 10, 20, .55);
-}
-.scene .lane { position: absolute; left: 0; width: 100%; height: 24px; top: calc(var(--deck) - 24px); }
-/* The far lane sits a little lower than the near one, its wheels just behind the deck's edge, so it reads as the
-   other carriageway of the same deck rather than traffic in the air. */
-.scene .lane-far { width: calc(100% / .72); transform: translateY(3px) scale(.72); transform-origin: left bottom; opacity: .78; color: #1a2338; }
-.scene .lane-near { top: calc(var(--deck) - 22px); }
-.veh { position: absolute; inset: 0; animation: drive var(--dur) linear var(--delay) infinite; will-change: transform; }
-.veh.rtl { animation-direction: reverse; }
-.veh .v { position: absolute; right: 100%; bottom: 0; overflow: visible; }
-.veh.rtl .v { transform: scaleX(-1); }
-@keyframes drive { from { transform: translateX(-20px); } to { transform: translateX(calc(100% + 100px)); } }
 
 /* The header: brand, then the direction and the menu. Sticky; over the overview's photo it is clear until the
    page scrolls (main.js sets .scrolled). */
@@ -200,7 +173,6 @@ html[data-dir="SG_TO_MY"] .photo-my, html[data-dir="MY_TO_SG"] .photo-sg { opaci
 .brand { display: flex; align-items: center; gap: 9px; min-width: 0; }
 .brand-icon { width: 32px; height: 32px; border-radius: 10px; box-shadow: 0 6px 14px -8px rgba(5, 150, 105, .7); flex: none; }
 .brand-name { font-family: var(--font-head); font-weight: 700; font-size: 19px; letter-spacing: -.01em; }
-.app[data-tab="overview"] .top:not(.scrolled) .brand-name { color: #fff; text-shadow: 0 1px 10px rgba(15, 23, 42, .35); }
 .top-actions { display: flex; align-items: center; gap: 8px; }
 .icon-btn {
     position: relative;
@@ -244,12 +216,9 @@ html[data-dir="SG_TO_MY"] .photo-my, html[data-dir="MY_TO_SG"] .photo-sg { opaci
     white-space: nowrap;
     transition: background .25s, color .25s, transform .15s;
 }
-.dir-switch button .flag { opacity: .55; filter: saturate(.4); transition: opacity .25s, filter .25s; }
+.dir-switch button .flag { opacity: .6; filter: saturate(.35); transition: opacity .25s, filter .25s; }
 .dir-switch button[aria-pressed="true"] { background: var(--dir); color: #fff; box-shadow: 0 6px 14px -6px color-mix(in srgb, var(--dir) 75%, transparent); }
 .dir-switch button[aria-pressed="true"] .flag { opacity: 1; filter: none; }
-.app[data-tab="overview"] .top:not(.scrolled) :is(.icon-btn, .dir-switch) { background: rgba(255, 255, 255, .2); border-color: rgba(255, 255, 255, .4); color: #fff; }
-.app[data-tab="overview"] .top:not(.scrolled) .dir-switch button:not([aria-pressed="true"]) { color: rgba(255, 255, 255, .85); }
-.app[data-tab="overview"] .top:not(.scrolled) .dir-switch button:not([aria-pressed="true"]) .flag { opacity: .8; filter: none; }
 :is(.icon-btn, .dir-switch button, .menu [role="menuitem"], .seg button):focus-visible { outline: 2px solid var(--green-2); outline-offset: 2px; }
 
 /* Narrow phones: a tighter switch, then the logo without its name, so the header never scrolls sideways. */
@@ -265,10 +234,9 @@ html[data-dir="SG_TO_MY"] .photo-my, html[data-dir="MY_TO_SG"] .photo-sg { opaci
     .dir-switch button { padding: 0 10px; }
 }
 
-/* Flags, sized to their real proportions (Malaysia 1:2, Singapore 2:3), with a hairline so white edges show. */
-.flag { display: inline-block; flex: none; height: 12px; border-radius: 2px; box-shadow: 0 0 0 .5px rgba(15, 23, 42, .25); vertical-align: -1px; }
-.flag-my { width: 24px; }
-.flag-sg { width: 18px; }
+/* Flags: round icons of one size, as in currency and travel apps, so neither country's flag shape outweighs the
+   other's; the symbols carry their own hairline ring. */
+.flag { display: inline-block; flex: none; width: 16px; height: 16px; border-radius: 50%; clip-path: circle(50%); vertical-align: -3px; }
 /* Direction chip beside a title: flag and destination in the direction's colour. */
 .dir-tag {
     display: inline-flex;
@@ -389,25 +357,23 @@ html[data-dir="SG_TO_MY"] .photo-my, html[data-dir="MY_TO_SG"] .photo-sg { opaci
 .lv-text { color: var(--lv); }
 
 /* ── Overview ───────────────────────────────────────────────────────────── */
-/* The hero: your crossing's minutes over the scene, ending just under the deck. */
-.hero { position: relative; height: calc(var(--deck, 300px) - 40px); display: flex; flex-direction: column; justify-content: flex-start; padding: 6px 4px 0; color: #fff; text-shadow: 0 2px 16px rgba(6, 10, 20, .45); }
+/* The hero: your crossing's minutes over the destination's photo. */
+.hero { position: relative; height: calc(var(--deck, 300px) - 40px); display: flex; flex-direction: column; justify-content: flex-start; padding: 6px 4px 0; color: var(--ink); text-shadow: 0 1px 14px rgba(248, 250, 252, .9), 0 0 2px rgba(248, 250, 252, .6); }
 .hero-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 10px; }
-.hero-what { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; color: rgba(255, 255, 255, .88); letter-spacing: .01em; }
-.hero-dir { display: inline-flex; align-items: center; gap: 7px; padding: 4px 11px 4px 6px; border-radius: 999px; background: color-mix(in srgb, var(--dir) 78%, transparent); color: #fff; font-family: var(--font-head); font-size: 15px; text-shadow: none; box-shadow: 0 6px 16px -8px rgba(6, 10, 20, .6); }
-.hero-dir .flag { height: 13px; box-shadow: 0 0 0 1px rgba(255, 255, 255, .5); }
-.hero-dir .flag-my { width: 26px; }
-.hero-dir .flag-sg { width: 19.5px; }
+.hero-what { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; color: var(--ink-2); letter-spacing: .01em; }
+.hero-dir { display: inline-flex; align-items: center; gap: 7px; padding: 4px 11px 4px 6px; border-radius: 999px; background: var(--dir); color: #fff; font-family: var(--font-head); font-size: 15px; text-shadow: none; box-shadow: 0 6px 16px -8px rgba(6, 10, 20, .6); }
+.hero-dir .flag { width: 18px; height: 18px; }
 .hero-time { display: flex; align-items: baseline; gap: 6px; margin-top: 10px; }
 .hero-num { font-family: var(--font-head); font-size: 68px; line-height: .95; font-weight: 800; letter-spacing: -.04em; }
-.hero-unit { font-family: var(--font-head); font-size: 22px; font-weight: 700; color: rgba(255, 255, 255, .9); }
+.hero-unit { font-family: var(--font-head); font-size: 22px; font-weight: 700; color: var(--ink-2); }
 .hero-none { font-family: var(--font-head); font-size: 30px; font-weight: 700; }
-.hero-lv { align-self: center; margin-left: 6px; display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px 4px 8px; border-radius: 999px; background: rgba(6, 10, 20, .42); font-family: var(--font-body); font-size: 12.5px; font-weight: 800; text-shadow: none; }
+.hero-lv { align-self: center; margin-left: 6px; display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px 4px 8px; border-radius: 999px; background: rgba(255, 255, 255, .82); box-shadow: 0 4px 12px -6px rgba(15, 23, 42, .3); font-family: var(--font-body); font-size: 12.5px; font-weight: 800; text-shadow: none; }
 .hero-lv::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--lv); box-shadow: 0 0 0 3px color-mix(in srgb, var(--lv) 35%, transparent); }
-.hero-sub { margin-top: 8px; font-size: 14px; font-weight: 600; color: rgba(255, 255, 255, .92); }
-.hero-at { display: flex; align-items: center; gap: 2px; margin-top: 2px; font-size: 12.5px; font-weight: 600; color: rgba(255, 255, 255, .7); }
-.hero-at .info { width: 28px; height: 28px; color: rgba(255, 255, 255, .75); }
-.seg-glass { background: rgba(255, 255, 255, .16); border: 1px solid rgba(255, 255, 255, .28); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
-.seg-glass button { color: rgba(255, 255, 255, .85); text-shadow: none; }
+.hero-sub { margin-top: 8px; font-size: 14px; font-weight: 600; color: var(--ink-2); }
+.hero-at { display: flex; align-items: center; gap: 2px; margin-top: 2px; font-size: 12.5px; font-weight: 600; color: #475569; }
+.hero-at .info { width: 28px; height: 28px; color: #475569; }
+.seg-glass { background: rgba(255, 255, 255, .5); border: 1px solid rgba(255, 255, 255, .7); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+.seg-glass button { color: var(--ink-2); text-shadow: none; }
 .seg-glass button[aria-pressed="true"] { color: var(--ink); }
 
 /* Both crossings: the map preview on top, a row each below. */
@@ -481,7 +447,7 @@ html[data-dir="SG_TO_MY"] .photo-my, html[data-dir="MY_TO_SG"] .photo-sg { opaci
 .legend-cap { color: var(--faint); font-weight: 700; }
 .chart .win-t { font-size: 11px; font-weight: 800; fill: #15803d; }
 .chart .win-s { font-size: 11px; font-weight: 700; fill: var(--ink); }
-.win-key { display: inline-block; width: 14px; height: 10px; border-radius: 3px; background: rgba(22, 163, 74, .18); border: 1px solid rgba(22, 163, 74, .45); margin-right: 5px; vertical-align: -1px; }
+.chart .xtick { stroke: #94a3b8; stroke-width: 1; }
 .fc-head { font-size: 14px; color: var(--ink-2); font-weight: 500; line-height: 1.45; margin: 2px 0 6px; }
 .fc-head b { font-weight: 800; color: var(--ink); }
 .fc-head b.lv-text { color: var(--lv); }
@@ -848,11 +814,13 @@ html[data-dir="SG_TO_MY"] .photo-my, html[data-dir="MY_TO_SG"] .photo-sg { opaci
    The same portrait column; the camera photo spans the window. */
 @media (min-width: 1000px) {
     .scene { --deck: 330px; }
-    .scene .photo-my { background-position: 50% 30%; }
+    .scene .photo-my { background-position: 50% 36%; }
+    .scene .photo-sg { background-position: 50% 58%; }
+    /* A wide window shows a thin slice of a portrait photo, enlarged: a firmer wash keeps it behind the text. */
+    .scene::after { background: linear-gradient(180deg, rgba(248, 250, 252, .66) 0%, rgba(248, 250, 252, .52) 45%, rgba(248, 250, 252, .3) 80%, rgba(248, 250, 252, .4) 100%), linear-gradient(180deg, color-mix(in srgb, var(--dir) 10%, transparent), transparent 60%); }
     .hero { height: 290px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-    *, *::before, *::after { animation: none !important; transition: none !important; }    .scene .veh { animation: drive var(--dur) linear var(--delay) infinite !important; animation-play-state: paused !important; }
-    .scene .veh.rtl { animation-direction: reverse !important; }
+    *, *::before, *::after { animation: none !important; transition: none !important; }
 }

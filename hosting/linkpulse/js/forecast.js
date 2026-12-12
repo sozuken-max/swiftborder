@@ -49,7 +49,7 @@ function quieterWindow(c) {
     const from = pts[i].t, to = pts[j].t;
     const a = clock(from), z = clock(to);
     const label = from === to ? `around ${a}` : `${a.slice(-2) === z.slice(-2) ? a.slice(0, -3) : a}–${z}`;
-    return { from, to, min: low.min, saves: c.now - low.min, label };
+    return { from, to, low: low.t, min: low.min, saves: c.now - low.min, label };
 }
 
 function woodlands(c, st, width) {
@@ -67,7 +67,7 @@ function woodlands(c, st, width) {
     const series = [{ points: c.history, color: INK, levelColor: true, kind: 'solid', area: true, name: 'Live' }];
     if (c.forecast.length && c.now != null) series.push({ points: [{ t: c.at, min: c.now }, ...c.forecast], color: INK, levelColor: true, kind: 'dash', name: 'Forecast' });
     if (c.typicalAhead.length) series.push({ points: c.typicalAhead, color: TYPICAL, kind: 'dot', width: 2.2, name: 'Typical' });
-    const windows = q && !q.isNow ? [{ from: q.from - 15 * 60000, to: q.to + 15 * 60000, title: 'Quieter window', sub: `${q.label} · ~${fmtDur(q.min)}` }] : [];
+    const windows = q && !q.isNow ? [{ from: q.from - 15 * 60000, to: q.to + 15 * 60000, title: 'Quiet window', sub: clock(q.low) }] : [];
     const chart = trendChart({ t0: now - 6 * HOUR, t1: now + 5 * HOUR, series, windows, now: c.now != null ? { t: c.at, min: c.now } : null, height: 230, width, tickEvery: 2 });
 
     // The window in words too, so it never depends on reading the chart.
@@ -79,7 +79,7 @@ function woodlands(c, st, width) {
             <div class="card-head" style="margin-bottom:2px"><div class="card-title">Today <small>6 h back · 5 h ahead</small></div><span class="pill pill-exp">Exploratory</span></div>
             ${headline}${status}
             ${chart}
-            <div class="legend"><span><i style="--c:${INK}"></i>Live</span><span><i class="dash" style="--c:${INK}"></i>Forecast</span><span><i class="dot" style="--c:${TYPICAL}"></i>Typical day</span>${windows.length ? '<span><b class="win-key"></b>Quieter window</span>' : ''}</div>
+            <div class="legend"><span><i style="--c:${INK}"></i>Live</span><span><i class="dash" style="--c:${INK}"></i>Forecast</span><span><i class="dot" style="--c:${TYPICAL}"></i>Typical day</span></div>
             <div class="legend legend-lv"><span class="legend-cap">Line colour</span>${levelLegend()}</div>
             <p class="card-note" style="margin-top:8px">Tap the chart for any half hour. The forecast is not yet scored against measured crossings, so treat it as a guide. The typical day is the usual pattern for this day and time.</p>
         </section>`;

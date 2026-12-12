@@ -6,7 +6,6 @@ import { crossing, dataStatus } from './data.js';
 import { esc, fmtDur, clock, level } from './util.js';
 import { trendChart, chartWidth, bindCharts } from './charts.js';
 import { icon, openSheet, crossingSwitch, flag, dirTag } from './ui.js';
-import { updateScene } from './scene.js';
 import * as thumb from './mapthumb.js';
 
 const HOUR = 3600000;
@@ -15,10 +14,7 @@ export function render(root, ctx) {
     const { state } = ctx;
     const w = crossing('woodlands', state.dir), t = crossing('tuas', state.dir);
     const mine = state.crossing === 'tuas' ? t : w;
-    const back = crossing(mine.key, state.dir === 'SG_TO_MY' ? 'MY_TO_SG' : 'SG_TO_MY');
     const st = dataStatus();
-
-    updateScene(state.dir, level(mine.now).key, level(back.now).key);
 
     root.innerHTML = `
         ${heroHtml(mine, state.dir, st)}

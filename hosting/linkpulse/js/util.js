@@ -25,7 +25,7 @@ export function clock(t, opts = {}) {
 // "2 PM" / "2p"
 export function hourLabel(t, compact = false) {
     const s = new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', timeZone: SGT });
-    return compact ? s.replace(' AM', 'a').replace(' PM', 'p') : s;
+    return compact ? s.replace(' AM', 'am').replace(' PM', 'pm') : s;
 }
 export function weekday(t, style = 'long') {
     return new Date(t).toLocaleDateString('en-US', { weekday: style, timeZone: SGT });
