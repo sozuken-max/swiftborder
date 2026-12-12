@@ -13,7 +13,7 @@
 // own light style; the map pans and zooms freely within Singapore and about 25 km round it (MAP.bounds).
 import { MAP, SPEED, CROSSINGS, DIRS, APPROACH_BASE } from './config.js';
 import { routeGeometry, cameras, lineRuns, breakdown, approachLayers } from './data.js';
-import { esc, fmtDur, level, slice, pointAt, speedColor, store, clock } from './util.js';
+import { esc, fmtDur, level, slice, pointAt, speedColor, store, clock, compass } from './util.js';
 import { icon, toast } from './ui.js';
 
 const KEYS = ['woodlands', 'tuas'];
@@ -387,6 +387,14 @@ function flyTo(cKey, instant = false) {
 const arrow = (d, cls = 'dir-arrow') => `<svg class="${cls}${d === 'MY_TO_SG' ? ' down' : ''}" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5l5.2 6.6H9.7V14.5H6.3V8.1H2.8z"/></svg>`;
 const minText = (b) => (b ? fmtDur(b.min) : '—');
 
+// The marker's direction, built into it as on a navigation app's heading puck: the white disc runs out to a point
+// the way the camera looks, and the point is slate so it reads at a glance. Drawn in a 48 px box round the disc's
+// centre and turned to the heading; the camera icon on top stays upright.
+const CAM_TIP = 21; // the point's reach from the disc's centre (px)
+const camPuck = (h) => `<svg class="cam-puck" viewBox="-24 -24 48 48" style="--h:${h}deg" aria-hidden="true">
+    <path class="cam-puck-body" d="M0 -${CAM_TIP} L9.6 -9.6 A13.5 13.5 0 1 1 -9.6 -9.6 Z"/>
+    <path class="cam-puck-tip" d="M0 -${CAM_TIP - 2} L5.2 -12.4 A13.5 13.5 0 0 0 -5.2 -12.4 Z"/></svg>`;
+
 function placeMarkers() {
     markers.forEach((m) => m.remove());
     markers = [];
@@ -395,10 +403,14 @@ function placeMarkers() {
         const el = document.createElement('button');
         el.type = 'button';
         el.className = 'map-cam';
-        el.setAttribute('aria-label', `Camera ${cam.id}, ${cam.label}`);
-        el.innerHTML = icon('camera');
+        const facing = cam.heading == null ? '' : `, facing ${compass(cam.heading)}`;
+        el.title = `${cam.label}${facing}`;
+        el.innerHTML = `${cam.heading == null ? '' : camPuck(cam.heading)}<span class="cam-dot">${icon('camera')}</span>`;
         el.addEventListener('click', (e) => { e.stopPropagation(); ctxRef.viewCamera(cam.id); });
-        markers.push(new window.maplibregl.Marker({ element: el }).setLngLat([cam.lon, cam.lat]).addTo(map));
+        const m = new window.maplibregl.Marker({ element: el }).setLngLat([cam.lon, cam.lat]).addTo(map);
+        // MapLibre labels its markers "Map marker" when they are added; the camera's own label goes on after.
+        el.setAttribute('aria-label', `Camera ${cam.id}, ${cam.label}${facing}`);
+        markers.push(m);
     }
     // Zoomed out, which side is which: the two countries' names over their land (hidden from COUNTRY_MAX_ZOOM).
     for (const [name, at] of COUNTRIES) {

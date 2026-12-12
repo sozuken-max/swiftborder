@@ -1,7 +1,7 @@
 // Cameras: LTA traffic cameras at each crossing, refreshed every minute while open.
 import { CROSSINGS, TUNING } from './config.js';
 import { cameras, refreshCameras } from './data.js';
-import { esc, ago, clock } from './util.js';
+import { esc, ago, clock, compass } from './util.js';
 import { icon, openSheet, crossingSwitch } from './ui.js';
 
 let timer = null;
@@ -42,6 +42,6 @@ export function viewCamera(id) {
         kicker: `${CROSSINGS[cam.cKey].name} · CAM ${cam.id}`,
         title: cam.label,
         html: `<div class="viewer"><img src="${esc(cam.image)}" alt="LTA camera ${cam.id}"></div>
-            <p class="card-note" style="margin-top:10px">Captured ${clock(cam.at)} (${ago(cam.at)}). LTA traffic camera via data.gov.sg.</p>`,
+            <p class="card-note" style="margin-top:10px">${cam.heading == null ? '' : `Looking ${compass(cam.heading)}. `}Captured ${clock(cam.at)} (${ago(cam.at)}). LTA traffic camera via data.gov.sg.</p>`,
     });
 }

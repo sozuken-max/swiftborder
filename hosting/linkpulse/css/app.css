@@ -524,8 +524,17 @@ img { display: block; }
 .map-loc[data-state="follow"] { background: var(--sky); border-color: var(--sky); }
 .map-loc[data-state="follow"] .ic { color: #fff; }
 .map-loc:focus-visible, .map-chip:focus-visible, .map-q:focus-visible { outline: 2px solid var(--green-2); outline-offset: 2px; }
-.map-cam { width: 26px; height: 26px; border-radius: 50%; background: #fff; display: grid; place-items: center; box-shadow: 0 4px 10px rgba(15, 23, 42, .3); color: var(--ink-2); border: 2px solid #fff; cursor: pointer; }
-.map-cam .ic { width: 14px; height: 14px; }
+/* A camera: a white disc with a camera in it and, where its heading is known (CAMERA_HEADING), a point the way it
+   looks, built into the disc as on a navigation app's heading puck (map.js camPuck). */
+.map-cam { position: relative; width: 26px; height: 26px; padding: 0; border: 0; background: none; cursor: pointer; }
+.cam-dot { position: relative; width: 26px; height: 26px; border-radius: 50%; background: #fff; display: grid; place-items: center; box-shadow: 0 4px 10px rgba(15, 23, 42, .3); color: var(--ink-2); }
+.cam-puck ~ .cam-dot { box-shadow: none; }
+.cam-dot .ic { width: 14px; height: 14px; }
+.cam-puck { position: absolute; left: -11px; top: -11px; width: 48px; height: 48px; overflow: visible; pointer-events: none; transform: rotate(var(--h, 0deg)); filter: drop-shadow(0 3px 4px rgba(15, 23, 42, .32)); }
+.cam-puck-body { fill: #fff; }
+.cam-puck-tip { fill: var(--ink-2); }
+.map-cam:hover .cam-dot, .map-cam:focus-visible .cam-dot { color: var(--ink); box-shadow: 0 0 0 2px var(--green-2); }
+.map-cam:focus-visible { outline: none; }
 /* Crossing banner: the crossing's name, then a row per direction (an arrow the way it goes, where to, its minutes).
    Every part opens the crossing's panel. The same at every zoom. */
 .map-q { display: grid; grid-template-columns: auto 1fr auto; column-gap: 6px; padding: 5px 6px 6px; border-radius: 14px; text-align: left; min-width: 158px; }
