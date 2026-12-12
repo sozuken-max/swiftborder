@@ -3,12 +3,12 @@
 //
 // Today runs from 3am to 3am (data.js dayView), with three lines per crossing in the one line code every chart uses
 // (config.js LINE): today's readings so far (solid, the crossing's colour), the forecast where the crossing has one
-// (dashed, Woodlands up to 5 h ahead) and one past day to compare with (solid grey), picked with the chooser: yesterday, the same day last week
+// (dashed, Woodlands up to 5.5 h ahead) and one past day to compare with (solid grey), picked with the chooser: yesterday, the same day last week
 // ("Last Saturday") or the typical day for this weekday ("Typical Saturday", the average of the last 4). The busy and
 // heavy lines are the guide to when it is quiet or not; nothing else picks a time for you.
 import { CROSSINGS, COMPARE, LINE } from './config.js';
 import { crossing, dataStatus, refreshCurve, dayView } from './data.js';
-import { esc } from './util.js';
+import { esc, clock } from './util.js';
 import { trendChart, chartWidth, bindCharts, lineKey } from './charts.js';
 import { icon, dirSwitch } from './ui.js';
 import { historyCard, bindHistory } from './history.js';
@@ -36,15 +36,22 @@ export function render(root, ctx) {
 }
 
 const compareLabel = (key, weekday) => COMPARE[key].label(weekday);
+const DAY = 24 * 3600000, HALF_H = 30 * 60000;
 
 function todayCard(cs, views, compare, st, width) {
     const weekday = views[0].weekday;
     const name = compareLabel(compare, weekday);
     const weeks = views.find((v) => v.weeks)?.weeks;
     const anyForecast = cs.some((c) => c.forecast.length && c.now != null);
-    // The day ends at 3am, but a forecast made late at night runs past it: the charts then reach on to its last point,
-    // both the same, so a forecast is never cut short and the two charts stay lined up.
-    const t1 = Math.max(views[0].end, ...cs.flatMap((c) => (c.now != null ? c.forecast.map((p) => p.t) : [])));
+    // The window is always 24 h wide, so the hours never squeeze. Most of the day it is 3am to 3am. From about 9:30pm
+    // the forecast (5.5 h) runs past 3am: the end moves on to its last point (to the half hour) and the start moves
+    // up by as much, dropping the quiet early morning first. Both charts share it, so they stay lined up.
+    const fcEnd = Math.max(0, ...cs.flatMap((c) => (c.now != null ? c.forecast.map((p) => p.t) : [])));
+    const t1 = Math.max(views[0].end, Math.ceil(fcEnd / HALF_H) * HALF_H);
+    const t0 = t1 - DAY;
+    const short = (t) => clock(t).replace(':00', '').replace(' AM', 'am').replace(' PM', 'pm');
+    const nextDay = new Date(views[0].end).toLocaleDateString('en-US', { weekday: 'long', timeZone: 'Asia/Singapore' });
+    const span = t0 > views[0].start ? `${weekday} ${short(t0)} to ${nextDay} ${short(t1)}` : `${weekday}, 3am to 3am`;
     const chooser = `<div class="seg seg-compare" role="group" aria-label="Compare today with">
         ${Object.keys(COMPARE).map((k) => `<button type="button" data-compare="${k}" aria-pressed="${k === compare}">${esc(compareLabel(k, weekday))}</button>`).join('')}</div>`;
     const ink = '#334155';
@@ -55,15 +62,15 @@ function todayCard(cs, views, compare, st, width) {
     ].join('');
 
     return `<section class="card fc-today">
-            <div class="card-head" style="margin-bottom:8px"><div class="card-title">Today <small>${esc(weekday)}, 3am to 3am</small></div></div>
+            <div class="card-head" style="margin-bottom:8px"><div class="card-title">Today <small>${esc(span)}</small></div></div>
             ${chooser}
-            ${cs.map((c, i) => crossingChart(c, views[i], compare, name, st, width, t1)).join('')}
+            ${cs.map((c, i) => crossingChart(c, views[i], compare, name, st, width, t0, t1)).join('')}
             <div class="legend">${legend}</div>
         </section>`;
 }
 
 // One crossing's chart: its name and colour, then today from 3am to 3am (its minutes now in the Now bubble).
-function crossingChart(c, v, compare, name, st, width, t1) {
+function crossingChart(c, v, compare, name, st, width, t0, t1) {
     const color = CROSSINGS[c.key].color;
     const hasModel = !!CROSSINGS[c.key].forecast;
     const forecast = c.forecast.length && c.now != null ? [{ t: c.at, min: c.now }, ...c.forecast] : [];
@@ -76,7 +83,7 @@ function crossingChart(c, v, compare, name, st, width, t1) {
     const now = c.now != null && c.at >= v.start ? { t: c.at, min: c.now, color } : { t: Date.now() };
     // Past 3am (a late-night forecast running on), a hairline and the next day's name mark where the day ends.
     const dayBreak = t1 > v.end ? { t: v.end, label: new Date(v.end).toLocaleDateString('en-US', { weekday: 'short', timeZone: 'Asia/Singapore' }) } : null;
-    const chart = trendChart({ t0: v.start, t1, series, now, height: 210, width, tickEvery: 3, shadeAhead: forecast.length > 0, dayBreak });
+    const chart = trendChart({ t0, t1, series, now, height: 210, width, tickEvery: 3, shadeAhead: forecast.length > 0, dayBreak });
 
     // A forecast on its way says so (Woodlands); a past day the crossing has no readings for, too, as it was asked for.
     let status = '';

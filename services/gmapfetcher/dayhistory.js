@@ -18,7 +18,7 @@
 // Only real readings: OK, a duration, not carried forward (carry.js). Nothing is interpolated. A point is
 // [minute of the day (0 = 3am), seconds]; typical points add the number of days averaged.
 //
-// Why the overlap: late in the evening the forecast (5 h) runs past 3am, and the chart goes on with it. A past day's
+// Why the overlap: late in the evening the forecast (5.5 h) runs past 3am, and the chart goes on with it. A past day's
 // minutes from 1440 on are its next morning (yesterday's are today's early hours), so the comparison line carries on
 // under the forecast instead of stopping at 3am. The heat map's hours stay 24 a day.
 //
@@ -26,7 +26,8 @@
 // forecast's label), otherwise TomTom through calibration.js (Tuas; no model covers it, so TomTom's own time).
 
 export const DAY_START_HOUR = 3;
-// How far a past day runs on past its 3am end: the forecast's 5 h, and an hour to spare.
+// How far a past day runs on past its 3am end: the site's forecast reaches 5.5 h (to 8:30am at the latest), and half an
+// hour to spare.
 export const OVERLAP_MIN = 360;
 export const MAX_WEEKS = 8;
 const MIN_MS = 60000;

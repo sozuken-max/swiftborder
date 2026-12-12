@@ -49,7 +49,9 @@ export function refreshCurve() {
     if (curveInFlight) return curveInFlight;
     status.curve = 'loading';
     const slow = setTimeout(() => { if (status.curve === 'loading') { status.curve = 'warming'; emit(); } }, 4000);
-    curveInFlight = grab('curve', `${API.forecast}?curve=forecast&hours=5`, TUNING.curveTimeoutMs)
+    // hours=6: the model runs to 5.5 h (forecast-api CURVE_MODEL_MAX_MIN, 330 min); the 6 h point is the typical-day
+    // profile, which curveFor leaves out, so the dashed line is the model's alone.
+    curveInFlight = grab('curve', `${API.forecast}?curve=forecast&hours=6`, TUNING.curveTimeoutMs)
         .then(() => { status.curve = raw.curve ? 'ready' : 'error'; })
         .finally(() => { clearTimeout(slow); curveInFlight = null; emit(); });
     return curveInFlight;
@@ -99,7 +101,7 @@ function curveFor(dirKey) {
     if (!d?.points) return [];
     return d.points
         .map((p) => ({ t: Date.parse(p.forecast_for), min: p.forecast_min, base: p.baseline_min, model: p.model, status: p.status }))
-        .filter((p) => !Number.isNaN(p.t) && p.min != null);
+        .filter((p) => !Number.isNaN(p.t) && p.min != null && p.model !== 'profile');
 }
 
 function trendOf(series, at) {
