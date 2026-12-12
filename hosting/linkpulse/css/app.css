@@ -1,5 +1,5 @@
 /* LinkPulse mobile preview.
-   Order: tokens, base, app shell, scene + header, menu, cards, overview,
+   Order: tokens, base, app shell, direction theme + header, menu, cards, overview,
    charts, forecast, map, cameras, trips, sheets + toast, wide screens. */
 
 /* ── Tokens ─────────────────────────────────────────────────────────────── */
@@ -88,15 +88,17 @@ img { display: block; }
 
 /* ── Direction theme ────────────────────────────────────────────────────────
    Which way the numbers are for should be clear without reading: main.js sets html[data-dir] and every
-   direction cue keys off it. To JB is teal over a Malaysian highway, to SG indigo over the Marina Bay skyline.
+   direction cue keys off it. To JB is teal over Johor's green hills and highway, to SG indigo over the Marina Bay skyline and its water,
+   both blurred to their colours behind the whole page.
    Neither hue is a congestion colour or a crossing's chart colour. Cameras, which has no direction, sets
    data-dir="none" and keeps the plain sky. */
 :root { --dir: #475569; --dir-ink: #334155; --dir-soft: rgba(71, 85, 105, .1); }
 html[data-dir="SG_TO_MY"] { --dir: #0f766e; --dir-ink: #115e59; --dir-soft: rgba(15, 118, 110, .12); }
 html[data-dir="MY_TO_SG"] { --dir: #4f46e5; --dir-ink: #3730a3; --dir-soft: rgba(79, 70, 229, .11); }
 
-/* The page backdrop: a tiny, pre-blurred copy of the destination's photo under a pale wash, so cards and the
-   header still read as glass on a light page. The two layers crossfade on a switch. */
+/* The page backdrop: the destination's scenery, a tiny pre-blurred frame stretched over the window, so its colour
+   is felt everywhere (Johor's greens, Singapore's blue water and skyline) and no detail competes with the text.
+   A light wash keeps dark text and the white glass cards crisp; the two layers crossfade on a switch. */
 .backdrop { position: fixed; inset: 0; z-index: -1; pointer-events: none; }
 .bd {
     position: absolute;
@@ -106,52 +108,16 @@ html[data-dir="MY_TO_SG"] { --dir: #4f46e5; --dir-ink: #3730a3; --dir-soft: rgba
     transform: scale(1.05);
     transition: opacity .6s var(--ease), transform .9s var(--ease);
 }
-.bd::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(241, 245, 249, .5) 0%, rgba(241, 245, 249, .72) 45%, rgba(241, 245, 249, .8) 100%); }
+.bd::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(248, 250, 252, .5) 0%, rgba(248, 250, 252, .3) 40%, rgba(248, 250, 252, .38) 100%); }
 .bd-my { background-image: url(../img/dir-my-blur.webp); }
 .bd-sg { background-image: url(../img/dir-sg-blur.webp); }
 html[data-dir="SG_TO_MY"] .bd-my, html[data-dir="MY_TO_SG"] .bd-sg { opacity: 1; transform: none; }
+/* A wide window shows a landscape band of the portrait frame: for Singapore, the bay's water and the skyline's
+   reflection rather than the sunset behind it. */
+@media (min-aspect-ratio: 1/1) { .bd-sg { background-position: 50% 85%; } }
 
-/* ── Scene (overview) + header ──────────────────────────────────────────────
-   The destination's photo behind the overview's hero, under a white wash so it reads as a backdrop and dark text
-   stays clear, fading into the page's backdrop at its foot. Laid out in pixels from the top, so phone and desktop
-   show the same picture, only wider. --deck is where the hero ends. */
-.scene {
-    --deck: 300px;
-    position: absolute;
-    inset: 0 0 auto 0;
-    height: calc(var(--deck) + 40px);
-    z-index: 0;
-    overflow: hidden;
-    display: none;
-    -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 80%, transparent 100%);
-    mask-image: linear-gradient(180deg, #000 0%, #000 80%, transparent 100%);
-}
-.app[data-tab="overview"] .scene { display: block; }
-.scene .photo {
-    position: absolute;
-    inset: 0;
-    background: #cbd5e1 50% 0% / cover no-repeat;
-    opacity: 0;
-    transition: opacity .6s var(--ease);
-}
-/* Only the shown photo is fetched at first; the other one once the page has settled (main.js adds .photos-warm). */
-html[data-dir="SG_TO_MY"] .photo-my, html.photos-warm .photo-my { background-image: url(../img/dir-my.webp); }
-html[data-dir="MY_TO_SG"] .photo-sg, html.photos-warm .photo-sg { background-image: url(../img/dir-sg.webp); }
-/* Malaysia: sky behind the header, palms and hills behind the minutes, the JOHOR BAHRU sign near the foot.
-   Singapore: sky behind the minutes, the Marina Bay Sands SkyPark and the skyline just under them. */
-html[data-dir="SG_TO_MY"] .photo-my, html[data-dir="MY_TO_SG"] .photo-sg { opacity: 1; }
-/* The wash: firmest under the header and the minutes, lightest at the foot, where the landmark says where you are
-   going; a breath of the direction's colour at the top. */
-.scene::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background:
-        linear-gradient(180deg, rgba(248, 250, 252, .62) 0%, rgba(248, 250, 252, .42) 30%, rgba(248, 250, 252, .3) 55%, rgba(248, 250, 252, .18) 78%, rgba(248, 250, 252, .3) 100%),
-        linear-gradient(180deg, color-mix(in srgb, var(--dir) 10%, transparent), transparent 60%);
-}
-
-/* The header: brand, then the direction and the menu. Sticky; over the overview's photo it is clear until the
+/* ── Header ─────────────────────────────────────────────────────────────── */
+/* The header: brand, then the direction and the menu. Sticky; on the overview it is clear until the
    page scrolls (main.js sets .scrolled). */
 .top {
     position: sticky;
@@ -357,8 +323,8 @@ html[data-dir="SG_TO_MY"] .photo-my, html[data-dir="MY_TO_SG"] .photo-sg { opaci
 .lv-text { color: var(--lv); }
 
 /* ── Overview ───────────────────────────────────────────────────────────── */
-/* The hero: your crossing's minutes over the destination's photo. */
-.hero { position: relative; height: calc(var(--deck, 300px) - 40px); display: flex; flex-direction: column; justify-content: flex-start; padding: 6px 4px 0; color: var(--ink); text-shadow: 0 1px 14px rgba(248, 250, 252, .9), 0 0 2px rgba(248, 250, 252, .6); }
+/* The hero: your crossing's minutes, straight on the page's backdrop, only as tall as its lines. */
+.hero { position: relative; display: flex; flex-direction: column; justify-content: flex-start; padding: 4px 4px 6px; color: var(--ink); }
 .hero-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 10px; }
 .hero-what { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; color: var(--ink-2); letter-spacing: .01em; }
 .hero-dir { display: inline-flex; align-items: center; gap: 7px; padding: 4px 11px 4px 6px; border-radius: 999px; background: var(--dir); color: #fff; font-family: var(--font-head); font-size: 15px; text-shadow: none; box-shadow: 0 6px 16px -8px rgba(6, 10, 20, .6); }
@@ -810,16 +776,6 @@ html[data-dir="SG_TO_MY"] .photo-my, html[data-dir="MY_TO_SG"] .photo-sg { opaci
 }
 @keyframes toastIn { from { opacity: 0; transform: translate(-50%, 10px); } }
 
-/* ── Wide screens ──────────────────────────────────────────────────────────
-   The same portrait column; the camera photo spans the window. */
-@media (min-width: 1000px) {
-    .scene { --deck: 330px; }
-    .scene .photo-my { background-position: 50% 36%; }
-    .scene .photo-sg { background-position: 50% 58%; }
-    /* A wide window shows a thin slice of a portrait photo, enlarged: a firmer wash keeps it behind the text. */
-    .scene::after { background: linear-gradient(180deg, rgba(248, 250, 252, .66) 0%, rgba(248, 250, 252, .52) 45%, rgba(248, 250, 252, .3) 80%, rgba(248, 250, 252, .4) 100%), linear-gradient(180deg, color-mix(in srgb, var(--dir) 10%, transparent), transparent 60%); }
-    .hero { height: 290px; }
-}
 
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation: none !important; transition: none !important; }

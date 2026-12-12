@@ -153,8 +153,6 @@ window.addEventListener('resize', () => {
 });
 route();
 refreshAll();
-// The other direction's photo, once the page has settled, so a switch shows it at once (css html.photos-warm).
-addEventListener('load', () => setTimeout(() => document.documentElement.classList.add('photos-warm'), 2500));
 setInterval(refreshAll, TUNING.refreshMs);
 document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && Date.now() - dataStatus().fetchedAt > 120000) refreshAll();
