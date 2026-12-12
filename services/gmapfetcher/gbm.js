@@ -1,8 +1,9 @@
-// The TomTom -> Google model at inference time: walks the trees the weekly training job exported
+// The TomTom -> Google model at inference time: walks the trees the training script exported
 // (services/tomtomcal/model_json.py, format "swiftborder-hgb-v1"). Pure helpers; no Google client imports.
 //
-// This file never trains. Training is services/tomtomcal (Cloud Run Job tomtom-calibration-train, weekly), which
-// writes gs://<MODEL_BUCKET>/tomtom-to-google/latest.json; index.js loads that file and this file runs it.
+// This file never trains. The model comes from models/tomtom-to-google.json (shipped) or a retrained latest.json in
+// gs://swiftborder-public/models/tomtom-to-google/ (services/tomtomcal, optional, by hand); modelsource.js picks
+// which, and this file runs it.
 //
 // A model is, per route, baseline + one leaf value per tree (sklearn HistGradientBoostingRegressor,
 // loss="absolute_error"). Nodes:

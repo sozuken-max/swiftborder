@@ -1,0 +1,104 @@
+{
+ "id": "tt2g-20261212T1111",
+ "trained_at_sgt": "2026-12-12T11:11:11",
+ "promoted": true,
+ "not_promoted_because": [],
+ "rows_read": 6705,
+ "routes": {
+  "jb_to_woodlands": {
+   "n_train": 3022,
+   "trained_until": "2026-12-12 00:40:00"
+  },
+  "mandai_to_shell_jb": {
+   "n_train": 3022,
+   "trained_until": "2026-12-12 00:40:00"
+  }
+ },
+ "evaluation": {
+  "method": "walk-forward, 3 weekly folds, mean absolute error vs Google (min)",
+  "folds": [
+   {
+    "direction": "JB to SG",
+    "test_from": "2026-11-21T00:00:00.000",
+    "test_to": "2026-11-28T00:00:00.000",
+    "n": 504,
+    "mae_model": 3.39,
+    "bias_model": -1.46,
+    "mae_raw_tomtom": 7.89,
+    "within_5min_%": 76.0
+   },
+   {
+    "direction": "JB to SG",
+    "test_from": "2026-11-28T00:00:00.000",
+    "test_to": "2026-12-05T00:00:00.000",
+    "n": 504,
+    "mae_model": 3.39,
+    "bias_model": -0.95,
+    "mae_raw_tomtom": 8.06,
+    "within_5min_%": 76.0
+   },
+   {
+    "direction": "JB to SG",
+    "test_from": "2026-12-05T00:00:00.000",
+    "test_to": "2026-12-12T00:00:00.000",
+    "n": 504,
+    "mae_model": 3.95,
+    "bias_model": -0.66,
+    "mae_raw_tomtom": 7.67,
+    "within_5min_%": 70.6
+   },
+   {
+    "direction": "SG to JB",
+    "test_from": "2026-11-21T00:00:00.000",
+    "test_to": "2026-11-28T00:00:00.000",
+    "n": 504,
+    "mae_model": 3.49,
+    "bias_model": -0.75,
+    "mae_raw_tomtom": 7.58,
+    "within_5min_%": 74.4
+   },
+   {
+    "direction": "SG to JB",
+    "test_from": "2026-11-28T00:00:00.000",
+    "test_to": "2026-12-05T00:00:00.000",
+    "n": 504,
+    "mae_model": 4.32,
+    "bias_model": -0.77,
+    "mae_raw_tomtom": 8.3,
+    "within_5min_%": 68.5
+   },
+   {
+    "direction": "SG to JB",
+    "test_from": "2026-12-05T00:00:00.000",
+    "test_to": "2026-12-12T00:00:00.000",
+    "n": 499,
+    "mae_model": 4.73,
+    "bias_model": -0.01,
+    "mae_raw_tomtom": 8.05,
+    "within_5min_%": 62.5
+   }
+  ],
+  "mean": {
+   "JB to SG": {
+    "mae_model": 3.58,
+    "mae_raw_tomtom": 7.87,
+    "within_5min_%": 74.2
+   },
+   "SG to JB": {
+    "mae_model": 4.18,
+    "mae_raw_tomtom": 7.98,
+    "within_5min_%": 68.47
+   }
+  }
+ },
+ "sklearn": "1.9.1",
+ "model_params": {
+  "loss": "absolute_error",
+  "max_iter": 300,
+  "learning_rate": 0.05,
+  "max_leaf_nodes": 31,
+  "min_samples_leaf": 20,
+  "early_stopping": false,
+  "random_state": 0
+ }
+}

@@ -1,7 +1,11 @@
-"""Weekly training run for the TomTom -> Google calibration (Cloud Run Job `tomtom-calibration-train`).
+"""Optional retraining of the TomTom -> Google calibration. Run by hand when you want fresher weights.
 
-    python job.py                       # BigQuery -> train -> Cloud Storage (what the job runs)
+gmapfetcher does not need this to run: it ships with a trained model (services/gmapfetcher/models/) and only
+reads a newer one from the bucket if one has been uploaded. Nothing schedules this script.
+
+    python job.py                                     # BigQuery -> train -> gs://swiftborder-public/models/...
     python job.py --csv data.csv --out ./run --no-upload   # offline, from a v_provider_compare export
+    python job.py --publish runs/<run id>             # upload a saved run (no training)
 
 One run:
   1. Reads every Woodlands bin from BigQuery `causeway.v_provider_compare` (TomTom and Google minutes side by
@@ -10,17 +14,18 @@ One run:
   2. Walk-forward check (tomtom_to_google.evaluate): the last 3 weeks, each scored by a model trained on what
      came before it.
   3. Fits one model per route on all of it (tomtom_to_google.train).
-  4. Writes the run to gs://$MODEL_BUCKET/$MODEL_PREFIX/runs/<run id>/:
+  4. Writes the run to gs://$MODEL_BUCKET/$MODEL_PREFIX/runs/<run id>/ (default
+     gs://swiftborder-public/models/tomtom-to-google/, the public bucket the 24-hour JSON is written to):
        models.joblib  the sklearn models (Python: joblib.load, then tomtom_to_google.predict_one/predict_frame)
        models.json    the same trees as JSON (model_json.py), what gmapfetcher runs
        report.json    the walk-forward table, row counts, and whether it was promoted
   5. Promotes it (copies models.json and models.joblib to latest.json / latest.joblib) only if, for every
      route: at least MIN_TRAIN labelled rows, a walk-forward MAE under raw TomTom's, and the JSON trees
      reproduce sklearn's predictions. Otherwise latest.* keeps the last good model and the run exits 3, so
-     the failed execution shows in Cloud Run.
+     a scheduled run would show as failed.
 
 Nothing is written to BigQuery: it only reads. Training happens here and nowhere else; gmapfetcher only
-loads latest.json.
+loads latest.json (or its bundled copy).
 """
 from __future__ import annotations
 
@@ -43,8 +48,10 @@ EXIT_NOT_PROMOTED = 3
 BQ_PROJECT = os.environ.get("BQ_PROJECT", "swiftborder")
 BQ_LOCATION = os.environ.get("BQ_LOCATION", "US")
 BQ_VIEW = os.environ.get("BQ_VIEW", "causeway.v_provider_compare")
-MODEL_BUCKET = os.environ.get("MODEL_BUCKET", "swiftborder-models")
-MODEL_PREFIX = os.environ.get("MODEL_PREFIX", "tomtom-to-google").strip("/")
+# The public bucket gmapfetcher writes traffic-24h.json to (its SNAPSHOT_BUCKET). Temporary home for the weights:
+# anyone can download them and the report.
+MODEL_BUCKET = os.environ.get("MODEL_BUCKET", "swiftborder-public")
+MODEL_PREFIX = os.environ.get("MODEL_PREFIX", "models/tomtom-to-google").strip("/")
 MIN_TRAIN = int(os.environ.get("MIN_TRAIN", "1000"))  # labelled 20-min bins per route (about 2 weeks)
 
 QUERY = """
@@ -110,31 +117,58 @@ def run(df: pd.DataFrame, run_id: str, trained_at: str, min_train: int = MIN_TRA
 
 def _joblib_bytes(models: dict) -> bytes:
     buf = io.BytesIO()
-    joblib.dump(models, buf)
+    joblib.dump(models, buf, compress=3)
     return buf.getvalue()
 
 
+RUN_FILES = {"models.json": "application/json", "models.joblib": "application/octet-stream",
+             "report.json": "application/json"}
+
+
 def upload(result: dict, bucket_name: str = MODEL_BUCKET, prefix: str = MODEL_PREFIX) -> list[str]:
+    files = {
+        "models.json": json.dumps(result["json"], separators=(",", ":")).encode(),
+        "models.joblib": _joblib_bytes(result["models"]),
+        "report.json": json.dumps(result["report"], indent=1).encode(),
+    }
+    return upload_files(files, result["report"]["id"], result["promote"], bucket_name, prefix)
+
+
+def publish(run_dir: str, bucket_name: str = MODEL_BUCKET, prefix: str = MODEL_PREFIX) -> list[str]:
+    """Upload a run folder already written with --out (e.g. a committed one under runs/), as if just trained."""
+    files = {}
+    for name in RUN_FILES:
+        with open(os.path.join(run_dir, name), "rb") as f:
+            files[name] = f.read()
+    report = json.loads(files["report.json"])
+    if json.loads(files["models.json"]).get("id") != report["id"]:
+        raise ValueError(f"{run_dir}: models.json and report.json are from different runs")
+    return upload_files(files, report["id"], bool(report["promoted"]), bucket_name, prefix)
+
+
+def upload_files(files: dict[str, bytes], run_id: str, promote: bool, bucket_name: str = MODEL_BUCKET,
+                 prefix: str = MODEL_PREFIX) -> list[str]:
+    """files: name in RUN_FILES -> bytes. Writes runs/<run_id>/ and, if promote, latest.*."""
     from google.cloud import storage
 
     bucket = storage.Client(project=BQ_PROJECT).bucket(bucket_name)
-    run_dir = f"{prefix}/runs/{result['report']['id']}"
-    files = {
-        "models.json": (json.dumps(result["json"], separators=(",", ":")).encode(), "application/json"),
-        "models.joblib": (_joblib_bytes(result["models"]), "application/octet-stream"),
-        "report.json": (json.dumps(result["report"], indent=1).encode(), "application/json"),
-    }
+    run_dir = f"{prefix}/runs/{run_id}"
+    files = {name: (body, RUN_FILES[name]) for name, body in files.items()}
     written = []
+
+    def put(path, body, ctype):
+        blob = bucket.blob(path)
+        blob.cache_control = "no-cache"  # a public bucket otherwise lets caches keep an old model for an hour
+        blob.upload_from_string(body, content_type=ctype)
+        written.append(f"gs://{bucket_name}/{path}")
+
     for name, (body, ctype) in files.items():
-        bucket.blob(f"{run_dir}/{name}").upload_from_string(body, content_type=ctype)
-        written.append(f"gs://{bucket_name}/{run_dir}/{name}")
-    if result["promote"]:
+        put(f"{run_dir}/{name}", body, ctype)
+    if promote:
         # report.json last in the run folder, latest.json last of all: a reader never sees a half-written pair.
-        bucket.blob(f"{prefix}/latest.joblib").upload_from_string(files["models.joblib"][0],
-                                                                  content_type="application/octet-stream")
-        bucket.blob(f"{prefix}/latest.json").upload_from_string(files["models.json"][0],
-                                                                content_type="application/json")
-        written += [f"gs://{bucket_name}/{prefix}/latest.joblib", f"gs://{bucket_name}/{prefix}/latest.json"]
+        put(f"{prefix}/latest.report.json", *files["report.json"])
+        put(f"{prefix}/latest.joblib", *files["models.joblib"])
+        put(f"{prefix}/latest.json", *files["models.json"])
     return written
 
 
@@ -143,7 +177,7 @@ def write_local(result: dict, out_dir: str) -> list[str]:
     paths = {name: os.path.join(out_dir, name) for name in ("models.json", "models.joblib", "report.json")}
     with open(paths["models.json"], "w") as f:
         json.dump(result["json"], f, separators=(",", ":"))
-    joblib.dump(result["models"], paths["models.joblib"])
+    joblib.dump(result["models"], paths["models.joblib"], compress=3)
     with open(paths["report.json"], "w") as f:
         json.dump(result["report"], f, indent=1)
     return list(paths.values())
@@ -154,7 +188,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--csv", help="read a v_provider_compare export instead of BigQuery")
     ap.add_argument("--out", help="also write the run's files to this folder")
     ap.add_argument("--no-upload", action="store_true", help="do not write to Cloud Storage")
+    ap.add_argument("--publish", metavar="RUN_DIR", help="upload a saved run folder instead of training")
     args = ap.parse_args(argv)
+
+    if args.publish:
+        print(json.dumps({"published": publish(args.publish)}))
+        return 0
 
     now = datetime.now(SGT)
     run_id = "tt2g-" + now.strftime("%Y%m%dT%H%M")

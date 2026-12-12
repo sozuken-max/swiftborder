@@ -1,12 +1,10 @@
-# CI/CD for Cloud Run Job tomtom-calibration-train (services/tomtomcal/): test, docker build + push, deploy the job.
-# The job is the weekly TomTom -> Google refit; Cloud Scheduler tomtom-calibration-weekly runs it (README.md).
-# Deploying changes the job's image and settings only; it does not run it. Nothing here is a secret: the job
-# reads BigQuery and writes Cloud Storage as its service account.
-#
-# No trigger exists yet. Run by hand from the repo root (SHORT_SHA is only filled in by a trigger):
+# OPTIONAL, not in use: builds services/tomtomcal/job.py as a Cloud Run Job (tomtom-calibration-train) for anyone
+# who later wants retraining on a schedule (README.md, "Later, if wanted"). Retraining is optional and run by hand;
+# gmapfetcher ships with a trained model and needs none of this. No trigger runs this file. Deploying changes the
+# job only and does not run it. Nothing here is a secret.
+# By hand from the repo root (SHORT_SHA is only filled in by a trigger):
 #   gcloud builds submit --project=swiftborder --region=asia-southeast1 \
 #     --config=services/tomtomcal/cloudbuild.yaml --substitutions=SHORT_SHA=$(git rev-parse --short HEAD) .
-# or create a push trigger on ^main$ with included files services/tomtomcal/** (README.md, "Deploy").
 
 steps:
   - id: Test
@@ -49,9 +47,10 @@ steps:
       - --task-timeout=1800s
       - --cpu=2
       - --memory=2Gi
-      # Where the models go; gmapfetcher reads gs://$MODEL_BUCKET/$MODEL_PREFIX/latest.json (its
-      # CALIBRATION_MODEL_URI). MIN_TRAIN: labelled 20-minute bins a route needs before a model is promoted.
-      - --update-env-vars=MODEL_BUCKET=swiftborder-models,MODEL_PREFIX=tomtom-to-google,MIN_TRAIN=1000,BQ_LOCATION=US
+      # Where the models go (for now the public bucket of traffic-24h.json); gmapfetcher reads
+      # gs://$MODEL_BUCKET/$MODEL_PREFIX/latest.json (its CALIBRATION_MODEL_URI). MIN_TRAIN: labelled 20-minute
+      # bins a route needs before a model is promoted.
+      - --update-env-vars=MODEL_BUCKET=swiftborder-public,MODEL_PREFIX=models/tomtom-to-google,MIN_TRAIN=1000,BQ_LOCATION=US
       - --update-labels=managed-by=cloud-build,commit-sha=$SHORT_SHA
 
 substitutions:

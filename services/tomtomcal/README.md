@@ -1,65 +1,100 @@
-# tomtomcal — Cloud Run Job `tomtom-calibration-train`
+# tomtomcal — TomTom -> Google calibration: training (optional, by hand)
 
-The weekly refit of the TomTom -> Google model that `gmap-woodlands-fetcher` uses to calibrate TomTom times
-for the website. This folder trains. [`services/gmapfetcher`](../gmapfetcher/README.md) only runs inference. **BigQuery
-keeps the raw numbers**: this job only reads it, and the fetcher writes TomTom's reply as sent.
-
-**Status (2026-12-12): in git, not yet in project `swiftborder`.** The bucket, job, scheduler and trigger below
-do not exist until someone runs [Setup](#setup-once). Until then the fetcher finds no model and shows TomTom's own times.
+Trains the model `gmap-woodlands-fetcher` uses to show a Google Maps-equivalent time for the Woodlands routes from
+TomTom alone. **Training is separate and optional.** The fetcher ships with a trained model
+([`../gmapfetcher/models/tomtom-to-google.json`](../gmapfetcher/models/tomtom-to-google.json)) and only runs it:
+no job, bucket object or schedule is needed for calibration to work. Retrain here when you want fresher weights.
+**BigQuery keeps the raw numbers**: this folder only reads it, and the fetcher writes TomTom's reply as sent.
 
 ## The model
 
 [`tomtom_to_google.py`](tomtom_to_google.py) is the model we agreed on. Its docstring holds the algorithm, the
 "Do NOT" list and the validation. In short: one `HistGradientBoostingRegressor` (absolute error) per Woodlands
 route (`jb_to_woodlands`, `mandai_to_shell_jb`). Features are the last 9 TomTom readings on the 20-minute grid (t back
-to t-160m), hour of day (sin, cos) and day of week. The label is Google's `duration_in_traffic` at t.
+to t-160m), hour of day (sin, cos) and day of week. The label is Google's `duration_in_traffic` at t. One change from the
+agreed file: `early_stopping=False` is explicit. With sklearn's default (`"auto"`), early stopping would switch on by
+itself past 10,000 rows (about 20 weeks of data) and change the model unasked. Results today are the same.
 
-Walk-forward (3 weekly folds, 21 Nov to 12 Dec 2026, `v_provider_compare` export of 12 Dec), mean absolute error
-against Google, in minutes. Reproduced with `python job.py --csv <export> --no-upload` on 2026-12-12:
+## First calibration: `tt2g-20261212T1111` (the weights in use)
 
-| Route | Raw TomTom | This model | Within ±5 min |
-| --- | --- | --- | --- |
-| JB to SG | 7.87 | 3.58 | 74% |
-| SG to JB | 7.98 | 4.18 | 68% |
+Trained 12 Dec 2026 11:11 SGT from a `causeway.v_provider_compare` export (30 Oct to 12 Dec 00:40 SGT, 3,022
+labelled 20-minute bins per route), with `python job.py --csv <export> --out runs/tt2g-20261212T1111 --no-upload`.
+Files: [`runs/tt2g-20261212T1111/`](runs/tt2g-20261212T1111/) holds `models.joblib`, `models.json` and `report.json`.
+`models.json` is copied to gmapfetcher as its bundled model.
 
-The target is Google's estimate, not a measured crossing. One change from the file as agreed:
-`early_stopping=False` is now explicit. With sklearn's default (`"auto"`), early stopping would switch on by itself once a route
-passes 10,000 rows (about 20 weeks of data) and change the model without anyone choosing to. Today's results are
-the same either way.
+Walk-forward check (each week scored by a model trained on everything before it), mean absolute error against
+Google, in minutes:
 
-## One run ([`job.py`](job.py))
+| Route | Test week | Model | Raw TomTom | Bias | Within ±5 min |
+| --- | --- | --- | --- | --- | --- |
+| JB to SG | 21-28 Nov | 3.39 | 7.89 | -1.46 | 76.0% |
+| JB to SG | 28 Nov - 5 Dec | 3.39 | 8.06 | -0.95 | 76.0% |
+| JB to SG | 5-12 Dec | 3.95 | 7.67 | -0.66 | 70.6% |
+| **JB to SG** | **mean** | **3.58** | **7.87** | | **74.2%** |
+| SG to JB | 21-28 Nov | 3.49 | 7.58 | -0.75 | 74.4% |
+| SG to JB | 28 Nov - 5 Dec | 4.32 | 8.30 | -0.77 | 68.5% |
+| SG to JB | 5-12 Dec | 4.73 | 8.05 | -0.01 | 62.5% |
+| **SG to JB** | **mean** | **4.18** | **7.98** | | **68.5%** |
+
+The target is Google's estimate, not a measured crossing. The biggest misses are Google peaks over 60 min that
+TomTom does not see. The same numbers travel with the model: `evaluation` in `models.json`, `report.json`, and
+`calibration.walk_forward_mae_min` in the fetcher's public `traffic-24h-tomtom.json` and `route-map-tomtom.json`.
+
+## Retrain (optional)
+
+```bash
+pip install -r requirements-dev.txt
+python job.py                                         # BigQuery -> train -> gs://swiftborder-public/models/tomtom-to-google/
+python job.py --csv export.csv --out runs/<id> --no-upload   # or offline, from a v_provider_compare export
+```
+
+One run ([`job.py`](job.py)):
 
 1. Reads every Woodlands bin from `causeway.v_provider_compare` (BigQuery, location US): `bin_sgt`, `route_id`,
-   `gmaps_min`, `tomtom_min`, `tomtom_m`. These are the columns of the export the model was validated on.
-2. Walk-forward check: each of the last 3 weeks is scored by a model trained on everything before it.
-3. Fits one model per route on all of it.
-4. Writes `gs://$MODEL_BUCKET/$MODEL_PREFIX/runs/<run id>/`:
+   `gmaps_min`, `tomtom_min`, `tomtom_m`.
+2. Runs the walk-forward check above, then fits one model per route on all of it.
+3. Writes `runs/<id>/` with `models.joblib` (sklearn), `models.json` (the same trees as JSON,
+   [`model_json.py`](model_json.py)) and `report.json`. The id is `tt2g-<YYYYMMDDTHHMM>` SGT.
+4. **Promotes** the run to `latest.json`, `latest.joblib` and `latest.report.json` only if every route has at least
+   `MIN_TRAIN` labelled bins, beats raw TomTom on the walk-forward check, and its JSON trees reproduce sklearn's
+   predictions. If not, `latest.*` stays as it was and the script exits 3.
 
-   | File | What | Read by |
-   | --- | --- | --- |
-   | `models.joblib` | the sklearn models (dict route_id -> model) | Python: `joblib.load`, then `tomtom_to_google.predict_one` / `predict_frame` |
-   | `models.json` | the same trees as JSON, about 0.8 MB ([`model_json.py`](model_json.py), format `swiftborder-hgb-v1`) | gmapfetcher ([`gbm.js`](../gmapfetcher/gbm.js)) |
-   | `report.json` | walk-forward table, row counts, promoted or not and why | people |
+Where the fetcher picks it up: with `CALIBRATION_MODEL_URI=gs://swiftborder-public/models/tomtom-to-google/latest.json`
+(set in [`../gmapfetcher/cloudbuild.yaml`](../gmapfetcher/cloudbuild.yaml)), the next run uses the new
+`latest.json`. It downloads again only when the object's generation changes. Until an upload exists, or if an
+upload fails its checks, the fetcher uses its bundled model. To make a retrain the bundled default as well,
+commit its `runs/<id>/` and copy its `models.json` to `../gmapfetcher/models/tomtom-to-google.json`. A test checks
+that the newest committed run and the bundled file match.
 
-5. **Promotes** the run by copying it to `latest.json` and `latest.joblib`, but only if every route has at least
-   `MIN_TRAIN` labelled bins, a walk-forward MAE under raw TomTom's, and JSON trees that reproduce sklearn's predictions.
-   If not, `latest.*` keeps the last good model and the job exits 3, so the execution shows as failed.
+### Publish a saved run to the bucket
 
-The run id is `tt2g-<YYYYMMDDTHHMM>` (SGT). Old runs stay in `runs/` so any week's model can be reloaded.
+The weights live, for now, in the public bucket the fetcher writes `traffic-24h.json` to (`swiftborder-public`,
+under `models/tomtom-to-google/`). Anyone can download them and the report. The first run is committed but **not
+yet uploaded**. This session had no GCP credentials. To upload it (no retraining), from this folder, with ADC that
+can write to the bucket:
 
-### Recall a saved model
+```bash
+python job.py --publish runs/tt2g-20261212T1111
+```
+
+That writes `runs/tt2g-20261212T1111/{models.json,models.joblib,report.json}` and `latest.{json,joblib,report.json}`
+with `Cache-Control: no-cache`. The fetcher switches from its bundled copy to the bucket's on its next run. It is the
+same model, so nothing on the site changes.
+
+### Recall saved weights
 
 ```python
 import joblib, pandas as pd, tomtom_to_google as t2g
-models = joblib.load("latest.joblib")      # gcloud storage cp gs://swiftborder-models/tomtom-to-google/latest.joblib .
+models = joblib.load("runs/tt2g-20261212T1111/models.joblib")   # or latest.joblib from the bucket
 t2g.predict_one(models["jb_to_woodlands"], [31.2, 30.8, None, 29.5, 28.0, 27.1, 26.9, 26.0, 25.4],
                 pd.Timestamp("2026-12-12T18:40"))
 ```
 
 `models.joblib` loads only on the pinned scikit-learn (1.9.1, [`requirements.txt`](requirements.txt)). `models.json`
-does not depend on a sklearn version.
+does not depend on a sklearn version: `model_json.predict_row` reads it in Python, and gmapfetcher's
+[`gbm.js`](../gmapfetcher/gbm.js) reads it in Node.js.
 
-### Why JSON, and how it stays exact
+## Why JSON, and how it stays exact
 
 gmapfetcher is Node.js, and Python must stay out of its folder (its buildpack then picks Python; build `21e28a42`).
 So the trees are exported as plain JSON and walked in JS. Three things keep the two exact:
@@ -71,8 +106,8 @@ So the trees are exported as plain JSON and walked in JS. Three things keep the 
   Before this fix, 61 of 6,044 bins moved by up to 2 min.
 - Every file carries check rows with sklearn's own predictions. The fetcher refuses a file it cannot reproduce.
 
-On the 12 Dec 2026 export, the fetcher's calibrator rebuilt features from TomTom rows and gave the same estimate
-as `predict_frame` in all 6,044 bins, to the second. The committed fixture
+On the 12 Dec export, the fetcher's calibrator, rebuilding features from TomTom rows as BigQuery returns them, gave
+the same estimate as `predict_frame` in all 6,044 bins, to the second. The committed fixture
 [`../gmapfetcher/test/fixtures/tt2g-model.json`](../gmapfetcher/test/fixtures/tt2g-model.json) (synthetic data,
 [`make_gbm_fixture.py`](make_gbm_fixture.py)) keeps that true in both test suites. Re-run the script after changing
 features, binning or the JSON format.
@@ -81,56 +116,20 @@ features, binning or the JSON format.
 
 | Env var | Default |
 | --- | --- |
-| `MODEL_BUCKET` | `swiftborder-models` |
-| `MODEL_PREFIX` | `tomtom-to-google` |
+| `MODEL_BUCKET` | `swiftborder-public` (temporary: the public bucket of the 24-hour JSON) |
+| `MODEL_PREFIX` | `models/tomtom-to-google` |
 | `MIN_TRAIN` | `1000` (labelled 20-minute bins per route, about 2 weeks) |
 | `BQ_PROJECT` / `BQ_LOCATION` / `BQ_VIEW` | `swiftborder` / `US` / `causeway.v_provider_compare` |
 
-## Setup (once)
+## Later, if wanted: run it on a schedule
 
-These are proposed commands, not yet run. The job and the fetcher both run as the default compute service account
-`1095552466513-compute@developer.gserviceaccount.com` ([services/README.md](../README.md)).
+[`Dockerfile`](Dockerfile) and [`cloudbuild.yaml`](cloudbuild.yaml) can build the same script as a Cloud Run Job
+(`tomtom-calibration-train`, `asia-southeast1`). Cloud Scheduler could then run it weekly; Monday 03:17 SGT would
+follow a full week of labels. **None of this exists in project `swiftborder`, and nothing depends on it.** Nothing
+triggers the build file.
 
-```bash
-# 1. A private bucket for models (not swiftborder-public: nothing here is for the website)
-gcloud storage buckets create gs://swiftborder-models --project=swiftborder --location=asia-southeast1 \
-  --uniform-bucket-level-access --public-access-prevention
-gcloud storage buckets add-iam-policy-binding gs://swiftborder-models \
-  --member=serviceAccount:1095552466513-compute@developer.gserviceaccount.com --role=roles/storage.objectAdmin
-```
+## Tests
 
 ```bash
-# 2. Build, test and create the job (later: a push trigger on ^main$, included files services/tomtomcal/**)
-gcloud builds submit --project=swiftborder --region=asia-southeast1 \
-  --config=services/tomtomcal/cloudbuild.yaml --substitutions=SHORT_SHA=$(git rev-parse --short HEAD) .
-```
-
-```bash
-# 3. First model now, rather than next Monday
-gcloud run jobs execute tomtom-calibration-train --project=swiftborder --region=asia-southeast1 --wait
-```
-
-```bash
-# 4. Weekly: Mondays 03:17 SGT, after a full week of labels
-gcloud run jobs add-iam-policy-binding tomtom-calibration-train --project=swiftborder --region=asia-southeast1 \
-  --member=serviceAccount:1095552466513-compute@developer.gserviceaccount.com --role=roles/run.invoker
-gcloud scheduler jobs create http tomtom-calibration-weekly --project=swiftborder --location=asia-southeast1 \
-  --schedule="17 3 * * 1" --time-zone=Asia/Singapore --http-method=POST \
-  --uri=https://run.googleapis.com/v2/projects/swiftborder/locations/asia-southeast1/jobs/tomtom-calibration-train:run \
-  --oauth-service-account-email=1095552466513-compute@developer.gserviceaccount.com
-```
-
-After setup, refresh [docs/inventory.md](../../docs/inventory.md) and [services/README.md](../README.md) from a fresh query.
-
-The fetcher picks up a new `latest.json` on its next run. It reads the object's metadata each run and downloads
-only when the generation changes. Labels keep coming from its Google calls (`causeway.travel_times`, every 20 minutes).
-If those calls ever slow down, the job still trains on whatever bins have both providers.
-
-## Local
-
-```bash
-pip install -r requirements-dev.txt
-python -m pytest -q                                   # also: scripts/run_tests.sh tomtomcal
-python job.py --csv export.csv --out ./run --no-upload   # offline run from a v_provider_compare export
-python tomtom_to_google.py evaluate export.csv           # the agreed module's own CLI still works
+python -m pytest -q      # also: scripts/run_tests.sh tomtomcal; runs in GitHub Actions (tests.yml)
 ```

@@ -8,7 +8,7 @@ import { RAW_COLUMNS, applyTomTomResponse, flagOffRoute, tomtomDestination, tomt
 import { routesFor } from './routes.js';
 import { buildRouteMap, parseHours } from './routemap.js';
 import { calibrationInfo, calibratePoint, makeCalibrator } from './calibration.js';
-import { checkModel } from './gbm.js';
+import { makeModelLoader, parseModel } from './modelsource.js';
 import { readFileSync } from 'node:fs';
 import { APPROACH_TILES, approachSpeeds, buildApproaches, decodeTile, flowTileUrl } from './flowtiles.js';
 
@@ -33,9 +33,12 @@ const ROUTE_MAP_HOURS = parseHours(process.env.ROUTE_MAP_HOURS);
 const APPROACHES_ENABLED = parseFlag('APPROACHES_ENABLED', process.env.APPROACHES_ENABLED, false);
 const APPROACHES_OBJECT = process.env.APPROACHES_OBJECT || 'approaches-tomtom.json';
 const APPROACH_ROADS = JSON.parse(readFileSync(new URL('./approach-roads.json', import.meta.url), 'utf8'));
-// The TomTom -> Google model (calibration.js): JSON trees written weekly by the Cloud Run Job
-// tomtom-calibration-train (services/tomtomcal). This service only reads it. "off" shows TomTom's own times.
-const CALIBRATION_MODEL_URI = process.env.CALIBRATION_MODEL_URI || 'gs://swiftborder-models/tomtom-to-google/latest.json';
+// The TomTom -> Google model (calibration.js, modelsource.js): "bundled" (models/tomtom-to-google.json, shipped with
+// the service), "gs://bucket/object" (a retrained model, falling back to the bundled one) or "off". This service only
+// reads models; retraining is services/tomtomcal, run by hand.
+const CALIBRATION_MODEL_URI = process.env.CALIBRATION_MODEL_URI || 'bundled';
+// Read and checked at startup: a bundled model that fails its own checks stops the deploy rather than going live.
+const BUNDLED_MODEL = parseModel(readFileSync(new URL('./models/tomtom-to-google.json', import.meta.url), 'utf8'), 'bundled');
 // Must match the Cloud Scheduler `Gmap-Woodlands` cadence.
 const FETCH_INTERVAL_MIN = parseInterval(process.env.FETCH_INTERVAL_MIN);
 
@@ -52,17 +55,22 @@ if (TOMTOM_SNAPSHOT_OBJECT === SNAPSHOT_OBJECT) {
   throw new Error(`TOMTOM_SNAPSHOT_OBJECT must differ from SNAPSHOT_OBJECT (${SNAPSHOT_OBJECT})`);
 }
 
-function parseGsUri(uri) {
-  const m = /^gs:\/\/([^/]+)\/(.+)$/.exec(uri || '');
-  return m ? { bucket: m[1], object: m[2] } : null;
-}
-if (CALIBRATION_MODEL_URI !== 'off' && !parseGsUri(CALIBRATION_MODEL_URI)) {
-  throw new Error(`CALIBRATION_MODEL_URI must be gs://bucket/object or off (${CALIBRATION_MODEL_URI})`);
-}
-
 const maps = new Client({});
 const bigquery = new BigQuery();
 const storage = new Storage();
+
+// Throws at startup on a malformed CALIBRATION_MODEL_URI.
+const modelFile = (() => {
+  const m = /^gs:\/\/([^/]+)\/(.+)$/.exec(CALIBRATION_MODEL_URI);
+  return m ? storage.bucket(m[1]).file(m[2]) : null;
+})();
+const loadCalibrationModel = makeModelLoader({
+  uri: CALIBRATION_MODEL_URI,
+  bundled: BUNDLED_MODEL,
+  getGeneration: async () => (await modelFile.getMetadata())[0].generation,
+  download: async () => (await modelFile.download())[0].toString('utf8'),
+  log: (msg) => console.log(msg),
+});
 
 function baseRow(route, observedAt) {
   const sgt = toSgtParts(observedAt);
@@ -192,31 +200,6 @@ const PROVIDERS = [
     rawColumns: RAW_COLUMNS,
   },
 ];
-
-// The calibration model, kept between runs on a warm instance: downloaded again only when the object's
-// generation changes (a weekly retrain), so a run costs one metadata read. A file that fails gbm.js checkModel
-// is refused and the last good model stays in use. Throws only when there is no usable model at all.
-let modelCache = { generation: null, doc: null };
-async function loadCalibrationModel() {
-  if (CALIBRATION_MODEL_URI === 'off') return null;
-  const { bucket, object } = parseGsUri(CALIBRATION_MODEL_URI);
-  const file = storage.bucket(bucket).file(object);
-  try {
-    const [meta] = await file.getMetadata();
-    if (meta.generation !== modelCache.generation) {
-      const [buf] = await file.download();
-      const doc = JSON.parse(buf.toString('utf8'));
-      const problems = checkModel(doc);
-      if (problems.length) throw new Error(`model ${doc?.id ?? '?'} refused: ${problems.join('; ')}`.slice(0, 500));
-      modelCache = { generation: meta.generation, doc };
-      console.log(`[calibration] loaded ${doc.id} (generation ${meta.generation})`);
-    }
-  } catch (err) {
-    if (!modelCache.doc) throw err;
-    console.error('[calibration] keeping', modelCache.doc.id, 'after:', String(err?.message || err).slice(0, 500));
-  }
-  return modelCache.doc;
-}
 
 // Query the last 24h of `table` and overwrite its public JSON snapshot (the website reads Google's).
 // One series per route in `routes`. With `model` (TomTom), each real reading's time and speed go through
@@ -350,15 +333,15 @@ async function runProvider(p, observedAt) {
 
   // A snapshot failure must not fail the run: the data is already safely in
   // BigQuery and the next scheduled run regenerates the file from scratch.
-  // The calibration model (TomTom only). No model: TomTom's own times, and the run says why.
+  // The calibration model (TomTom only): the bucket copy if asked for and usable, else the bundled one.
   let model = null;
+  let calibrationSource = null;
   let calibrationError = null;
   if (p.calibrate) {
     try {
-      model = await loadCalibrationModel();
+      ({ doc: model, source: calibrationSource, error: calibrationError } = await loadCalibrationModel());
     } catch (err) {
       calibrationError = String(err?.message || err).slice(0, 500);
-      console.error(`[${p.name}] Calibration model not loaded:`, calibrationError);
     }
   }
 
@@ -390,7 +373,7 @@ async function runProvider(p, observedAt) {
     carried_forward: carried.length,
     snapshot_points: snapshotPoints,
     snapshot_error: snapshotError,
-    ...(p.calibrate ? { calibration: { id: calibrationInfo(calibrator).id, error: calibrationError } } : {}),
+    ...(p.calibrate ? { calibration: { id: calibrationInfo(calibrator).id, source: calibrationSource, error: calibrationError } } : {}),
     ...(p.routeMapObject ? { route_map_readings: routeMapReadings, route_map_error: routeMapError } : {}),
     rows: rows.map((r) => ({
       route_id: r.route_id,

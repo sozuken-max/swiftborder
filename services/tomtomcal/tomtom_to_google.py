@@ -38,11 +38,13 @@ Algorithm
 
 Where it runs (SwiftBorder)
 ---------------------------
-- Training: job.py, Cloud Run Job `tomtom-calibration-train`, weekly. It saves
-  models.joblib (this module's models, for Python) and models.json (the same
-  trees as plain JSON, model_json.py) to Cloud Storage. See README.md.
-- Inference: services/gmapfetcher (Node.js) loads models.json and walks the trees
-  (gbm.js) on every run. It never trains. BigQuery keeps TomTom's raw readings.
+- Training: job.py, optional and run by hand (the weekly cadence above is the aim,
+  not yet scheduled). It saves models.joblib (this module's models, for Python)
+  and models.json (the same trees as plain JSON, model_json.py) to runs/ and to
+  gs://swiftborder-public/models/tomtom-to-google/. See README.md.
+- Inference: services/gmapfetcher (Node.js) ships with a trained models.json,
+  prefers a newer one from the bucket, and walks the trees (gbm.js) on every run.
+  It never trains. BigQuery keeps TomTom's raw readings.
 
 Do NOT
 ------

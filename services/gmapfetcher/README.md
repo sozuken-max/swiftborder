@@ -152,16 +152,21 @@ fails does not stop the other; the run then returns 500.
   [`services/tomtomcal/tomtom_to_google.py`](../tomtomcal/tomtom_to_google.py). Per route, gradient-boosted trees read
   TomTom at t, t-20m, ..., t-160m, the hour and the weekday. Walk-forward MAE vs Google, 21 Nov - 12 Dec 2026: JB -> SG
   3.6 min (raw TomTom 7.9), SG -> JB 4.2 (8.0). Google's estimate, not a measured crossing.
-  - **This service does not train.** The Cloud Run Job `tomtom-calibration-train` ([`services/tomtomcal`](../tomtomcal/README.md))
-    refits weekly and writes the trees as JSON to `CALIBRATION_MODEL_URI` (`gs://swiftborder-models/tomtom-to-google/latest.json`).
-    Each run reads that object's metadata and downloads it only when its generation changes, so a warm instance keeps
-    the model in memory. [`gbm.js`](gbm.js) walks the trees. It refuses a file whose check rows (sklearn's own
-    predictions) it cannot reproduce, and then keeps the last good model.
+  - **This service does not train, and needs no training to run.** It ships with the first trained model,
+    [`models/tomtom-to-google.json`](models/tomtom-to-google.json) (run `tt2g-20261212T1111`, trained on 30 Oct to
+    12 Dec). That file is read and checked at startup, and a file that fails its checks stops the deploy.
+    Retraining is separate and optional ([`services/tomtomcal`](../tomtomcal/README.md), run by hand): it uploads
+    `latest.json` to `gs://swiftborder-public/models/tomtom-to-google/`. With `CALIBRATION_MODEL_URI` naming that
+    object ([`modelsource.js`](modelsource.js)), each run reads its metadata and downloads it only when its generation
+    changes. It uses the bundled model while the object is missing, and keeps the last good download if a new one fails
+    its checks. The run's JSON says which model was used (`calibration.source`) and why the bucket's was not
+    (`calibration.error`). [`gbm.js`](gbm.js) walks the trees. It refuses any file whose check rows (sklearn's own
+    predictions) it cannot reproduce.
   - **History comes from the snapshot query.** The same 24 hours of real TomTom rows build the snapshot, the
     calibrator (bins floored to 10 minutes as in `v_provider_compare`, only :00/:20/:40, readings over 12 km
     missing) and the 3-hour route map, so no extra BigQuery query is made.
-  - **TomTom's own time** is shown with no model loaded (the run's JSON says why under `calibration.error`), on Tuas
-    (no Google labels), for a reading off the 20-minute grid, and if the snapshot query fails.
+  - **TomTom's own time** is shown with `CALIBRATION_MODEL_URI=off`, on Tuas (no Google labels), for a reading off
+    the 20-minute grid, and if the snapshot query fails.
   - The estimate is used as it is. It can be under TomTom's time, and then every stretch gets faster by one factor.
     It is not smoothed: the model's "Do NOT" list found smoothing made it worse.
   - The 1.8.x model (TomTom + k x delay over free flow, per time band) is gone. It was off from 1.8.1 (findings 14).
@@ -454,7 +459,7 @@ or the value on the service (`--update-env-vars` leaves variables it does not na
 | `APPROACHES_OBJECT` | `approaches-tomtom.json` (must differ from the other objects) |
 | `BQ_DATASET` / `BQ_TABLE` | `causeway` / `travel_times` |
 | `BQ_LOCATION` | `US` |
-| `CALIBRATION_MODEL_URI` | `gs://swiftborder-models/tomtom-to-google/latest.json`; `off` shows TomTom's own times. Read only, written by `tomtom-calibration-train` |
+| `CALIBRATION_MODEL_URI` | `bundled` (`models/tomtom-to-google.json`); `gs://bucket/object` for a retrained model, falling back to the bundled one; `off` shows TomTom's own times. `cloudbuild.yaml` sets `gs://swiftborder-public/models/tomtom-to-google/latest.json` |
 | `SNAPSHOT_BUCKET` / `SNAPSHOT_OBJECT` | `swiftborder-public` / `traffic-24h.json` |
 
 ## Deploy

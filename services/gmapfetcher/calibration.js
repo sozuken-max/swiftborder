@@ -7,9 +7,10 @@
 // says at t. Walk-forward, 21 Nov - 12 Dec 2026, MAE vs Google: JB to SG 3.6 min (raw TomTom 7.9), SG to JB 4.2
 // (8.0). The target is Google's estimate, not a measured crossing.
 //
-// Training is not here. The Cloud Run Job tomtom-calibration-train refits weekly and writes the trees as JSON
-// (latest.json); index.js loads that file (cached until it changes), gbm.js walks the trees. With no model loaded,
-// a route without a model (Tuas), a bin off the 20-minute grid, or an off-route reading, the time is TomTom's own.
+// Training is not here, and is optional: the service ships with a trained model (models/tomtom-to-google.json), and a
+// retrain by hand (services/tomtomcal) can upload a newer latest.json that modelsource.js prefers. gbm.js walks the
+// trees. With calibration off, a route without a model (Tuas), a bin off the 20-minute grid, or an off-route reading,
+// the time is TomTom's own.
 // The 1.8.x model (TomTom + k x delay, k per time band) is gone; see docs/findings.md 14 for why it was off.
 //
 // Rules for every caller:
