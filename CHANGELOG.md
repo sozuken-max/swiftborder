@@ -2,10 +2,9 @@
 
 Repo and deploy changes that are not worth repeating in long-lived READMEs. For what is live in GCP, query project `swiftborder` and refresh [docs/inventory.md](docs/inventory.md).
 
-## 2026-12-12 (LinkPulse map: camera pins beside the road, with a direction point)
+## 2026-12-12 (LinkPulse map: camera pins show which way the camera looks)
 
-- `hosting/linkpulse/js/map.js`: camera pins no longer cover the route. LTA puts most cameras right on the road they film, so each pin is now pushed the least distance (in screen pixels, at most 64) that clears every route and approach line at its drawn width and offset, and the pins already placed (`dodgeCams`). This is worked out again on every zoom, and a pin keeps to the side it chose before where it can, so it does not hop across the road. Zoomed far in, where nothing is in the way, the pins sit at LTA's own position.
-- Each pin shows which way its camera looks: the white disc runs out to a slate point (a heading puck, the same idea as the beam on a navigation app's location dot or Street View's view cone, but built into the pin so it covers no line). The point clears the lines too. The pin's label and tooltip say "facing north-west" and so on, and the camera viewer says "Looking north-west". The pins' screen-reader labels now actually reach the page: MapLibre had been replacing them with "Map marker".
+- `hosting/linkpulse/js/map.js`: each camera pin's white disc runs out to a slate point the way its camera looks (`camPuck`): a heading puck, the same idea as the beam on a navigation app's location dot or Street View's view cone, but built into the pin so it adds nothing over the road. The pin's tooltip and label say "facing north-west" and so on, and the camera viewer (`js/cameras.js`) says "Looking north-west". The pins' screen-reader labels now reach the page: MapLibre had been replacing them with "Map marker". Pins stay at LTA's own positions: moving them off the lines was tried and dropped, as it blurred where each camera really is.
 - `js/config.js` `CAMERA_HEADING`: the data.gov.sg feed has positions but no headings. These were read off the six cameras the feed returned on 12 Dec (2701, 2702, 2704, 4703, 4712, 4713) against the map, so they are rough to about 20 degrees. Cameras not listed (2703, 2705, 2706, 4714, 4716, which were not in the feed that day) show a plain disc.
 - Checked in Chromium on the live feeds (12 Dec) at 500x520, zooms 12 to 16.5 over Woodlands; no page errors.
 

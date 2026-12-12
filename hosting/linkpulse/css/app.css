@@ -525,8 +525,7 @@ img { display: block; }
 .map-loc[data-state="follow"] .ic { color: #fff; }
 .map-loc:focus-visible, .map-chip:focus-visible, .map-q:focus-visible { outline: 2px solid var(--green-2); outline-offset: 2px; }
 /* A camera: a white disc with a camera in it and, where its heading is known (CAMERA_HEADING), a point the way it
-   looks, built into the disc as on a navigation app's heading puck (map.js camPuck). The marker sits beside the road
-   rather than on it (map.js dodgeCams). */
+   looks, built into the disc as on a navigation app's heading puck (map.js camPuck). */
 .map-cam { position: relative; width: 26px; height: 26px; padding: 0; border: 0; background: none; cursor: pointer; }
 .cam-dot { position: relative; width: 26px; height: 26px; border-radius: 50%; background: #fff; display: grid; place-items: center; box-shadow: 0 4px 10px rgba(15, 23, 42, .3); color: var(--ink-2); }
 .cam-puck ~ .cam-dot { box-shadow: none; }
