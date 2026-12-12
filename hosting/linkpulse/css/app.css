@@ -526,17 +526,90 @@ img { display: block; }
 .map-loc:focus-visible, .map-chip:focus-visible, .map-q:focus-visible { outline: 2px solid var(--green-2); outline-offset: 2px; }
 .map-cam { width: 26px; height: 26px; border-radius: 50%; background: #fff; display: grid; place-items: center; box-shadow: 0 4px 10px rgba(15, 23, 42, .3); color: var(--ink-2); border: 2px solid #fff; cursor: pointer; }
 .map-cam .ic { width: 14px; height: 14px; }
-/* Queue card: the crossing and its minutes, then a row per clearance (SG, MY in the order driven): its queue and
-   minutes, coloured against half the trip's thresholds. Zoomed out, only the first line. */
-.map-q { display: grid; grid-template-columns: auto 1fr auto; column-gap: 8px; row-gap: 2px; align-items: baseline; padding: 7px 11px 8px; border-radius: 14px; text-align: left; cursor: pointer; border-left: 3px solid var(--lv); min-width: 150px; }
-.q-head { grid-column: 1 / -1; display: flex; justify-content: space-between; gap: 10px; font-size: 12.5px; font-weight: 800; color: var(--ink); }
-.q-min { font-family: var(--font-head); color: var(--lv); }
-.q-row { display: contents; font-size: 11.5px; }
-.q-row i { font-style: normal; font-size: 10px; font-weight: 800; letter-spacing: .04em; color: var(--muted); }
-.q-row span { color: var(--ink-2); font-weight: 600; white-space: nowrap; }
-.q-row b { font-family: var(--font-head); font-weight: 700; text-align: right; white-space: nowrap; color: var(--lv); }
-.far .q-row { display: none; }
-.far .map-q { min-width: 0; row-gap: 0; }
+/* Crossing banner: the crossing's name, then a row per direction (an arrow the way it goes, where to, its minutes).
+   Every part opens the crossing's panel. The same at every zoom. */
+.map-q { display: grid; grid-template-columns: auto 1fr auto; column-gap: 6px; padding: 5px 6px 6px; border-radius: 14px; text-align: left; min-width: 158px; }
+.q-head { grid-column: 1 / -1; display: flex; align-items: center; gap: 2px; padding: 2px 4px 3px; font-size: 12.5px; font-weight: 800; color: var(--ink); text-align: left; }
+.q-head .ic { width: 14px; height: 14px; color: var(--muted); stroke-width: 2.4; }
+.q-dir { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center; padding: 3px 4px; border-radius: 8px; font-size: 12px; text-align: left; }
+.q-dir span { color: var(--ink-2); font-weight: 650; white-space: nowrap; }
+.q-dir b { font-family: var(--font-head); font-size: 14px; font-weight: 700; text-align: right; white-space: nowrap; color: var(--lv); }
+.map-q button:hover { background: rgba(15, 23, 42, .06); }
+.map-q button:focus-visible { outline: 2px solid var(--green-2); outline-offset: 0; }
+/* The countries' names, zoomed out only (.near from COUNTRY_MAX_ZOOM). */
+.map-country { pointer-events: none; font-family: var(--font-head); font-size: 14px; font-weight: 700; letter-spacing: .26em; text-transform: uppercase; color: rgba(51, 65, 85, .55); text-shadow: 0 0 3px #fff, 0 0 6px #fff; }
+.near .map-country { display: none; }
+.dir-arrow { width: 13px; height: 13px; fill: var(--ink-2); flex: none; }
+.dir-arrow.down { transform: rotate(180deg); }
+.map-chip .ic { width: 14px; height: 14px; margin-right: -4px; color: var(--muted); stroke-width: 2.4; }
+/* With a crossing open, its panel holds the speed key: the floating controls step aside. */
+.panel-open .map-float { display: none; }
+.panel-open .maplibregl-ctrl-bottom-right { bottom: calc(var(--panel-h, 0px) + 6px); }
+
+/* Crossing panel: across the bottom on a phone, at the bottom left on a wide screen. Heads for both directions
+   (the highlighted one outlined), then the north-up diagram, then the speed key. */
+.map-panel {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 5;
+    max-width: var(--col);
+    margin-inline: auto;
+    padding: 12px 14px calc(var(--safe-b) + 10px);
+    max-height: calc(100% - 64px);
+    overflow-y: auto;
+    border-radius: 22px 22px 0 0;
+    background: var(--glass-strong);
+    -webkit-backdrop-filter: var(--blur);
+    backdrop-filter: var(--blur);
+    border: 1px solid var(--glass-edge);
+    box-shadow: 0 -10px 30px -12px rgba(15, 23, 42, .35);
+}
+.mp-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+.mp-top h2 { font-family: var(--font-head); font-size: 17px; font-weight: 700; line-height: 1.2; }
+.mp-top p { font-size: 11.5px; color: var(--muted); font-weight: 600; margin-top: 1px; }
+.mp-close { width: 34px; height: 34px; flex: none; display: grid; place-items: center; border-radius: 50%; background: rgba(15, 23, 42, .06); }
+.mp-close .ic { width: 16px; height: 16px; stroke-width: 2.4; }
+.mp-dirs { display: grid; grid-template-columns: 1fr var(--strip, 63px) 1fr; gap: 0; align-items: stretch; margin-bottom: 4px; }
+.mp-dir { display: flex; flex-direction: column; gap: 1px; padding: 7px 10px 8px; border-radius: 14px; border: 1.5px solid transparent; text-align: left; opacity: .62; transition: opacity .2s, background .2s; }
+.mp-dir:last-child { text-align: right; align-items: flex-end; }
+.mp-dir.on { opacity: 1; background: #fff; border-color: rgba(15, 23, 42, .14); box-shadow: 0 4px 12px -6px rgba(15, 23, 42, .3); }
+.mp-dir-to { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; font-weight: 750; color: var(--ink); }
+.mp-dir-min { font-family: var(--font-head); font-size: 24px; font-weight: 700; line-height: 1.1; color: var(--lv); }
+.mp-dir-sub { font-size: 10.5px; font-weight: 700; letter-spacing: .04em; color: var(--muted); }
+.mp-dir:focus-visible, .mp-close:focus-visible { outline: 2px solid var(--green-2); outline-offset: 2px; }
+.mp-foot { display: flex; justify-content: center; margin-top: 8px; }
+.mp-legend { box-shadow: none; background: rgba(15, 23, 42, .04); border-color: transparent; }
+@media (min-width: 700px) {
+    .map-panel { left: 12px; right: auto; bottom: 12px; width: 400px; margin: 0; border-radius: 22px; max-height: calc(100% - 80px); box-shadow: 0 14px 34px -14px rgba(15, 23, 42, .4); }
+}
+
+/* The diagram: Malaysia's shore above, the strait, Singapore's below; the carriageways' strip in the middle,
+   each clearance labelled beside its checkpoint on its own carriageway's side. */
+.lin { position: relative; overflow: hidden; border-radius: 14px; background: #f1f5f9; }
+.lin-band { position: absolute; left: 0; right: 0; }
+.lin-band span { position: absolute; left: 10px; font-size: 10.5px; font-weight: 600; color: var(--muted); }
+.lin-band b { font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-2); margin-right: 3px; }
+.lin-band.my { background: #f6efe4; }
+.lin-band.my span { top: 6px; }
+.lin-band.sg { background: #eef2f6; }
+.lin-band.sg span { bottom: 6px; }
+.lin-band.water { background: linear-gradient(180deg, #cfe3f5, #bcd8f0); }
+.lin-band.water span { top: 50%; transform: translateY(-50%); font-style: italic; color: #3f6f99; }
+.lin-strip { position: absolute; top: 0; left: 50%; transform: translateX(-50%); overflow: visible; }
+.lin-plaza { fill: none; stroke: #475569; stroke-width: 1.5; }
+.lin-chev { fill: none; stroke: #fff; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; opacity: .9; }
+.lin-tip { fill: var(--ink-2); }
+.lin-lane { transition: opacity .2s; }
+.lin-lane.dim { opacity: .4; }
+.lin-lab { position: absolute; transform: translateY(-50%); width: calc(50% - var(--strip) / 2 - 8px); display: flex; flex-direction: column; gap: 1px; font-size: 11px; line-height: 1.25; color: var(--ink-2); font-weight: 600; transition: opacity .2s; }
+.lin-lab.l { right: calc(50% + var(--strip) / 2 + 4px); text-align: right; align-items: flex-end; }
+.lin-lab.r { left: calc(50% + var(--strip) / 2 + 4px); }
+.lin-lab b { font-size: 12px; font-weight: 800; color: var(--ink); white-space: nowrap; }
+.lin-lab em { font-style: normal; font-family: var(--font-head); font-size: 13.5px; color: var(--lv); margin-left: 2px; }
+.lin-lab .lin-cp { font-size: 10px; font-weight: 700; letter-spacing: .02em; color: var(--muted); }
+.lin-lab.dim { opacity: .5; }
 /* Your location: a blue dot in a white ring with a slow pulse, a cone the way you head, grey when rough */
 .map-me { position: relative; width: 22px; height: 22px; pointer-events: none; }
 .map-me i { position: absolute; border-radius: 50%; }

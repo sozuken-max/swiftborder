@@ -33,7 +33,7 @@ export const MAP = {
     // crossings' Johor ends and the drive to them.
     bounds: [[103.6 - 0.225, 1.16 - 0.225], [104.09 + 0.225, 1.48 + 0.225]],
     minZoom: 9,
-    // Below this zoom the queue labels shrink to the crossing's name and minutes.
+    // Below this zoom the crossing banners sit above their crossing instead of beside it.
     detailZoom: 11.6,
     // Your location: the zoom it flies to, the speed from which the heading cone shows, the accuracy above
     // which the dot is greyed.
@@ -65,6 +65,8 @@ export const CROSSINGS = {
         // Series colour wherever both crossings share a chart: blue and plum, clear of the speed and congestion colours
         // and checked for colour blindness (with direct labels as the second cue).
         color: '#257de0',
+        // The places at each end, for the map panel's land bands.
+        shores: { SG: 'Woodlands', MY: 'Johor Bahru' },
         routes: { SG_TO_MY: 'mandai_to_shell_jb', MY_TO_SG: 'jb_to_woodlands' },
         hero: '2701',
         cameras: {
@@ -81,6 +83,7 @@ export const CROSSINGS = {
         name: 'Tuas Second Link',
         short: 'Tuas',
         color: '#9b2fae',
+        shores: { SG: 'Tuas', MY: 'Tanjung Kupang' },
         routes: { SG_TO_MY: 'tuas_sg_to_my', MY_TO_SG: 'tuas_my_to_sg' },
         hero: '4703',
         cameras: {

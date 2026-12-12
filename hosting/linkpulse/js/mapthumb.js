@@ -1,19 +1,18 @@
-// The overview's map preview: a still map of both crossings' routes in the chosen direction, coloured by live
-// road speed. It does not pan or zoom, so a swipe over it always scrolls the page; a tap anywhere opens the live
+// The overview's map preview: a still map of both crossings' routes in both directions, coloured by live road
+// speed, as on the live map. It does not pan or zoom, so a swipe over it always scrolls the page; a tap anywhere opens the live
 // map (the "lite map" pattern: a static preview in a scrolling page, the full map one tap away).
 //
 // The map is made once and moved into each fresh render of the overview, so a data refresh does not reload it.
 import { MAP, CROSSINGS } from './config.js';
-import { loadLib, addRouteLayers, routeFeatures } from './map.js';
+import { loadLib, addRouteLayers, routeFeatures, setRouteData } from './map.js';
 import { routeGeometry } from './data.js';
 import { pointAt, esc } from './util.js';
 import { icon } from './ui.js';
 
 const PAD = { top: 34, bottom: 34, left: 26, right: 26 };
-let el = null, map = null, ready = false, dir = 'SG_TO_MY', labels = [];
+let el = null, map = null, ready = false, labels = [];
 
-export function mount(slot, dirKey) {
-    dir = dirKey;
+export function mount(slot) {
     if (!el) build();
     slot.replaceWith(el);
     if (ready) { map.resize(); draw(); }
@@ -48,17 +47,14 @@ function build() {
 }
 
 function draw() {
-    const { casing, speed, approach, approachBase, bounds } = routeFeatures(dir);
-    map.getSource('casing').setData(casing);
-    map.getSource('speed').setData(speed);
-    map.getSource('approach-base').setData(approachBase);
-    map.getSource('approach').setData(approach);
+    const f = routeFeatures(), { bounds } = f;
+    setRouteData(map, f);
     if (!bounds.isEmpty()) map.fitBounds(bounds, { padding: PAD, duration: 0, maxZoom: 13 });
     // Each crossing's name beside its checkpoints, on the side facing the other crossing, as on the live map.
     labels.forEach((m) => m.remove());
     labels = [];
     for (const cKey of ['woodlands', 'tuas']) {
-        const g = routeGeometry(cKey, dir);
+        const g = routeGeometry(cKey, 'SG_TO_MY') || routeGeometry(cKey, 'MY_TO_SG');
         if (!g?.zones.length) continue;
         const zs = [...g.zones].sort((a, b) => a.from - b.from);
         const [lat, lon] = pointAt(g.pm, (zs[0].from + zs.at(-1).to) / 2);
