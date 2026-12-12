@@ -496,6 +496,8 @@ const MARK = { cp: [[0.24, 0.36], [0.62, 0.74]], border: 0.5 };
 // lane: the line's thickness; dot: a checkpoint's dot (at its exit); minRun: a stretch narrower than this (px) on the
 // diagram takes its longer neighbour's colour, so no sliver of colour shows; none: a stretch without a reading.
 const DIAGRAM = { lane: 10, dot: 14, minRun: 8, none: '#d1d5db' };
+// The white chevrons behind the line's point: each `step` px further back than the last.
+const ARROW_CUT = { step: 7 };
 
 // A clearance's queue (its tail to the checkpoint's exit, data.js queueSpan): the label over the line, and the
 // screen-reader text. Under 50 m is no queue.
@@ -563,7 +565,7 @@ function renderPanel() {
 // diagram): the country the trip starts in on the left, the other on the right. Each column holds its country's name
 // above the line and its clearance under it (what it is, the minutes as the largest text, the checkpoint's name), all
 // left-aligned to the column's edge. Across both runs the line: one continuous stroke in the map's road-speed colours,
-// round at the start and pointed at the end. Each checkpoint is a dot at its exit, where its wait ends; its queue
+// drawn as one arrow (a notched tail, a point, and white chevrons cut in behind the point). Each checkpoint is a dot at its exit, where its wait ends; its queue
 // counts back from there, through the checkpoint, to the tail, and is drawn over the line: a thin bracket from the
 // tail to the dot, with its length right-aligned to the dot ("1.8 km queue", or "No queue").
 function diagram(c, d, ln, width) {
@@ -599,9 +601,15 @@ function diagram(c, d, ln, width) {
         }, []);
     }
     const stops = segs.map(([lo, hi, c0]) => `<stop offset="${lo.toFixed(4)}" stop-color="${c0}"/><stop offset="${hi.toFixed(4)}" stop-color="${c0}"/>`).join('');
-    // The line: a round start and a plain point at the end, no wider than the line, at the map arrows' slope.
-    const r = lw / 2, th = CHEV_SLOPE * (lw / 2), xb = x1 - th;
-    const shape = `M${f(x0 + r)} ${lt}H${f(xb)}L${f(x1)} ${yL}L${f(xb)} ${lb}H${f(x0 + r)}A${r} ${r} 0 0 1 ${f(x0 + r)} ${lt}Z`;
+    // The line as one arrow, so the way it runs shows before anything is read: a notch cut into the start (an arrow's
+    // tail) and a point at the end, both at the map arrows' slope and no wider than the line, with white chevrons cut
+    // across it just behind the point, parallel to it (as on the map's lines), clipped to the line.
+    const th = CHEV_SLOPE * (lw / 2), xb = x1 - th;
+    const shape = `M${f(x0)} ${lt}H${f(xb)}L${f(x1)} ${yL}L${f(xb)} ${lb}H${f(x0)}L${f(x0 + th)} ${yL}Z`;
+    const cuts = [1, 2].map((k) => {
+        const o = k * ARROW_CUT.step;
+        return `<path class="lin-cut" d="M${f(xb - o)} ${lt - 1}L${f(x1 - o)} ${yL}L${f(xb - o)} ${lb + 1}"/>`;
+    }).join('');
     const exitX = (i) => x(MARK.cp[i][1]);
     const dots = MARK.cp.map((_, i) => `<circle class="lin-dot" cx="${f(exitX(i))}" cy="${yL}" r="${dot / 2 - 1.25}"/>`).join('');
     // Each queue: a bracket from its tail to the checkpoint's dot (left out under 6 px wide), and its length over it.
@@ -614,7 +622,8 @@ function diagram(c, d, ln, width) {
         return `<path class="lin-qb" d="M${f(qa)} ${f(yQ + 4)}V${f(yQ)}H${f(qz)}V${f(yQ + 4)}"/>`;
     }).join('');
     const svg = `<defs><linearGradient id="lin-g" gradientUnits="userSpaceOnUse" x1="${f(x0)}" y1="0" x2="${f(x1)}" y2="0">${stops}</linearGradient></defs>
-        <path d="${shape}" fill="url(#lin-g)"/>${brackets}${dots}`;
+        <clipPath id="lin-clip"><path d="${shape}"/></clipPath>
+        <path d="${shape}" fill="url(#lin-g)"/><g clip-path="url(#lin-clip)">${cuts}</g>${brackets}${dots}`;
     // The columns: the border's place, and whether the shore's name fits beside the country's.
     const xB = x(MARK.border), roomy = xB - x0 >= 140;
     const [from, to] = up ? ['SG', 'MY'] : ['MY', 'SG'];
