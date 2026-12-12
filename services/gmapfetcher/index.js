@@ -2,12 +2,13 @@ import { http } from '@google-cloud/functions-framework';
 import { Client } from '@googlemaps/google-maps-services-js';
 import { BigQuery } from '@google-cloud/bigquery';
 import { Storage } from '@google-cloud/storage';
-import { fillMidpoints } from './snapshot.js';
+import { fillCalibrated, fillMidpoints } from './snapshot.js';
 import { CARRY_TAG, carryForward, parseFlag, parseInterval, toSgtParts } from './carry.js';
 import { RAW_COLUMNS, applyTomTomResponse, flagOffRoute, tomtomDestination, tomtomRawColumns, tomtomUrl } from './tomtom.js';
 import { routesFor } from './routes.js';
 import { buildRouteMap, parseHours } from './routemap.js';
-import { CALIBRATION_INFO, calibratePoint } from './calibration.js';
+import { calibrationInfo, calibratePoint, makeCalibrator } from './calibration.js';
+import { makeModelLoader, parseModel } from './modelsource.js';
 import { readFileSync } from 'node:fs';
 import { APPROACH_TILES, approachSpeeds, buildApproaches, decodeTile, flowTileUrl } from './flowtiles.js';
 
@@ -32,6 +33,12 @@ const ROUTE_MAP_HOURS = parseHours(process.env.ROUTE_MAP_HOURS);
 const APPROACHES_ENABLED = parseFlag('APPROACHES_ENABLED', process.env.APPROACHES_ENABLED, false);
 const APPROACHES_OBJECT = process.env.APPROACHES_OBJECT || 'approaches-tomtom.json';
 const APPROACH_ROADS = JSON.parse(readFileSync(new URL('./approach-roads.json', import.meta.url), 'utf8'));
+// The TomTom -> Google model (calibration.js, modelsource.js): "bundled" (models/tomtom-to-google.json, shipped with
+// the service), "gs://bucket/object" (a retrained model, falling back to the bundled one) or "off". This service only
+// reads models; retraining is services/tomtomcal, run by hand.
+const CALIBRATION_MODEL_URI = process.env.CALIBRATION_MODEL_URI || 'bundled';
+// Read and checked at startup: a bundled model that fails its own checks stops the deploy rather than going live.
+const BUNDLED_MODEL = parseModel(readFileSync(new URL('./models/tomtom-to-google.json', import.meta.url), 'utf8'), 'bundled');
 // Must match the Cloud Scheduler `Gmap-Woodlands` cadence.
 const FETCH_INTERVAL_MIN = parseInterval(process.env.FETCH_INTERVAL_MIN);
 
@@ -51,6 +58,19 @@ if (TOMTOM_SNAPSHOT_OBJECT === SNAPSHOT_OBJECT) {
 const maps = new Client({});
 const bigquery = new BigQuery();
 const storage = new Storage();
+
+// Throws at startup on a malformed CALIBRATION_MODEL_URI.
+const modelFile = (() => {
+  const m = /^gs:\/\/([^/]+)\/(.+)$/.exec(CALIBRATION_MODEL_URI);
+  return m ? storage.bucket(m[1]).file(m[2]) : null;
+})();
+const loadCalibrationModel = makeModelLoader({
+  uri: CALIBRATION_MODEL_URI,
+  bundled: BUNDLED_MODEL,
+  getGeneration: async () => (await modelFile.getMetadata())[0].generation,
+  download: async () => (await modelFile.download())[0].toString('utf8'),
+  log: (msg) => console.log(msg),
+});
 
 function baseRow(route, observedAt) {
   const sgt = toSgtParts(observedAt);
@@ -172,7 +192,8 @@ const PROVIDERS = [
     routes: routesFor('tomtom'),
     table: TOMTOM_BQ_TABLE,
     snapshotObject: TOMTOM_SNAPSHOT_OBJECT,
-    // Snapshot times and speeds go through calibration.js; the table keeps TomTom's reply as sent.
+    // Snapshot and route-map times and speeds go through calibration.js (the TomTom -> Google model); the table
+    // keeps TomTom's reply as sent.
     calibrate: true,
     routeMapObject: ROUTE_MAP_OBJECT,
     // Added in 1.6.0: left out of carried-forward copies, and dropped (with a warning) if the table lacks them.
@@ -181,15 +202,17 @@ const PROVIDERS = [
 ];
 
 // Query the last 24h of `table` and overwrite its public JSON snapshot (the website reads Google's).
-// One series per route in `routes`. With `calibrate` (TomTom), each point's time and speed go through
-// calibration.js and TomTom's own time is kept as a fifth column; BigQuery is only read, never rewritten.
-async function writeSnapshot(observedAt, routes, table, snapshotObject, calibrate = false) {
+// One series per route in `routes`. With `model` (TomTom), each real reading's time and speed go through
+// calibration.js, the filled points are drawn between calibrated readings, and TomTom's own time is kept as a
+// fifth column; BigQuery is only read, never rewritten. Returns the row count and the run's calibrator (built
+// from these rows: 24 hours is the 3-hour history every route-map reading needs), or null without a model.
+async function writeSnapshot(observedAt, routes, table, snapshotObject, calibrate = false, model = null) {
   const query = `
     SELECT
       FORMAT_DATETIME('%Y-%m-%dT%H:%M', observed_at_sgt) AS t,
       route_id,
       duration_in_traffic_sec AS sec,
-      duration_sec AS free_sec,
+      distance_m,
       speed_kmh
     FROM \`${BQ_DATASET}.${table}\`
     WHERE observed_at >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 24 HOUR)
@@ -201,26 +224,20 @@ async function writeSnapshot(observedAt, routes, table, snapshotObject, calibrat
 
   const [rows] = await bigquery.query({ query, location: BQ_LOCATION });
 
+  const calibrator = calibrate ? makeCalibrator(model, rows) : null;
   const series = {};
-  const free = {}; // route_id -> SGT minute -> free-flow seconds (TomTom's; Google's duration_sec is unused)
   for (const r of routes) {
     series[r.route_id] = { name: r.route_name, crossing: r.crossing, direction: r.direction, points: [] };
   }
   for (const row of rows) {
     if (!series[row.route_id]) continue;
     series[row.route_id].points.push([row.t, row.sec, row.speed_kmh]);
-    (free[row.route_id] ??= new Map()).set(row.t, row.free_sec ?? null);
   }
   for (const [id, s] of Object.entries(series)) {
-    s.points = fillMidpoints(s.points, { gapMin: FETCH_INTERVAL_MIN });
-    if (calibrate) {
-      // A filled point takes the free-flow time of the reading before it.
-      let lastFree = null;
-      s.points = s.points.map((pt) => {
-        if (!pt[3]) lastFree = free[id]?.get(pt[0]) ?? null;
-        return calibratePoint(id, pt, lastFree);
-      });
-    }
+    const fill = { gapMin: FETCH_INTERVAL_MIN };
+    s.points = calibrate
+      ? fillCalibrated(s.points, s.points.map((pt) => calibratePoint(id, pt, calibrator)), fill)
+      : fillMidpoints(s.points, fill);
   }
 
   const pointFormat = ['datetime_sgt', 'duration_in_traffic_sec', 'speed_kmh', 'interpolated'];
@@ -228,7 +245,7 @@ async function writeSnapshot(observedAt, routes, table, snapshotObject, calibrat
     updated_at_sgt: toSgtParts(observedAt).datetime,
     window_hours: 24,
     point_format: calibrate ? [...pointFormat, 'duration_in_traffic_sec_raw'] : pointFormat,
-    ...(calibrate ? { calibration: CALIBRATION_INFO } : {}),
+    ...(calibrate ? { calibration: calibrationInfo(calibrator) } : {}),
     series,
   };
 
@@ -240,12 +257,12 @@ async function writeSnapshot(observedAt, routes, table, snapshotObject, calibrat
       metadata: { cacheControl: 'public, max-age=300' },
     });
 
-  return rows.length;
+  return { points: rows.length, calibrator };
 }
 
 // Query the last `hours` of TomTom readings with their route shape, progress and traffic, and overwrite the
 // website's route-map JSON (routemap.js). Only real readings: OK, shape stored as sent, not carried forward.
-async function writeRouteMap(observedAt, routes, table, object, hours) {
+async function writeRouteMap(observedAt, routes, table, object, hours, calibrator = null) {
   const query = `
     SELECT
       FORMAT_DATETIME('%Y-%m-%dT%H:%M', observed_at_sgt) AS t,
@@ -267,7 +284,7 @@ async function writeRouteMap(observedAt, routes, table, object, hours) {
   `;
 
   const [rows] = await bigquery.query({ query, location: BQ_LOCATION, params: { hours } });
-  const payload = buildRouteMap({ rows, routes, hours, updatedAtSgt: toSgtParts(observedAt).datetime });
+  const payload = buildRouteMap({ rows, routes, hours, updatedAtSgt: toSgtParts(observedAt).datetime, calibrator });
 
   await storage
     .bucket(SNAPSHOT_BUCKET)
@@ -316,10 +333,23 @@ async function runProvider(p, observedAt) {
 
   // A snapshot failure must not fail the run: the data is already safely in
   // BigQuery and the next scheduled run regenerates the file from scratch.
+  // The calibration model (TomTom only): the bucket copy if asked for and usable, else the bundled one.
+  let model = null;
+  let calibrationSource = null;
+  let calibrationError = null;
+  if (p.calibrate) {
+    try {
+      ({ doc: model, source: calibrationSource, error: calibrationError } = await loadCalibrationModel());
+    } catch (err) {
+      calibrationError = String(err?.message || err).slice(0, 500);
+    }
+  }
+
   let snapshotPoints = null;
   let snapshotError = null;
+  let calibrator = null;
   try {
-    snapshotPoints = await writeSnapshot(observedAt, p.routes, p.table, p.snapshotObject, p.calibrate);
+    ({ points: snapshotPoints, calibrator } = await writeSnapshot(observedAt, p.routes, p.table, p.snapshotObject, p.calibrate, model));
   } catch (err) {
     snapshotError = String(err?.message || err).slice(0, 500);
     console.error(`[${p.name}] Snapshot write failed:`, snapshotError);
@@ -330,7 +360,7 @@ async function runProvider(p, observedAt) {
   let routeMapError = null;
   if (p.routeMapObject) {
     try {
-      routeMapReadings = await writeRouteMap(observedAt, p.routes, p.table, p.routeMapObject, ROUTE_MAP_HOURS);
+      routeMapReadings = await writeRouteMap(observedAt, p.routes, p.table, p.routeMapObject, ROUTE_MAP_HOURS, calibrator);
     } catch (err) {
       routeMapError = String(err?.message || err).slice(0, 500);
       console.error(`[${p.name}] Route map write failed:`, routeMapError);
@@ -343,6 +373,7 @@ async function runProvider(p, observedAt) {
     carried_forward: carried.length,
     snapshot_points: snapshotPoints,
     snapshot_error: snapshotError,
+    ...(p.calibrate ? { calibration: { id: calibrationInfo(calibrator).id, source: calibrationSource, error: calibrationError } } : {}),
     ...(p.routeMapObject ? { route_map_readings: routeMapReadings, route_map_error: routeMapError } : {}),
     rows: rows.map((r) => ({
       route_id: r.route_id,

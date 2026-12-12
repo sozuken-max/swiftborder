@@ -143,19 +143,34 @@ fails does not stop the other; the run then returns 500.
   Failed calls are kept as `HTTP_<code>`, `NO_ROUTE` or `ERROR` rows, detours as `OFF_ROUTE` (see Routes). Carried-forward rows work as for Google.
 - **Snapshot:** `gs://swiftborder-public/traffic-24h-tomtom.json` (`TOMTOM_SNAPSHOT_OBJECT`), Google's format,
   with all four routes. Each series also carries `crossing` (`woodlands` or `tuas`). Since 1.8.0 its times and
-  speeds go through the calibration (next item; off in 1.8.1) and each point has a fifth column, `duration_in_traffic_sec_raw`, TomTom's own
-  time; the payload names the model in `calibration`. The website still reads only `traffic-24h.json`.
-- **Calibration (1.8.1: off):** [`calibration.js`](calibration.js) is the one place that turns a TomTom time into the
-  minutes the website shows, so every TomTom map, card or chart agrees. Model: TomTom + k × max(0, TomTom − free
-  flow), with k per route, SGT time band and weekday or weekend, so only TomTom's delay over its own free-flow time
-  is scaled and clear traffic keeps TomTom's time. **No route has a fitted k yet, so every time shown is TomTom's
-  own.** The 1.8.0 model (minutes = a + b × TomTom minutes) was fitted only on readings where checkpoint.sg showed
-  more than 21.5 min, never on clear traffic; SG → JB was a flat × 1.88, which put an empty road at about 30 min and
-  turned TomTom's 29.5 min into 55 at 00:20 SGT on 2026-12-10. Refit with
-  [`eval/studies/tomtom_calibration.py`](../../eval/studies/tomtom_calibration.py) (it keeps the clear readings,
-  scored only when the fit goes above checkpoint.sg's floor) and fill `MODELS`; results go in
-  [`docs/findings.md`](../../docs/findings.md). The target is checkpoint.sg's estimate, not a measured crossing.
-  When a route has a model, the extra time has to be slower road, since distance is fixed.
+  speeds go through the calibration (next item) and each point has a fifth column, `duration_in_traffic_sec_raw`, TomTom's own
+  time; the payload names the model in `calibration`. Since 1.13.0 the real readings are calibrated and the filled
+  5-minute points are drawn between them. The website still reads only `traffic-24h.json`.
+- **Calibration (1.13.0: the TomTom -> Google model):** [`calibration.js`](calibration.js) is the one place that
+  turns a TomTom time into the minutes the website shows, so every TomTom map, card or chart agrees. It estimates
+  **what Google Maps would say** for the two Woodlands routes from TomTom alone, using the agreed model
+  [`services/tomtomcal/tomtom_to_google.py`](../tomtomcal/tomtom_to_google.py). Per route, gradient-boosted trees read
+  TomTom at t, t-20m, ..., t-160m, the hour and the weekday. Walk-forward MAE vs Google, 21 Nov - 12 Dec 2026: JB -> SG
+  3.6 min (raw TomTom 7.9), SG -> JB 4.2 (8.0). Google's estimate, not a measured crossing.
+  - **This service does not train, and needs no training to run.** It ships with the first trained model,
+    [`models/tomtom-to-google.json`](models/tomtom-to-google.json) (run `tt2g-20261212T1111`, trained on 30 Oct to
+    12 Dec). That file is read and checked at startup, and a file that fails its checks stops the deploy.
+    Retraining is separate and optional ([`services/tomtomcal`](../tomtomcal/README.md), run by hand): it uploads
+    `latest.json` to `gs://swiftborder-public/models/tomtom-to-google/`. With `CALIBRATION_MODEL_URI` naming that
+    object ([`modelsource.js`](modelsource.js)), each run reads its metadata and downloads it only when its generation
+    changes. It uses the bundled model while the object is missing, and keeps the last good download if a new one fails
+    its checks. The run's JSON says which model was used (`calibration.source`) and why the bucket's was not
+    (`calibration.error`). [`gbm.js`](gbm.js) walks the trees. It refuses any file whose check rows (sklearn's own
+    predictions) it cannot reproduce.
+  - **History comes from the snapshot query.** The same 24 hours of real TomTom rows build the snapshot, the
+    calibrator (bins floored to 10 minutes as in `v_provider_compare`, only :00/:20/:40, readings over 12 km
+    missing) and the 3-hour route map, so no extra BigQuery query is made.
+  - **TomTom's own time** is shown with `CALIBRATION_MODEL_URI=off`, on Tuas (no Google labels), for a reading off
+    the 20-minute grid, and if the snapshot query fails.
+  - The estimate is used as it is. It can be under TomTom's time, and then every stretch gets faster by one factor.
+    It is not smoothed: the model's "Do NOT" list found smoothing made it worse.
+  - The 1.8.x model (TomTom + k x delay over free flow, per time band) is gone. It was off from 1.8.1 (findings 14).
+  When the estimate is over TomTom's, the extra time has to be slower road, since distance is fixed.
   `placeExtra` puts it in the queues: each road into a checkpoint with a queue (a minute or more under
   30 km/h) takes a share in proportion to its queue time. 70% of that share grows its queue back from the
   checkpoint at TomTom's own queue speed (4-15 km/h) and 30% slows the whole queue, so the queue gets both
@@ -225,7 +240,7 @@ had 1 km at 38 km/h out of Tuas Checkpoint, then the Second Link at 10 km/h; tha
 Why not TomTom's jam list (1.9.0-1.9.4): it breaks where its incident records meet, not where traffic moves (20:00
 SGT on 2026-12-10: "Queue 0.5 km" while the cameras showed 3-4 km), and it leaves out slow road it does not call a
 jam (22:40: 247 m at 22.8 km/h before Woodlands Checkpoint, drawn yellow, not counted). `jams` is still in the file,
-with TomTom's magnitude, but decides nothing. A display rule on TomTom's data, not a measured queue. Calibration (off) leaves `queues` as they are; a refit has to grow them too.
+with TomTom's magnitude, but decides nothing. A display rule on TomTom's data, not a measured queue. Calibration leaves `queues` as they are (TomTom's); placeExtra grows the drawn queue in `segs` only.
 
 Positions are shares of the route, not point indexes or metres, because TomTom's line changes slightly between
 replies; a share puts every reading on the newest line. The file is derived for display only: BigQuery still keeps
@@ -427,7 +442,7 @@ before the route's. LinkPulse draws the approaches under the route, so on the ro
 ## Configuration
 
 The switches are set by the deploy, from [`cloudbuild.yaml`](cloudbuild.yaml) (`--update-env-vars` in the Deploy
-step): `GMAPS_ENABLED`, `TOMTOM_ENABLED`, `APPROACHES_ENABLED` and `FETCH_INTERVAL_MIN`. To change one, change that
+step): `GMAPS_ENABLED`, `TOMTOM_ENABLED`, `APPROACHES_ENABLED`, `FETCH_INTERVAL_MIN` and `CALIBRATION_MODEL_URI`. To change one, change that
 line and merge; the next build sets it. A value set by hand on the service is overwritten at the next deploy, so
 do not. Keys live in Secret Manager and on the service, never in the repo. Everything else keeps its default below
 or the value on the service (`--update-env-vars` leaves variables it does not name alone).
@@ -444,6 +459,7 @@ or the value on the service (`--update-env-vars` leaves variables it does not na
 | `APPROACHES_OBJECT` | `approaches-tomtom.json` (must differ from the other objects) |
 | `BQ_DATASET` / `BQ_TABLE` | `causeway` / `travel_times` |
 | `BQ_LOCATION` | `US` |
+| `CALIBRATION_MODEL_URI` | `bundled` (`models/tomtom-to-google.json`); `gs://bucket/object` for a retrained model, falling back to the bundled one; `off` shows TomTom's own times. `cloudbuild.yaml` sets `gs://swiftborder-public/models/tomtom-to-google/latest.json` |
 | `SNAPSHOT_BUCKET` / `SNAPSHOT_OBJECT` | `swiftborder-public` / `traffic-24h.json` |
 
 ## Deploy

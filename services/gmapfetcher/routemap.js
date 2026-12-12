@@ -14,7 +14,7 @@
 // changes a little between replies (125-200 points, a few metres), and a share puts every reading on the
 // newest line without matching points.
 
-import { CALIBRATION_INFO, calibrateReading } from './calibration.js';
+import { calibrateReading, calibrationInfo } from './calibration.js';
 
 const R_EARTH_M = 6371000;
 const MAX_HOURS = 24;
@@ -254,9 +254,10 @@ export function compactReading(row) {
 }
 
 // The snapshot. `rows` are BigQuery rows oldest first (t, route_id, sec, free_sec, typical_sec, distance_m,
-// points, progress, traffic); `routes` is routesFor('tomtom'). Every route is listed; one without a usable
-// reading has a null shape and no readings.
-export function buildRouteMap({ rows, routes, hours, updatedAtSgt }) {
+// points, progress, traffic); `routes` is routesFor('tomtom'); `calibrator` is calibration.js makeCalibrator's
+// (built from the run's 24-hour rows, so the oldest reading here still has its 3 hours of history), or null for
+// TomTom's own times. Every route is listed; one without a usable reading has a null shape and no readings.
+export function buildRouteMap({ rows, routes, hours, updatedAtSgt, calibrator = null }) {
   const out = {};
   for (const r of routes) {
     out[r.route_id] = {
@@ -300,7 +301,7 @@ export function buildRouteMap({ rows, routes, hours, updatedAtSgt }) {
     route.readings = route.readings.map((r) => {
       // TomTom's own speeds (r.segs, before calibration) decide the queues.
       const { queues, slow } = queuesAndSlowdowns(r.segs, route.zones, r.distance_m);
-      return calibrateReading(id, { ...r, queues, slow }, route.zones);
+      return calibrateReading(id, { ...r, queues, slow }, route.zones, calibrator);
     });
   }
 
@@ -308,7 +309,7 @@ export function buildRouteMap({ rows, routes, hours, updatedAtSgt }) {
     updated_at_sgt: updatedAtSgt,
     window_hours: hours,
     provider: 'tomtom',
-    calibration: CALIBRATION_INFO,
+    calibration: calibrationInfo(calibrator),
     reading_format: {
       segs: ['from_share', 'to_share', 'speed_kmh'],
       jams: ['from_share', 'to_share', 'delay_sec', 'speed_kmh', 'magnitude'],

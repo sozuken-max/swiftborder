@@ -1,73 +1,119 @@
 // TomTom calibration: the one place that turns a TomTom travel time into the crossing minutes the website shows.
 // Pure helpers; no Google client imports, so tests run without npm install.
 //
-// Why: TomTom's live travel time (travelTimeInSeconds) runs well under the crossing times checkpoint.sg draws for
-// Woodlands in a jam. Its map has no road through the arrival booths, and the SG -> JB evening queue backs up past
-// our route's start.
+// Model (gmapfetcher 1.13.0): the TomTom -> Google estimator (services/tomtomcal/tomtom_to_google.py). Per Woodlands
+// route, a gradient-boosted tree model reads the last 3 hours of TomTom readings on the 20-minute grid (t, t-20m,
+// ..., t-160m), the hour of day and the day of week, and estimates what Google Maps (Distance Matrix, best_guess)
+// says at t. Walk-forward, 21 Nov - 12 Dec 2026, MAE vs Google: JB to SG 3.6 min (raw TomTom 7.9), SG to JB 4.2
+// (8.0). The target is Google's estimate, not a measured crossing.
 //
-// Model form, per route: seconds = TomTom + k * max(0, TomTom - free flow), with k chosen by the SGT time band and
-// by weekday or weekend (Saturday, Sunday; public holidays count as weekdays). Only TomTom's delay over its own
-// free-flow time (noTrafficTravelTimeInSeconds) is scaled, so clear traffic shows TomTom's time and a TomTom blip
-// is scaled by k, not by the whole trip. The fit script is eval/studies/tomtom_calibration.py.
-//
-// Status (gmapfetcher 1.8.1, 10 Dec 2026): OFF. No route has a fitted k, so every time is TomTom's own. The 1.8.0
-// model (minutes = a + b * TomTom minutes) was fitted only on readings where checkpoint.sg showed more than
-// 21.5 min, never on clear traffic, and SG -> JB was a flat x 1.88: at 00:20 SGT on 10 Dec it turned TomTom's
-// 29.5 min into 55 min, and an empty road came out at about 30. See docs/findings.md 14. Refit with the script
-// (it keeps the clear readings) and fill MODELS before turning it back on. Since 1.9.0 the route map's queues are
-// TomTom's jams (routemap.js queuesAndSlowdowns), which placeExtra does not move: a refit has to grow those too, or the
-// labels and the line disagree.
+// Training is not here, and is optional: the service ships with a trained model (models/tomtom-to-google.json), and a
+// retrain by hand (services/tomtomcal) can upload a newer latest.json that modelsource.js prefers. gbm.js walks the
+// trees. With calibration off, a route without a model (Tuas), a bin off the 20-minute grid, or an off-route reading,
+// the time is TomTom's own.
+// The 1.8.x model (TomTom + k x delay, k per time band) is gone; see docs/findings.md 14 for why it was off.
 //
 // Rules for every caller:
 //   - BigQuery keeps TomTom's raw reply. Never write a calibrated value back to a table.
 //   - Display data derived from TomTom goes through this file, so every map, card or chart agrees.
-//   - A calibrated time is never below TomTom's own; with no free-flow time, or no k, it is TomTom's own.
+//   - The model's estimate is used as it is: it can be under TomTom's time (Google reads lower on a clear road).
+//     Do not smooth it or average it with the last one (tomtom_to_google.py "Do NOT": both made it worse).
 //   - Duration and speed change together: distance is fixed, so the extra time is drawn as slower road, and the
 //     stretches still add up to the calibrated total. Where it goes is placeExtra's rule below: a longer queue
-//     behind each checkpoint, not every road a little slower.
+//     behind each checkpoint, not every road a little slower. Less time than TomTom's makes every stretch faster
+//     by the same factor.
 
-export const CALIBRATION_ID = 'off-2026-12-10';
+import { FEATURES, featureRow, formatMinute, parseMinute, predictRoute } from './gbm.js';
 
-// Per route: bands [fromHour, toHour) in SGT wall-clock hours, covering 0-24, each with the delay factor k for
-// weekdays and weekends. Empty until a refit: a route missing here keeps TomTom's time.
-//   jb_to_woodlands: [{ from: 0, to: 6, weekday: 1.2, weekend: 1.2 }, ...]
-export const MODELS = {};
+export const MODEL_NAME = 'tomtom_to_google';
 
-// What a snapshot says about the numbers in it.
-export const CALIBRATION_INFO = {
-  id: CALIBRATION_ID,
-  target: "none: off until a refit (previously checkpoint.sg's chart, its estimates, not measured crossings)",
-  applies_to: 'live time (sec) and the stretch speeds (segs) when a route has a model: TomTom + k x its delay over free flow; free_sec, typical_sec and jams stay raw',
-  raw_in: 'BigQuery causeway.travel_times_tomtom, and sec_raw beside each calibrated time',
-};
-
-// "YYYY-MM-DDTHH:MM" (SGT wall clock) -> { hour (fractional), weekend } or null.
-function clock(t) {
-  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(t || '');
-  if (!m) return null;
-  const [, y, mo, d, h, mi] = m.map(Number);
-  const dow = new Date(Date.UTC(y, mo - 1, d)).getUTCDay(); // the date is already SGT; 0 Sunday, 6 Saturday
-  return { hour: h + mi / 60, weekend: dow === 0 || dow === 6 };
+// What a snapshot says about the numbers in it. `cal` is a calibrator from makeCalibrator, or null (off).
+export function calibrationInfo(cal) {
+  const raw_in = 'BigQuery causeway.travel_times_tomtom, and sec_raw beside each calibrated time';
+  if (!cal) {
+    return {
+      id: 'off',
+      target: 'none: no model loaded, so every time is TomTom\'s own',
+      raw_in,
+    };
+  }
+  const m = cal.model;
+  return {
+    id: m.id,
+    model: MODEL_NAME,
+    target: 'Google Maps Distance Matrix travel time (best_guess), estimated from TomTom; Google\'s estimate, not a measured crossing',
+    routes: Object.keys(m.routes),
+    trained_at_sgt: m.trained_at_sgt ?? null,
+    trained_until: Object.fromEntries(Object.entries(m.routes).map(([id, r]) => [id, r.trained_until ?? null])),
+    walk_forward_mae_min: m.evaluation?.mean ?? null,
+    applies_to: 'live time (sec) and the stretch speeds (segs) on routes with a model; free_sec, typical_sec, jams and queues stay raw',
+    raw_in,
+  };
 }
 
-// The delay factor k for a route at an SGT time, or null (route not calibrated, or no usable time).
-export function coefficients(routeId, t, models = MODELS) {
-  const bands = models[routeId];
-  const c = clock(t);
-  if (!bands || !c) return null;
-  const band = bands.find((b) => c.hour >= b.from && c.hour < b.to);
-  const k = band ? (c.weekend ? band.weekend : band.weekday) : null;
-  return Number.isFinite(k) ? k : null;
+// The 20-minute bin a reading falls in: its SGT minute floored to 10 minutes, as v_provider_compare bins, and
+// only bins on :00, :20 and :40 (the training grid). Null when off the grid or unreadable.
+export function gridBin(t, stepMin = 20) {
+  const ms = parseMinute(t);
+  if (!Number.isFinite(ms)) return null;
+  const bin = Math.floor(ms / 600000) * 600000;
+  return (bin / 60000) % stepMin === 0 ? formatMinute(bin) : null;
 }
 
-// THE wrapper: TomTom seconds at SGT time `t`, with TomTom's free-flow seconds, -> calibrated seconds (whole).
-// Null stays null; a route, time or free-flow time the model does not cover keeps TomTom's value; the result is
-// never below TomTom's.
-export function calibratedSec(routeId, sec, t, freeSec, models = MODELS) {
+// A calibrator for one run: the model file (gbm.js format, already checked) and the TomTom rows the run already
+// read from BigQuery, oldest first: { route_id, t (SGT minute), sec, distance_m }. Only real readings (status OK,
+// not carried forward). Readings in the same 10-minute bin are averaged, as in v_provider_compare; a reading
+// longer than the model's off_route_m is missing. Returns null without a model.
+//   cal.sec(routeId, t) -> the model's estimate in whole seconds, or null (no model for the route, off the grid,
+//                          or no TomTom reading at t)
+export function makeCalibrator(model, rows) {
+  if (!model) return null;
+  const window = model.window ?? 9;
+  if (FEATURES.length !== window + 3) throw new Error('model window does not match gbm.js FEATURES');
+  const stepMs = (model.step_min ?? 20) * 60000;
+  const offRoute = model.off_route_m ?? Infinity;
+  const sums = new Map(); // route_id -> bin -> [sum minutes, n]
+  for (const r of rows || []) {
+    if (!model.routes[r.route_id] || r.sec == null || !Number.isFinite(r.sec)) continue;
+    if (r.distance_m != null && r.distance_m > offRoute) continue;
+    const ms = parseMinute(r.t);
+    if (!Number.isFinite(ms)) continue;
+    const bin = formatMinute(Math.floor(ms / 600000) * 600000);
+    const byBin = sums.get(r.route_id) ?? sums.set(r.route_id, new Map()).get(r.route_id);
+    const acc = byBin.get(bin) ?? [0, 0];
+    byBin.set(bin, [acc[0] + r.sec / 60, acc[1] + 1]);
+  }
+  const memo = new Map();
+  const sec = (routeId, t) => {
+    const route = model.routes[routeId];
+    const bin = route ? gridBin(t, model.step_min ?? 20) : null;
+    if (!bin) return null;
+    const key = `${routeId}|${bin}`;
+    if (memo.has(key)) return memo.get(key);
+    const byBin = sums.get(routeId);
+    const lags = [];
+    for (let k = 0; k < window; k++) {
+      const acc = byBin?.get(formatMinute(parseMinute(bin) - k * stepMs));
+      lags.push(acc ? acc[0] / acc[1] : NaN);
+    }
+    let out = null;
+    if (!Number.isNaN(lags[0])) {
+      const minutes = predictRoute(route, featureRow(lags, bin, model.hod, model.step_min ?? 20));
+      // Rounded to 0.1 min, as tomtom_to_google.predict_one returns it.
+      out = Number.isFinite(minutes) ? Math.round(Math.round(minutes * 10) * 6) : null;
+    }
+    memo.set(key, out);
+    return out;
+  };
+  return { model, sec };
+}
+
+// THE wrapper: TomTom seconds at SGT time `t` -> calibrated seconds (whole). Null stays null; with no calibrator,
+// or a route, time or reading the model does not cover, TomTom's own value.
+export function calibratedSec(routeId, sec, t, cal = null) {
   if (sec == null || !Number.isFinite(sec)) return sec ?? null;
-  const k = coefficients(routeId, t, models);
-  if (k == null || freeSec == null || !Number.isFinite(freeSec)) return sec;
-  return Math.round(sec + Math.max(0, k) * Math.max(0, sec - freeSec));
+  const est = cal ? cal.sec(routeId, t) : null;
+  return est == null ? sec : est;
 }
 
 const round2 = (v) => Math.round(v * 100) / 100;
@@ -97,7 +143,8 @@ function splitAt(segs, x) {
   return out;
 }
 
-// The calibrated time minus TomTom's, `extra` seconds, placed on `segs` (shares of `metres`), checkpoints at
+// The calibrated time minus TomTom's, `extra` seconds, placed on `segs`. Negative `extra`: every stretch faster
+// by one factor. Otherwise (shares of `metres`), checkpoints at
 // `zones` ({ from, to } shares, in route order). The route keeps its length, so time can only be added as speed:
 //   1. Each road into a checkpoint with a queue (at least minQueueSec under slowKmh) takes a share of the extra
 //      time in proportion to its queue time. lengthShare of it grows the queue back from the checkpoint: stretch
@@ -111,6 +158,13 @@ function splitAt(segs, x) {
 //      queued stretch (under slowKmh) evenly; with none, or no checkpoints at all, the whole route.
 // The stretches always add up to TomTom's time plus `extra`, to rounding.
 export function placeExtra(segs, metres, extra, zones = []) {
+  if (extra < 0 && segs.length && metres > 0) {
+    // Less time than TomTom's: every stretch faster by the same factor, so they still add up.
+    const sec = segs.reduce((n, [a, b, kmh]) => n + secOf((b - a) * metres, kmh), 0);
+    if (!(sec + extra > 0)) return segs.map((s) => [...s]);
+    const f = sec / (sec + extra);
+    return segs.map(([a, b, kmh]) => [a, b, round2(kmh * f)]);
+  }
   if (!(extra > 0) || !segs.length || !(metres > 0)) return segs.map((s) => [...s]);
   const Z = [...zones].filter((z) => z.to > z.from).sort((a, b) => a.from - b.from);
   let out = segs.map((s) => [...s]);
@@ -214,24 +268,24 @@ export function placeExtra(segs, metres, extra, zones = []) {
   return tidy;
 }
 
-// A route-map reading (routemap.js compactReading) with its live time calibrated, the extra time placed on its
+// A route-map reading (routemap.js compactReading) with its live time calibrated, the difference placed on its
 // stretches by placeExtra (checkpoints at `zones`), and TomTom's own time kept as sec_raw. Jams are TomTom's.
-export function calibrateReading(routeId, reading, zones = [], models = MODELS) {
+export function calibrateReading(routeId, reading, zones = [], cal = null) {
   if (!reading) return reading;
-  const cal = calibratedSec(routeId, reading.sec, reading.t, reading.free_sec, models);
-  const extra = cal != null && reading.sec != null ? cal - reading.sec : 0;
+  const c = calibratedSec(routeId, reading.sec, reading.t, cal);
+  const extra = c != null && reading.sec != null ? c - reading.sec : 0;
   return {
     ...reading,
-    sec: cal,
+    sec: c,
     sec_raw: reading.sec ?? null,
     segs: placeExtra(reading.segs || [], reading.distance_m, extra, zones),
   };
 }
 
-// A 24-hour snapshot point [t, sec, speed_kmh, interpolated] and TomTom's free-flow seconds at that time ->
-// [t, sec, speed_kmh, interpolated, sec_raw], sec and speed calibrated.
-export function calibratePoint(routeId, [t, sec, kmh, interpolated], freeSec = null, models = MODELS) {
-  const cal = calibratedSec(routeId, sec, t, freeSec, models);
-  const f = sec > 0 && cal > 0 ? sec / cal : 1; // the route's average speed: same distance, longer time
-  return [t, cal, kmh == null ? null : round2(kmh * f), interpolated, sec ?? null];
+// A 24-hour snapshot point [t, sec, speed_kmh] (a real reading) -> [t, sec, speed_kmh], sec and speed calibrated.
+// Filled 5-minute points are drawn between calibrated readings afterwards (index.js), not estimated.
+export function calibratePoint(routeId, [t, sec, kmh], cal = null) {
+  const c = calibratedSec(routeId, sec, t, cal);
+  const f = sec > 0 && c > 0 ? sec / c : 1; // the route's average speed: same distance, different time
+  return [t, c, kmh == null ? null : round2(kmh * f)];
 }

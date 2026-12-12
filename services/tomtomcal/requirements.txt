@@ -1,0 +1,10 @@
+# Cloud Run Job tomtom-calibration-train. Same pins as services/forecastapi (requirements-lock-py311.txt).
+# scikit-learn is pinned: model_json.py reads its tree internals, and models.joblib only reloads on this version.
+google-cloud-bigquery==3.45.2
+google-cloud-storage==3.17.0
+db-dtypes==1.7.1
+pyarrow==25.0.1
+pandas==3.0.6
+numpy==2.4.6
+scikit-learn==1.9.1
+joblib==1.6.0

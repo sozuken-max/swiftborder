@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fillMidpoints } from '../snapshot.js';
+import { fillCalibrated, fillMidpoints } from '../snapshot.js';
 
 test('adds a midpoint between real points 10 min apart', () => {
   const out = fillMidpoints([
@@ -96,4 +96,15 @@ test('with gapMin 20, a 21-min gap is filled and a 25-min gap is not', () => {
   assert.equal(a.length, 5);
   const b = fillMidpoints([['2026-10-24T12:00', 1000, 20], ['2026-10-24T12:25', 2000, 10]], { gapMin: 20 });
   assert.equal(b.length, 2);
+});
+
+test('fillCalibrated: filled points lie between calibrated readings, sec_raw between TomTom\'s', () => {
+  const raw = [['2026-12-09T18:20', 1200, 20], ['2026-12-09T18:40', 1500, 16]];
+  const cal = [['2026-12-09T18:20', 1500, 16], ['2026-12-09T18:40', 2100, 11.43]];
+  const out = fillCalibrated(raw, cal, { gapMin: 20 });
+  assert.deepEqual(out.map((p) => p[0]), ['2026-12-09T18:20', '2026-12-09T18:25', '2026-12-09T18:30', '2026-12-09T18:35', '2026-12-09T18:40']);
+  assert.deepEqual(out[0], ['2026-12-09T18:20', 1500, 16, false, 1200]);
+  assert.deepEqual(out[2], ['2026-12-09T18:30', 1800, 13.71, true, 1350]);
+  assert.deepEqual(out[4], ['2026-12-09T18:40', 2100, 11.43, false, 1500]);
+  assert.throws(() => fillCalibrated(raw, cal.slice(1)), /differ in length/);
 });
