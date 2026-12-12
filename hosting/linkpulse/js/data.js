@@ -119,8 +119,19 @@ function trendOf(series, at) {
     return { key: 'flat', text: 'Steady', pct };
 }
 
-const queueMetres = (reading) =>
-    reading?.queues ? reading.queues.reduce((a, q) => a + Math.max(0, q.to - q.from) * (reading.distanceM || 0), 0) : 0;
+// A checkpoint's queue runs from its tail to the checkpoint's exit: the fetcher's queue ends where the slow line does
+// (at or past the entry), and the rest of the checkpoint, booths included, is part of the same wait. Shares of the
+// route; without the checkpoint's zone, the fetcher's own span.
+export function queueSpan(q, zones = []) {
+    const z = zones.find((x) => x.name === q.cp);
+    return { from: q.from, to: z ? Math.max(q.to, z.to) : q.to };
+}
+
+const queueMetres = (reading, zones) =>
+    reading?.queues ? reading.queues.reduce((a, q) => {
+        const s = queueSpan(q, zones);
+        return a + Math.max(0, s.to - s.from) * (reading.distanceM || 0);
+    }, 0) : 0;
 
 // ── Model ───────────────────────────────────────────────────────────────────
 // One crossing in one direction: the minutes shown everywhere in the app for it.
@@ -160,7 +171,7 @@ export function crossing(cKey, dirKey, now = Date.now()) {
         usual,
         trend: last ? trendOf(history, last.t) : { key: 'flat', text: 'Steady' },
         everyMin: cadenceMin(history),
-        queueM: queueMetres(latest),
+        queueM: queueMetres(latest, route?.zones),
         route,
         latest,
     };
@@ -434,11 +445,12 @@ export function breakdown(cKey, dirKey, now = Date.now()) {
         known: !!reading.queues,
         legs: legs.map((l, i) => {
             const q = l.cp && reading.queues ? reading.queues.find((x) => x.cp === l.cp.name) : null;
+            const span = q ? queueSpan(q, zones) : null;
             return {
                 country: l.cp ? CHECKPOINT_COUNTRY[l.cp.name] || l.cp.name : '',
                 checkpoint: l.cp?.name || null,
-                queueM: q ? partOf(reading, q.from, q.to).len : 0,
-                queue: q ? { from: q.from, to: q.to } : null,
+                queueM: span ? partOf(reading, span.from, span.to).len : 0,
+                queue: span,
                 back: !!q?.back && i > 0,
                 min: mins[i],
             };

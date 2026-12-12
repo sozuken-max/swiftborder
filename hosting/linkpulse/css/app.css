@@ -628,13 +628,17 @@ html.map-full .map-panel { padding-bottom: calc(var(--safe-b) + 10px); }
 /* The diagram (map.js diagram), left to right the way the trip goes, as two columns split by the border (a dashed
    line down the middle of the whole diagram): each column holds its country's name above the line and its clearance
    under it, left-aligned to the column's edge. The line runs across both, over the border; each checkpoint is a
-   hollow outline round it from its entry to its exit, with a thin bracket under its queue. */
+   dot at its exit, and its queue (tail to exit) a thin bracket over the line with its length right-aligned to the dot. */
 .lin { position: relative; display: grid; grid-template-columns: var(--c1, 50%) 1fr; grid-auto-rows: auto; row-gap: 8px; }
 .lin .c1 { padding-right: 12px; }
 .lin .c2 { padding-left: 12px; }
 .lin-border { position: absolute; top: 0; bottom: 0; left: var(--c1, 50%); border-left: 1px dashed rgba(60, 60, 67, .3); }
-.lin-svg { grid-column: 1 / -1; display: block; position: relative; overflow: visible; }
-.lin-cpm { fill: none; stroke: var(--ink-2); stroke-width: 2; }
+.lin-track { grid-column: 1 / -1; position: relative; padding-top: 15px; }
+.lin-track.bare { padding-top: 0; }
+.lin-svg { display: block; position: relative; overflow: visible; }
+.lin-qk { position: absolute; top: 0; text-align: right; white-space: nowrap; font-size: 11px; line-height: 14px; font-weight: 700; color: var(--ink-2); }
+.lin-qk.none { font-weight: 600; color: var(--muted); }
+.lin-dot { fill: #fff; stroke: var(--ink-2); stroke-width: 2.5; }
 .lin-qb { fill: none; stroke: rgba(60, 60, 67, .45); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .lin-country { min-width: 0; font-size: 10.5px; line-height: 16px; font-weight: 600; color: rgba(60, 60, 67, .6); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lin-country b { font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: rgba(60, 60, 67, .85); margin-right: 2px; }
