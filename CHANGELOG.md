@@ -2,6 +2,10 @@
 
 Repo and deploy changes that are not worth repeating in long-lived READMEs. For what is live in GCP, query project `swiftborder` and refresh [docs/inventory.md](docs/inventory.md).
 
+## 2026-12-12 (gmapfetcher build fix: Node.js, not Python)
+
+- Cloud Build `21e28a42` (commit `3c3406c`, #96) and the #95 build failed at Buildpack and deployed nothing: `services/gmapfetcher/tools/build_approach_roads.py` made the buildpack detect a Python app ("missing main.py"). The live service stayed on the revision before #95, so 1.10.0 and the `cloudbuild.yaml` switches never went live. The script moves to `scripts/build_approach_roads.py`, and the Buildpack step passes `GOOGLE_RUNTIME=nodejs` so a stray file cannot change the language again. `approach-roads.json` is rebuilt only for its `about` text (same links).
+
 ## 2026-12-12 (gmapfetcher switches in cloudbuild.yaml)
 
 - `services/gmapfetcher/cloudbuild.yaml`: the Deploy step sets `GMAPS_ENABLED=true`, `TOMTOM_ENABLED=true`, `APPROACHES_ENABLED=true` and `FETCH_INTERVAL_MIN=20` with `--update-env-vars`, so the switches are in the repo and a change is a reviewed commit. The values match what the service was doing on 12 Dec 09:00 SGT, read from the public feeds (Google and TomTom both writing, readings 20 minutes apart); `APPROACHES_ENABLED` is new and turns on LinkPulse's approach roads (2 flow-tile calls a run). Variables not named, and the keys (Secret Manager), are left as they are on the service. A value set by hand on the service is now overwritten at the next deploy.
