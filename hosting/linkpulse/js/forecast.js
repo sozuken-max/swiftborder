@@ -4,7 +4,7 @@
 import { DIRS } from './config.js';
 import { crossing, dataStatus, refreshCurve } from './data.js';
 import { esc, fmtDur, clock, level, weekday } from './util.js';
-import { trendChart, levelLegend, chartWidth, bindCharts } from './charts.js';
+import { trendChart, chartWidth, bindCharts } from './charts.js';
 import { icon, crossingSwitch, dirTag } from './ui.js';
 import { historyCard, bindHistory } from './history.js';
 
@@ -76,12 +76,10 @@ function woodlands(c, st, width) {
         : `<p class="fc-head">Quieter <b>${q.label}</b>: about <b class="lv-${level(q.min).key} lv-text">${fmtDur(q.min)}</b>, ${fmtDur(q.saves)} less than now.</p>`;
 
     return `<section class="card">
-            <div class="card-head" style="margin-bottom:2px"><div class="card-title">Today <small>6 h back · 5 h ahead</small></div><span class="pill pill-exp">Exploratory</span></div>
+            <div class="card-head" style="margin-bottom:2px"><div class="card-title">Today <small>6 h back · 5 h ahead</small></div></div>
             ${headline}${status}
             ${chart}
             <div class="legend"><span><i style="--c:${INK}"></i>Live</span><span><i class="dash" style="--c:${INK}"></i>Forecast</span><span><i class="dot" style="--c:${TYPICAL}"></i>Typical day</span></div>
-            <div class="legend legend-lv"><span class="legend-cap">Line colour</span>${levelLegend()}</div>
-            <p class="card-note" style="margin-top:8px">Tap the chart for any half hour. The forecast is not yet scored against measured crossings, so treat it as a guide. The typical day is the usual pattern for this day and time.</p>
         </section>`;
 }
 
@@ -99,6 +97,5 @@ function tuas(c, width) {
             <div class="card-head" style="margin-bottom:4px"><div class="card-title">Last 3 hours <small>Tuas</small></div><span class="pill">Every 20 min</span></div>
             ${chart}
             <div class="legend"><span><i style="--c:${INK}"></i>Live</span><span><i class="dot" style="--c:${TYPICAL}"></i>Typical</span></div>
-            <div class="legend legend-lv"><span class="legend-cap">Line colour</span>${levelLegend()}</div>
         </section>`;
 }

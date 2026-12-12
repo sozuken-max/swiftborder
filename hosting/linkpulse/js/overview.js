@@ -112,7 +112,7 @@ function trendHtml(w, t, st, width, dirKey) {
             <span><i class="dash" style="--c:${cw}"></i>Forecast</span>
         </div>
         ${chart}
-        <p class="card-note" style="margin-top:8px">${next ? `Woodlands in an hour: <b class="lv-${level(next.min).key} lv-text">${fmtDur(next.min)}</b> at ${clock(next.t)} <span class="pill pill-exp">Exploratory</span>` : ''}${next ? '<br>' : ''}No Tuas forecast yet; its line is live readings only.</p>
+        ${next ? `<p class="card-note" style="margin-top:8px">Woodlands in an hour: <b class="lv-${level(next.min).key} lv-text">${fmtDur(next.min)}</b> at ${clock(next.t)}</p>` : ''}
         <a class="card-more" href="#/forecast">${icon('forecast')}<span>Forecast and history<small>Best time to go, today against a typical day, the past 7 days</small></span>${icon('chev-right')}</a>
     </section>`;
 }

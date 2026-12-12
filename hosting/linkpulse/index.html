@@ -56,11 +56,10 @@
         <symbol id="i-pulse" viewBox="0 0 24 24"><path d="M2 12h4l2.5-6 4 12 2.5-6H22"/></symbol>
     </svg>
 
-    <!-- Behind every section: the destination's scenery, blurred to its colours (css html[data-dir]). -->
-    <div class="backdrop" aria-hidden="true"><i class="bd bd-my"></i><i class="bd bd-sg"></i></div>
-
     <div class="app" id="app" data-tab="overview">
         <div class="scroller" id="scroller">
+            <!-- The destination's photo behind the overview's hero (css html[data-dir]). -->
+            <div class="scene" id="scene" aria-hidden="true"><div class="photo photo-my"></div><div class="photo photo-sg"></div></div>
             <header class="top">
                 <a class="brand" href="#/overview" aria-label="LinkPulse, overview">
                     <img class="brand-icon" src="img/icon.svg" alt="" width="32" height="32">

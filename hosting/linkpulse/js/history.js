@@ -84,13 +84,12 @@ export function historyCard(cKey, dirKey, width, now = Date.now()) {
             <span class="pill pill-sample">Sample</span>
         </div>
         ${svg}
-        <p class="hist-read" data-read>Around ${hourLabel(now)} this past week: <b>${fmtDur(Math.min(...col))}</b> to <b>${fmtDur(Math.max(...col))}</b>. Tap an hour for its time.</p>
+        <p class="hist-read" data-read>Around ${hourLabel(now)} this past week: <b>${fmtDur(Math.min(...col))}</b> to <b>${fmtDur(Math.max(...col))}</b>.</p>
         <div class="legend">${levelLegend('cell')}</div>
         <dl class="hist-sum">
             <dt>Busiest</dt><dd>${longFmt.format(busiest.day)}, ${hourLabel(busiest.t)} · <b class="lv-${level(busiest.min).key} lv-text">${fmtDur(busiest.min)}</b></dd>
             <dt>Calmest daytime</dt><dd>${longFmt.format(calmest.day)}, ${hourLabel(calmest.t)} · <b class="lv-${level(calmest.min).key} lv-text">${fmtDur(calmest.min)}</b></dd>
         </dl>
-        <p class="card-note" style="margin-top:10px">Placeholder: LinkPulse doesn't keep past days yet, so this grid is a generated pattern, not measured. Real hourly times replace it once they are stored.</p>
     </section>`;
     return { html: card, grid, geom: { padL, padT, cw, ch, gap } };
 }
