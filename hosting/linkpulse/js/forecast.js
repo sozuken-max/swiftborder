@@ -76,7 +76,7 @@ function crossingChart(c, v, compare, name, st, width, t0, t1) {
     const hasModel = !!CROSSINGS[c.key].forecast;
     const forecast = c.forecast.length && c.now != null ? [{ t: c.at, min: c.now }, ...c.forecast] : [];
     // The past day is smoothed for display (config.js SMOOTH); today and the forecast are drawn as read.
-    const past = smoothSeries(v.past[compare], { sigmaMin: SMOOTH.sigmaMin[compare] ?? 0, maxGapMin: SMOOTH.maxGapMin });
+    const past = smoothSeries(v.past[compare], { sigmaMin: SMOOTH.sigmaMin[compare] ?? 0, degree: SMOOTH.degree, maxGapMin: SMOOTH.maxGapMin });
 
     const series = [{ points: v.today, color, kind: LINE.today.kind, width: LINE.today.width, name: LINE.today.label }];
     if (forecast.length) series.push({ points: forecast, color, kind: LINE.forecast.kind, width: LINE.forecast.width, name: LINE.forecast.label });

@@ -148,17 +148,22 @@ export const LINE = {
 
 // Smoothing of the past-day lines on Forecast and history (smooth.js), for display only: the feeds and stored data
 // are untouched, and today and the forecast are drawn as they are. sigmaMin is the width of the smoothing in
-// minutes per past day (0 draws the readings as they are). Checked on live Woodlands days: 20 to 30 irons out the
-// fetch-to-fetch jitter and keeps the shape of a rush hour; from about 45 real peaks start to flatten. The typical day is already an average of several
-// days, so it needs less. A gap wider than maxGapMin is never bridged.
-// To compare settings on a live page without a deploy, add ?smooth=<minutes> before the # (?smooth=0 turns it off).
-const smoothParam = Number.parseFloat(new URLSearchParams(globalThis.location?.search || '').get('smooth'));
+// minutes per past day (0 draws the readings as they are); degree 2 fits a local parabola, which keeps peaks and
+// dips closer to the readings than a straight line (1) at the same smoothness. 30 min at degree 2 removes over 90%
+// of the reading-to-reading zigzag on the live Woodlands days; much wider and real peaks flatten. A gap wider than
+// maxGapMin is never bridged.
+// To compare settings on a live page without a deploy, add ?smooth=<minutes> and/or ?smoothdeg=1|2 before the #
+// (?smooth=0 shows the raw readings).
+const query = new URLSearchParams(globalThis.location?.search || '');
+const smoothParam = Number.parseFloat(query.get('smooth'));
 const smoothAll = Number.isFinite(smoothParam) && smoothParam >= 0 ? Math.min(smoothParam, 180) : null;
+const smoothDeg = ['1', '2'].includes(query.get('smoothdeg')) ? Number(query.get('smoothdeg')) : null;
 export const SMOOTH = {
+    degree: smoothDeg ?? 2,
     sigmaMin: {
-        yesterday: smoothAll ?? 25,
-        last_week: smoothAll ?? 25,
-        typical: smoothAll ?? 20,
+        yesterday: smoothAll ?? 30,
+        last_week: smoothAll ?? 30,
+        typical: smoothAll ?? 30,
     },
     maxGapMin: 60,
 };

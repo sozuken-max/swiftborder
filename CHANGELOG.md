@@ -2,6 +2,16 @@
 
 Repo and deploy changes that are not worth repeating in long-lived READMEs. For what is live in GCP, query project `swiftborder` and refresh [docs/inventory.md](docs/inventory.md).
 
+## 2026-12-13 (LinkPulse: past-day smoothing fits a parabola, so peaks stay closer to the readings)
+
+- `js/smooth.js` fits a local parabola (degree 2, the Savitzky-Golay idea) instead of a straight line, at 30 min for yesterday, last week and the typical day (`config.js` `SMOOTH.degree`, `sigmaMin`). `?smoothdeg=1|2` joins `?smooth=<minutes>` for trying settings on a live page.
+- Why: the straight-line fit at 25 min flattened peaks. Measured on the live Woodlands `day-history.json` (12 Dec 2026; both directions; yesterday, last Saturday and the typical Saturday), against the raw readings:
+  - Both fits remove over 90% of the reading-to-reading zigzag.
+  - Mean peak shortfall falls from 1.7–4.0 min to 1.1–3.0 min, and RMS from the readings from 1.1–3.2 to 0.9–2.9 min.
+  - The day's highest point moves from 4–7 min below the raw maximum to 2–5 min below.
+  - A single reading that jumps above both neighbours still comes down. Last Saturday To Singapore at 10am read 63 min, between 50 and 39; it is drawn at about 53, against 51 before. That spike is what any smoothing takes out.
+- Checked in Chromium at 393 px, To Johor and To Singapore, raw against old against new, with no page errors. A JavaScript check against an independent Python fit gives the same daily maxima; a parabola comes back unchanged (error 9e-14).
+
 ## 2026-12-13 (LinkPulse: axis labels from the first hour, map controls in the maps layout, equal arrow pieces, smoothed past-day lines, no method talk in app copy)
 
 - Day-chart time axis: the 3-hourly labels are counted from the chart's first whole hour, so a 7am-to-7am chart reads 7am, 10am, 1pm, … 4am, 7am (it began at 9am before). The late-evening window snaps to the whole hour (it was the half hour), so the first and last ticks are always labelled (`charts.js`, `forecast.js`).
