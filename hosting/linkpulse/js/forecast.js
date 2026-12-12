@@ -42,6 +42,9 @@ function todayCard(cs, views, compare, st, width) {
     const name = compareLabel(compare, weekday);
     const weeks = views.find((v) => v.weeks)?.weeks;
     const anyForecast = cs.some((c) => c.forecast.length && c.now != null);
+    // The day ends at 3am, but a forecast made late at night runs past it: the charts then reach on to its last point,
+    // both the same, so a forecast is never cut short and the two charts stay lined up.
+    const t1 = Math.max(views[0].end, ...cs.flatMap((c) => (c.now != null ? c.forecast.map((p) => p.t) : [])));
     const chooser = `<div class="seg seg-compare" role="group" aria-label="Compare today with">
         ${Object.keys(COMPARE).map((k) => `<button type="button" data-compare="${k}" aria-pressed="${k === compare}">${esc(compareLabel(k, weekday))}</button>`).join('')}</div>`;
     const ink = '#334155';
@@ -54,13 +57,13 @@ function todayCard(cs, views, compare, st, width) {
     return `<section class="card fc-today">
             <div class="card-head" style="margin-bottom:8px"><div class="card-title">Today <small>${esc(weekday)}, 3am to 3am</small></div></div>
             ${chooser}
-            ${cs.map((c, i) => crossingChart(c, views[i], compare, name, st, width)).join('')}
+            ${cs.map((c, i) => crossingChart(c, views[i], compare, name, st, width, t1)).join('')}
             <div class="legend">${legend}</div>
         </section>`;
 }
 
 // One crossing's chart: its name and colour, then today from 3am to 3am (its minutes now in the Now bubble).
-function crossingChart(c, v, compare, name, st, width) {
+function crossingChart(c, v, compare, name, st, width, t1) {
     const color = CROSSINGS[c.key].color;
     const hasModel = !!CROSSINGS[c.key].forecast;
     const forecast = c.forecast.length && c.now != null ? [{ t: c.at, min: c.now }, ...c.forecast] : [];
@@ -68,13 +71,15 @@ function crossingChart(c, v, compare, name, st, width) {
 
     const series = [{ points: v.today, color, kind: LINE.today.kind, width: LINE.today.width, name: LINE.today.label }];
     if (forecast.length) series.push({ points: forecast, color, kind: LINE.forecast.kind, width: LINE.forecast.width, name: LINE.forecast.label });
-    if (past.length) series.push({ points: past, color, kind: LINE.past.kind, width: LINE.past.width, opacity: LINE.past.opacity, name });
+    // The past day is drawn under today and the forecast, so where they meet the forecast stays on top.
+    if (past.length) series.push({ points: past, color, kind: LINE.past.kind, width: LINE.past.width, opacity: LINE.past.opacity, name, under: true });
     const now = c.now != null && c.at >= v.start ? { t: c.at, min: c.now, color } : { t: Date.now() };
-    const chart = trendChart({ t0: v.start, t1: v.end, series, now, height: 210, width, tickEvery: 3 });
+    const chart = trendChart({ t0: v.start, t1, series, now, height: 210, width, tickEvery: 3, shadeAhead: forecast.length > 0 });
 
     // A forecast on its way says so (Woodlands); a past day the crossing has no readings for, too, as it was asked for.
     let status = '';
-    if (hasModel && !c.forecast.length && (st.curve === 'loading' || st.curve === 'warming')) {
+    // 'idle': the page's first draw, before the forecast is asked for; it is on its way, not failed.
+    if (hasModel && !c.forecast.length && (st.curve === 'idle' || st.curve === 'loading' || st.curve === 'warming')) {
         status = `<div class="warm"><span class="spinner"></span><div>
             <b style="font-size:13px">${st.curve === 'warming' ? 'Waking the forecast model…' : 'Loading the forecast…'}</b>
             ${st.curve === 'warming' ? '<p class="card-note">A cold start retrains the model first and can take one to two minutes.</p>' : ''}</div></div>`;

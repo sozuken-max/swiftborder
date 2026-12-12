@@ -77,8 +77,10 @@ export const levelLegend = () => `<span class="lvkey"><b style="--c:#22c55e"></b
 // (the crossing's) and (bubble) a "Now 32 min" bubble, the minutes in their level's colour. marks: [{ t, min, color,
 // label }] are dots with a direct label to their right, for charts that carry more than one crossing.
 // series: [{ points: [{ t, min }], color, kind: 'solid'|'dash'|'dot', width, opacity, name }] (config.js LINE); a
-// named series shows in the crosshair readout (bindCharts).
-export function trendChart({ t0, t1, series, now, marks = [], width = 340, height = 170, futureNote = '', bubble = true, tickEvery }) {
+// named series shows in the crosshair readout (bindCharts); `under: true` draws a series beneath the others (a past
+// day, so the forecast stays on top where they cross).
+// shadeAhead: a faint neutral wash right of now, so where the forecast takes over reads at a glance.
+export function trendChart({ t0, t1, series, now, marks = [], width = 340, height = 170, futureNote = '', bubble = true, tickEvery, shadeAhead = false }) {
     const hasBubble = bubble && now?.min != null;
     // padR leaves room for the threshold names ("busy", "heavy") right of the plot, clear of every line.
     const padL = 30, padR = 38, padB = 22;
@@ -99,11 +101,15 @@ export function trendChart({ t0, t1, series, now, marks = [], width = 340, heigh
     let out = `<div class="chart-wrap" data-cid="${id}"><svg class="chart" viewBox="0 0 ${width} ${height}" role="img">`;
     out += yAxis({ x0: padL, x1: width - padR, y, ticks, top: padT, bottom: base });
 
+    if (now && shadeAhead && now.t < t1) {
+        const nx = clamp(x(now.t), padL, width - padR);
+        out += `<rect class="ahead" x="${nx}" y="${padT}" width="${width - padR - nx}" height="${base - padT}" fill="#64748b" fill-opacity=".07"/>`;
+    }
     if (now && futureNote) {
         const nx = x(now.t);
         out += `<text class="soft" x="${(nx + width - padR) / 2}" y="${padT + 14}" text-anchor="middle">${futureNote}</text>`;
     }
-    for (const s of series) {
+    for (const s of [...series.filter((x) => x.under), ...series.filter((x) => !x.under)]) {
         const w = s.width || 2.4;
         const op = s.opacity != null && s.opacity < 1 ? ` stroke-opacity="${s.opacity}"` : '';
         for (const seg of segments(s.points.filter((p) => p.t >= t0 - 15 * 60000 && p.t <= t1 + 15 * 60000))) {
