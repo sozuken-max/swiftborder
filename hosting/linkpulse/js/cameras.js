@@ -41,6 +41,10 @@ export function leave() {
 // rather than skipping. Images load newest first, two at a time: the ones nearest now matter most. A frame whose LTA
 // link fails is shown from the fetcher's copy when there is one; if that fails too, the last good image stays.
 let viewer = null;
+// LTA means its frames for the 5-minute marks (7:00, 7:05 PM) and posts them 15-100 s after; a frame is labelled with
+// the mark before it. Only the label: "ago" and the order use the real time.
+const MARK_MS = 5 * 60000;
+const markClock = (t) => clock(Math.floor(t / MARK_MS) * MARK_MS);
 
 export function viewCamera(id) {
     const cam = [...cameras('woodlands'), ...cameras('tuas')].find((c) => c.id === id);
@@ -50,7 +54,7 @@ export function viewCamera(id) {
         kicker: `${CROSSINGS[cam.cKey].name} · CAM ${cam.id}`,
         title: cam.label,
         html: `<div class="viewer">
-                <div class="viewer-frame"><img data-frame src="${esc(cam.image)}" alt="LTA camera ${cam.id}, ${esc(cam.label)}"><span class="viewer-stamp" data-stamp>${clock(cam.at)}</span></div>
+                <div class="viewer-frame"><img data-frame src="${esc(cam.image)}" alt="LTA camera ${cam.id}, ${esc(cam.label)}"><span class="viewer-stamp" data-stamp>${markClock(cam.at)}</span></div>
                 <div class="scrub" data-scrub>
                     <button type="button" class="scrub-play" data-play aria-label="Play the last hour" disabled>${icon('play')}</button>
                     <div class="scrub-track">
@@ -59,7 +63,7 @@ export function viewCamera(id) {
                     </div>
                 </div>
             </div>
-            <p class="card-note" style="margin-top:10px" data-note>${looking}Captured ${clock(cam.at)} (${ago(cam.at)}). LTA traffic camera via data.gov.sg.</p>`,
+            <p class="card-note" style="margin-top:10px" data-note>${looking}Captured ${markClock(cam.at)} (${ago(cam.at)}). LTA traffic camera via data.gov.sg.</p>`,
         onMount: (body) => mountViewer(body, cam, looking),
         close: stopViewer,
     });
@@ -94,11 +98,11 @@ function mountViewer(body, cam, looking) {
         if (!f) return;
         v.i = i;
         range.value = String(i);
-        stamp.textContent = clock(f.t);
+        stamp.textContent = markClock(f.t);
         const isLast = i === v.frames.length - 1;
         stamp.classList.toggle('now', isLast);
-        range.setAttribute('aria-valuetext', `${clock(f.t)}, ${ago(f.t)}`);
-        note.textContent = `${looking}Captured ${clock(f.t)} (${ago(f.t)}). LTA traffic camera via data.gov.sg.`;
+        range.setAttribute('aria-valuetext', `${markClock(f.t)}, ${ago(f.t)}`);
+        note.textContent = `${looking}Captured ${markClock(f.t)} (${ago(f.t)}). LTA traffic camera via data.gov.sg.`;
         const url = await load(f);
         if (v.closed || v.i !== i) return;
         if (url) img.src = url; // both addresses failed: the last good image stays
@@ -136,7 +140,7 @@ function mountViewer(body, cam, looking) {
         range.max = String(n - 1);
         range.disabled = false;
         play.disabled = false;
-        first.textContent = clock(v.frames[0].t);
+        first.textContent = markClock(v.frames[0].t);
         last.textContent = 'Now';
         show(n - 1);
         // Newest first, two at a time, while the viewer is open.
