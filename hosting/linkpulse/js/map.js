@@ -493,9 +493,9 @@ function renderChips(root) {
 // checkpoint lands on a fixed mark in its country's half whatever its real distance, with room before the first for
 // the queue into it; between two marks the line keeps its real proportions.
 const MARK = { cp: [[0.24, 0.36], [0.62, 0.74]], border: 0.5 };
-// lane: the line's thickness; dot: a checkpoint's station dot; minRun: a stretch narrower than this (px) on the
+// lane: the line's thickness; cp: a checkpoint mark's height (it spans the checkpoint, entry to exit); minRun: a stretch narrower than this (px) on the
 // diagram takes its longer neighbour's colour, so no sliver of colour shows; none: a stretch without a reading.
-const DIAGRAM = { lane: 10, dot: 14, minRun: 8, none: '#d1d5db' };
+const DIAGRAM = { lane: 10, cp: 16, minRun: 8, none: '#d1d5db' };
 
 // A clearance's queue, always in the same form ("Queue 0.0 km" when there is none).
 const queueText = (l, known) => (!known ? 'Queue not in reading' : `Queue ${(l.queueM / 1000).toFixed(1)} km`);
@@ -508,7 +508,7 @@ const legLevel = (l) => level(l.min * 2).key;
 // One direction on the diagram: its speed runs as [from, to, colour] along the trip (0 to 1), and its breakdown.
 function lane(c, d) {
     const g = routeGeometry(c, d), b = breakdown(c, d);
-    if (!g || !b) return { b, runs: [] };
+    if (!g || !b) return { b, runs: [], at: (s) => s };
     const zs = [...g.zones].sort((x, y) => x.from - y.from);
     // The route's shares at its start, checkpoints and end, and where each lands on the diagram.
     let xs = [0, 1], ys = [0, 1];
@@ -522,7 +522,7 @@ function lane(c, d) {
         const span = xs[i] - xs[i - 1] || 1e-9;
         return ys[i - 1] + ((ys[i] - ys[i - 1]) * (s - xs[i - 1])) / span;
     };
-    return { b, runs: lineRuns(g.latest, g.zones).map(([a, z, kmh]) => [at(a), at(z), speedColor(kmh)]) };
+    return { b, at, runs: lineRuns(g.latest, g.zones).map(([a, z, kmh]) => [at(a), at(z), speedColor(kmh)]) };
 }
 
 function panelClick(e) {
@@ -561,12 +561,15 @@ function renderPanel() {
 // diagram): the country the trip starts in on the left, the other on the right. Each column holds its country's name
 // above the line and its clearance under it (what it is, the minutes as the largest text, the queue, the
 // checkpoint's name), all left-aligned to the column's edge. Across both runs the line: one continuous stroke in
-// road-speed colours, round at the start and pointed at the end, with a station dot at each checkpoint.
+// road-speed colours, round at the start and pointed at the end. Each checkpoint is one outline round the line from
+// its entry to its exit (as transit maps ring an interchange), hollow so the speed inside it still shows, and a thin
+// bracket under the line spans its queue, from the tail to the front (often inside the checkpoint itself: a queue
+// is the slow line reaching it, booths included).
 function diagram(c, d, ln, width) {
-    const { lane: lw, dot } = DIAGRAM;
+    const { lane: lw, cp: ch } = DIAGRAM;
     const C = CROSSINGS[c], up = d === 'SG_TO_MY';
     const pad = 2, track = width - 2 * pad, x = (t) => pad + t * track;
-    const H = dot + 4, yL = H / 2;
+    const yL = ch / 2 + 1, yQ = yL + ch / 2 + 5, H = yQ + 2;
     const f = (v) => v.toFixed(1);
     const x0 = x(0), x1 = x(1), lt = yL - lw / 2, lb = yL + lw / 2;
     // The colours as one gradient with hard stops; a stretch without a reading is grey. A stretch narrower than
@@ -597,9 +600,18 @@ function diagram(c, d, ln, width) {
     // The line: a round start and a plain point at the end, no wider than the line, at the map arrows' slope.
     const r = lw / 2, th = CHEV_SLOPE * (lw / 2), xb = x1 - th;
     const shape = `M${f(x0 + r)} ${lt}H${f(xb)}L${f(x1)} ${yL}L${f(xb)} ${lb}H${f(x0 + r)}A${r} ${r} 0 0 1 ${f(x0 + r)} ${lt}Z`;
-    const dots = MARK.cp.map(([a, z]) => `<circle class="lin-dot" cx="${f(x((a + z) / 2))}" cy="${yL}" r="${dot / 2 - 1.25}"/>`).join('');
+    const cr = ch / 2 - 1.25;
+    const marks = MARK.cp.map(([a, z]) => `<rect class="lin-cpm" x="${f(x(a))}" y="${f(yL - cr)}" width="${f(x(z) - x(a))}" height="${f(2 * cr)}" rx="${f(cr)}"/>`).join('');
+    // Each queue's bracket, tail to front. Too short to see (under 6 px), it is left out; its length is in the text.
+    const legsAll = ln.b ? ln.b.legs.filter((l) => l.checkpoint) : [];
+    const brackets = legsAll.map((l, i) => {
+        if (!l.queue || !(l.queueM > 0) || !MARK.cp[i]) return '';
+        const qa = x(ln.at(l.queue.from)), qz = x(ln.at(l.queue.to));
+        if (qz - qa < 6) return '';
+        return `<path class="lin-qb" d="M${f(qa)} ${f(yQ - 4)}V${f(yQ)}H${f(qz)}V${f(yQ - 4)}"/>`;
+    }).join('');
     const svg = `<defs><linearGradient id="lin-g" gradientUnits="userSpaceOnUse" x1="${f(x0)}" y1="0" x2="${f(x1)}" y2="0">${stops}</linearGradient></defs>
-        <path d="${shape}" fill="url(#lin-g)"/>${dots}`;
+        <path d="${shape}" fill="url(#lin-g)"/>${marks}${brackets}`;
     // The columns: the border's place, and whether the shore's name fits beside the country's.
     const xB = x(MARK.border), roomy = xB - x0 >= 140;
     const [from, to] = up ? ['SG', 'MY'] : ['MY', 'SG'];

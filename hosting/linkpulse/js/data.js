@@ -438,6 +438,7 @@ export function breakdown(cKey, dirKey, now = Date.now()) {
                 country: l.cp ? CHECKPOINT_COUNTRY[l.cp.name] || l.cp.name : '',
                 checkpoint: l.cp?.name || null,
                 queueM: q ? partOf(reading, q.from, q.to).len : 0,
+                queue: q ? { from: q.from, to: q.to } : null,
                 back: !!q?.back && i > 0,
                 min: mins[i],
             };
