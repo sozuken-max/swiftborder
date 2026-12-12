@@ -61,7 +61,7 @@ export function framesFromManifest(manifest) {
     const m = new Map();
     for (const f of list) {
       const t = Date.parse(f?.t);
-      if (Number.isFinite(t) && typeof f.url === 'string') m.set(t, { t, url: f.url, md5: f.md5 ?? null, copy: f.copy ?? null });
+      if (Number.isFinite(t) && typeof f.url === 'string') m.set(t, { t, url: f.url, md5: f.md5 ?? null, copy: f.copy ?? null, incomplete: f.incomplete === true });
     }
     if (m.size) byId.set(id, m);
   }
@@ -75,7 +75,7 @@ export function mergeFrames(byId, frames) {
     if (!byId.has(f.id)) byId.set(f.id, new Map());
     const m = byId.get(f.id);
     if (m.has(f.t)) continue;
-    const frame = { t: f.t, url: f.url, md5: f.md5, copy: null };
+    const frame = { t: f.t, url: f.url, md5: f.md5, copy: null, incomplete: false };
     m.set(f.t, frame);
     added.push({ id: f.id, frame });
   }
@@ -100,6 +100,18 @@ export function askSince(byId) {
     if (since == null || newest < since) since = newest;
   }
   return since;
+}
+
+// Whether a JPEG's bytes run to its end-of-image marker (FF D9). LTA sometimes publishes a frame cut off part way
+// (camera 2702 at 22:01 and 22:21 SGT on 2026-12-12: exactly 8192 bytes, the top strip of the picture, and the feed's
+// md5 is of the cut-off file, so it is broken at the source and no re-download mends it). A browser still fires `load`
+// for such a file, so the site cannot tell; the fetcher, which holds the bytes, marks the frame `incomplete` in the
+// manifest and the viewer says so. The marker is looked for in the last 32 bytes, as some encoders pad after it;
+// inside the picture data FF is always followed by 00 or a restart marker, so FF D9 means the end.
+export function jpegComplete(buf) {
+  if (!buf || buf.length < 4 || buf[0] !== 0xff || buf[1] !== 0xd8) return false;
+  for (let i = buf.length - 2; i >= Math.max(2, buf.length - 32); i--) if (buf[i] === 0xff && buf[i + 1] === 0xd9) return true;
+  return false;
 }
 
 // The copy's object name: cameras/<id>/<YYYYMMDD-HHMMSS>.jpg (the frame's Singapore time), one per frame.
@@ -129,7 +141,7 @@ export function buildManifest(byId, { now, windowMin = DEFAULTS.windowMin, probe
   for (const id of [...byId.keys()].sort()) {
     cameras[id] = [...byId.get(id).values()]
       .sort((a, b) => a.t - b.t)
-      .map((f) => ({ t: `${sgtParam(f.t)}+08:00`, url: f.url, ...(f.md5 ? { md5: f.md5 } : {}), ...(f.copy ? { copy: f.copy } : {}) }));
+      .map((f) => ({ t: `${sgtParam(f.t)}+08:00`, url: f.url, ...(f.md5 ? { md5: f.md5 } : {}), ...(f.copy ? { copy: f.copy } : {}), ...(f.incomplete ? { incomplete: true } : {}) }));
   }
   return { version: MANIFEST_VERSION, updated_at: `${sgtParam(now)}+08:00`, window_min: windowMin, probe_min: probeMin, ...(copyBase ? { copy_base: copyBase } : {}), cameras };
 }

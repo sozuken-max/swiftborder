@@ -463,7 +463,7 @@ the 4.8 km both cover (BKE from Mandai Road to the checkpoint), 77% of the lengt
 reading 01:20, tiles 01:33 SGT, 12 Dec); the tiles showed a queue in the checkpoint lane starting about 1 km
 before the route's. LinkPulse draws the approaches under the route, so on the route's own stretch its colours show.
 
-## Camera history for LinkPulse (1.15.0)
+## Camera history for LinkPulse (1.15.0; cut-off frames marked from 1.16.0)
 
 LinkPulse's camera viewer plays back the last hour of each LTA camera at the crossings, so a driver can see the
 queue grow or clear. With `CAMERAS_ENABLED`, each run also runs [`camerarun.js`](camerarun.js) (helpers in
@@ -483,6 +483,13 @@ queue grow or clear. With `CAMERAS_ENABLED`, each run also runs [`camerarun.js`]
    per frame, `Cache-Control: public, max-age=31536000, immutable`), and deletes copies whose frame is more than
    90 minutes old (the window plus 30 minutes, so a page still holding the previous manifest finds them). A copy
    that fails is retried next run.
+5. While copying, checks that each frame's JPEG runs to its end-of-image marker (`jpegComplete`). LTA sometimes
+   publishes a frame cut off part way: on 2026-12-12, 2 of 72 frames in an hour (camera 2702 at 22:01 and 22:21 SGT)
+   were exactly 8192 bytes, the top strip of the picture, and the feed's own md5 matched the cut-off file, so it is
+   broken at LTA and no re-download mends it. A browser fires `load` for such a file, so the page cannot tell. The
+   frame is kept (and copied: the copy is what LTA sent) and marked `"incomplete": true` in the manifest, and the
+   viewer says the image came from LTA that way. Only frames the fetcher copies are checked (`CAMERA_COPY`), so a
+   frame newer than its last run is not marked yet.
 
 **Any run cadence.** A run asks only for the time since its newest frame, so the step works the same whether
 Cloud Scheduler runs the fetcher every 5, 10 or 20 minutes (`FETCH_INTERVAL_MIN` plays no part): about 2, 3 or 5 feed

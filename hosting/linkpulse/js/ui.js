@@ -54,3 +54,11 @@ export const crossingSwitch = (cKey, attr) => `<div class="seg seg-mini" role="g
 // A direction at a glance: the destination's flag, then "To Johor" (or `text`), in the direction's colour.
 export const flag = (dirKey) => `<svg class="flag flag-${DIRS[dirKey].flag}" aria-hidden="true"><use href="#f-${DIRS[dirKey].flag}"/></svg>`;
 export const dirTag = (dirKey, text = DIRS[dirKey].label) => `<span class="dir-tag" data-dir-tag="${dirKey}">${flag(dirKey)}${esc(text)}</span>`;
+
+// The direction switch: the destination's flag and "To Johor", with a swap icon, filled in the direction's colour.
+// A tap switches to the other direction (main.js listens for [data-dir-switch] anywhere on the page). It sits where the
+// direction matters: the overview's hero, the Forecast and Live map heads, the full-screen map.
+export const dirSwitch = (dirKey) => {
+    const other = DIRS[dirKey === 'SG_TO_MY' ? 'MY_TO_SG' : 'SG_TO_MY'];
+    return `<button type="button" class="dir-switch" data-dir-switch aria-label="Direction: ${esc(DIRS[dirKey].label)}. Switch to ${esc(other.label)}" title="Switch to ${esc(other.label)}">${flag(dirKey)}<span>${esc(DIRS[dirKey].label)}</span><svg class="ic dir-swap" aria-hidden="true"><use href="#i-swap"/></svg></button>`;
+};

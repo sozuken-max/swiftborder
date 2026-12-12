@@ -52,7 +52,8 @@
         <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></symbol>
         <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
         <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s-7-6.1-7-11.5a7 7 0 0 1 14 0C19 14.9 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></symbol>
-        <symbol id="i-ext" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></symbol>
+        <symbol id="i-expand" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
+        <symbol id="i-collapse" viewBox="0 0 24 24"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></symbol>
         <symbol id="i-pulse" viewBox="0 0 24 24"><path d="M2 12h4l2.5-6 4 12 2.5-6H22"/></symbol>
     </svg>
 
@@ -66,8 +67,9 @@
                     <span class="brand-name">LinkPulse</span>
                 </a>
                 <div class="top-actions">
-                    <!-- Swaps the direction, filled in its colour; hidden where it changes nothing (Cameras). main.js sets its label. -->
-                    <button type="button" class="icon-btn dir-btn" id="dir-btn" aria-label="Direction"><svg class="ic" aria-hidden="true"><use href="#i-swap" /></svg></button>
+                    <!-- The two key sections, always one tap away (main.js marks the open one); the menu has the rest. -->
+                    <a class="icon-btn nav-btn" href="#/map" data-nav="map" aria-label="Live map" title="Live map"><svg class="ic" aria-hidden="true"><use href="#i-map" /></svg><span>Live map</span></a>
+                    <a class="icon-btn nav-btn" href="#/forecast" data-nav="forecast" aria-label="Forecast" title="Forecast and history"><svg class="ic" aria-hidden="true"><use href="#i-forecast" /></svg><span>Forecast</span></a>
                     <div class="menu-wrap">
                         <button type="button" class="icon-btn" id="menu-btn" aria-label="Menu" aria-haspopup="menu" aria-expanded="false" aria-controls="menu"><svg class="ic"><use href="#i-menu" /></svg></button>
                         <div class="menu" id="menu" role="menu" aria-label="Sections" hidden>
@@ -78,7 +80,6 @@
                             <a role="menuitem" href="#/trips" data-tab="trips"><svg class="ic"><use href="#i-trips" /></svg>Trips<span class="menu-tag">Preview</span></a>
                             <hr>
                             <button type="button" role="menuitem" data-about><svg class="ic"><use href="#i-info" /></svg>Data and about</button>
-                            <a role="menuitem" href="../"><svg class="ic"><use href="#i-ext" /></svg>Classic dashboard</a>
                         </div>
                     </div>
                 </div>

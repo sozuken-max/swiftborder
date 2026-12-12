@@ -1,6 +1,6 @@
 // Cameras: LTA traffic cameras at each crossing, refreshed every minute while open.
 import { CROSSINGS, TUNING } from './config.js';
-import { cameras, refreshCameras, cameraFrames, loadCameraHistory } from './data.js';
+import { cameras, refreshCameras, cameraFrames, loadCameraHistory, frameIncomplete } from './data.js';
 import { esc, ago, clock, compass, pool } from './util.js';
 import { icon, openSheet, crossingSwitch } from './ui.js';
 
@@ -16,7 +16,7 @@ export function render(root, ctx) {
         </div>
         ${cams.length ? `<div class="cam-grid">${cams.map((c, i) => `
             <button type="button" class="cam-card ${i === 0 ? 'wide' : ''}" data-cam="${c.id}">
-                <div class="cam-img"><img src="${esc(c.image)}" alt="LTA camera ${c.id}, ${esc(c.label)}" loading="lazy"><span class="badge">LIVE</span></div>
+                <div class="cam-img"><img src="${esc(c.image)}" alt="LTA camera ${c.id}, ${esc(c.label)}" loading="lazy"><span class="badge">LIVE</span>${frameIncomplete(c.id, c.at) ? ltaNote() : ''}</div>
                 <div class="cam-body"><b>${esc(c.label)}</b><small>CAM ${c.id} · ${ago(c.at)}</small></div>
             </button>`).join('')}</div>`
         : `<section class="card empty"><div class="art">${icon('camera')}</div><h3>No camera images</h3><p>data.gov.sg did not return these cameras just now.</p></section>`}
@@ -25,8 +25,15 @@ export function render(root, ctx) {
     root.querySelectorAll('[data-cam]').forEach((b) => b.addEventListener('click', () => ctx.viewCamera(b.dataset.cam)));
 }
 
+// LTA sometimes publishes a frame cut off part way (gmapfetcher cameras.js jpegComplete): the browser shows its top
+// strip and nothing below. Where the fetcher has marked one, the picture says plainly that the image came from LTA
+// that way, so a half-drawn frame is not taken for a fault in the app.
+const ltaNote = (hidden = false) => `<div class="lta-note" data-lta${hidden ? ' hidden' : ''}>${icon('info')}<span><b>Incomplete image from LTA</b><small>data.gov.sg published this frame cut off</small></span></div>`;
+
 export function enter(root, ctx) {
     render(root, ctx);
+    // The manifest says which current frames LTA cut off; the viewer reuses the load.
+    loadCameraHistory().then(() => { if (ctx.state.tab === 'cameras') render(root, ctx); });
     clearInterval(timer);
     timer = setInterval(refreshCameras, TUNING.cameraRefreshMs);
 }
@@ -39,7 +46,9 @@ export function leave() {
 // The slider starts on the newest frame. Play runs from the oldest (or from where the slider is, if not at the end)
 // and stops on the newest; a frame is shown only once its image has loaded, so playback waits for a slow network
 // rather than skipping. Images load newest first, two at a time: the ones nearest now matter most. A frame whose LTA
-// link fails is shown from the fetcher's copy when there is one; if that fails too, the last good image stays.
+// link fails is shown from the fetcher's copy when there is one; if that fails too, the last good image stays. A frame
+// LTA published cut off loads like any other, so the fetcher's mark decides: one or two in the hour are skipped,
+// otherwise each is shown with the LTA note over it (playable, ltaNote).
 let viewer = null;
 // LTA means its frames for the 5-minute marks (7:00, 7:05 PM) and posts them 15-100 s after; a frame is labelled with
 // the mark before it. Only the label: "ago" and the order use the real time.
@@ -54,7 +63,7 @@ export function viewCamera(id) {
         kicker: `${CROSSINGS[cam.cKey].name} · CAM ${cam.id}`,
         title: cam.label,
         html: `<div class="viewer">
-                <div class="viewer-frame"><img data-frame src="${esc(cam.image)}" alt="LTA camera ${cam.id}, ${esc(cam.label)}"><span class="viewer-stamp" data-stamp>${markClock(cam.at)}</span></div>
+                <div class="viewer-frame"><img data-frame src="${esc(cam.image)}" alt="LTA camera ${cam.id}, ${esc(cam.label)}"><span class="viewer-stamp" data-stamp>${markClock(cam.at)}</span>${ltaNote(!frameIncomplete(cam.id, cam.at))}</div>
                 <div class="scrub" data-scrub>
                     <button type="button" class="scrub-play" data-play aria-label="Play the last hour" disabled>${icon('play')}</button>
                     <div class="scrub-track">
@@ -69,6 +78,16 @@ export function viewCamera(id) {
     });
 }
 
+// Which frames to play. One or two cut-off frames in the hour are left out, as a gap of a frame or two goes
+// unnoticed; three or more stay in, each with the LTA note, as leaving them out would show a gappy hour. The newest
+// frame always stays, with the note if LTA cut it off: it is what the camera shows now.
+const SKIP_UP_TO = 2;
+function playable(frames) {
+    const bad = frames.filter((f) => f.incomplete).length;
+    if (!bad || bad > SKIP_UP_TO) return frames;
+    return frames.filter((f, i) => !f.incomplete || i === frames.length - 1);
+}
+
 function stopViewer() {
     if (!viewer) return;
     clearTimeout(viewer.timer);
@@ -81,7 +100,7 @@ function mountViewer(body, cam, looking) {
     const v = viewer = { frames: [], i: 0, playing: false, timer: 0, closed: false, loaded: new Map() };
     const $ = (sel) => body.querySelector(sel);
     const img = $('[data-frame]'), stamp = $('[data-stamp]'), range = $('[data-range]'), play = $('[data-play]');
-    const note = $('[data-note]'), first = $('[data-first]'), last = $('[data-last]'), scrub = $('[data-scrub]');
+    const note = $('[data-note]'), first = $('[data-first]'), last = $('[data-last]'), scrub = $('[data-scrub]'), lta = $('[data-lta]');
 
     // The address that works for a frame (its LTA link, else the copy), once loaded; null while loading or if both fail.
     const load = (f) => {
@@ -102,10 +121,10 @@ function mountViewer(body, cam, looking) {
         const isLast = i === v.frames.length - 1;
         stamp.classList.toggle('now', isLast);
         range.setAttribute('aria-valuetext', `${markClock(f.t)}, ${ago(f.t)}`);
-        note.textContent = `${looking}Captured ${markClock(f.t)} (${ago(f.t)}). LTA traffic camera via data.gov.sg.`;
+        note.textContent = `${looking}Captured ${markClock(f.t)} (${ago(f.t)}). ${f.incomplete ? 'LTA published this frame incomplete, so only its top part shows. ' : ''}LTA traffic camera via data.gov.sg.`;
         const url = await load(f);
         if (v.closed || v.i !== i) return;
-        if (url) img.src = url; // both addresses failed: the last good image stays
+        if (url) { img.src = url; lta.hidden = !f.incomplete; } // both addresses failed: the last good image stays
     };
     const setPlaying = (on) => {
         v.playing = on;
@@ -134,7 +153,7 @@ function mountViewer(body, cam, looking) {
 
     loadCameraHistory().then(() => {
         if (v.closed) return;
-        v.frames = cameraFrames(cam.id);
+        v.frames = playable(cameraFrames(cam.id));
         const n = v.frames.length;
         if (n < 2) { scrub.hidden = true; return; }
         range.max = String(n - 1);

@@ -119,8 +119,19 @@ function trendOf(series, at) {
     return { key: 'flat', text: 'Steady', pct };
 }
 
-const queueMetres = (reading) =>
-    reading?.queues ? reading.queues.reduce((a, q) => a + Math.max(0, q.to - q.from) * (reading.distanceM || 0), 0) : 0;
+// A checkpoint's queue runs from its tail to the checkpoint's exit: the fetcher's queue ends where the slow line does
+// (at or past the entry), and the rest of the checkpoint, booths included, is part of the same wait. Shares of the
+// route; without the checkpoint's zone, the fetcher's own span.
+export function queueSpan(q, zones = []) {
+    const z = zones.find((x) => x.name === q.cp);
+    return { from: q.from, to: z ? Math.max(q.to, z.to) : q.to };
+}
+
+const queueMetres = (reading, zones) =>
+    reading?.queues ? reading.queues.reduce((a, q) => {
+        const s = queueSpan(q, zones);
+        return a + Math.max(0, s.to - s.from) * (reading.distanceM || 0);
+    }, 0) : 0;
 
 // ── Model ───────────────────────────────────────────────────────────────────
 // One crossing in one direction: the minutes shown everywhere in the app for it.
@@ -160,7 +171,7 @@ export function crossing(cKey, dirKey, now = Date.now()) {
         usual,
         trend: last ? trendOf(history, last.t) : { key: 'flat', text: 'Steady' },
         everyMin: cadenceMin(history),
-        queueM: queueMetres(latest),
+        queueM: queueMetres(latest, route?.zones),
         route,
         latest,
     };
@@ -223,11 +234,13 @@ export const heroCamera = (cKey) => cameras(cKey).find((c) => c.id === CROSSINGS
 const MIN_MS = 60000;
 const hist = { byId: new Map(), copyBase: null, checkedAt: 0, loading: null, asked: new Set(), completeTo: null };
 
-function addFrame(id, t, url, copy = null) {
+// `incomplete`: the fetcher found LTA's file cut off (gmapfetcher cameras.js jpegComplete). Only the manifest knows;
+// a frame found by this page's own asks is unchecked until the fetcher's next run has copied it.
+function addFrame(id, t, url, copy = null, incomplete = false) {
     if (!Number.isFinite(t) || typeof url !== 'string' || !/^https:\/\//.test(url)) return;
     if (!hist.byId.has(id)) hist.byId.set(id, new Map());
     const m = hist.byId.get(id), had = m.get(t);
-    m.set(t, { t, url, copy: copy || had?.copy || null });
+    m.set(t, { t, url, copy: copy || had?.copy || null, incomplete: incomplete || !!had?.incomplete });
 }
 const feedFrames = (json) => (json?.items?.[0]?.cameras || []).forEach((c) => addFrame(c.camera_id, Date.parse(c.timestamp), c.image));
 
@@ -254,7 +267,7 @@ export function loadCameraHistory() {
             const man = await fetchJson(API.cameraHistory, 15000);
             if (man?.version === 1 && man.cameras) {
                 hist.copyBase = typeof man.copy_base === 'string' ? man.copy_base : null;
-                for (const [id, list] of Object.entries(man.cameras)) for (const f of list || []) addFrame(id, Date.parse(f.t), f.url, f.copy);
+                for (const [id, list] of Object.entries(man.cameras)) for (const f of list || []) addFrame(id, Date.parse(f.t), f.url, f.copy, f.incomplete === true);
                 const ms = manifestSince(man);
                 if (ms != null && (since == null || ms > since)) since = ms;
             }
@@ -283,7 +296,7 @@ export function loadCameraHistory() {
     return hist.loading;
 }
 
-// One camera's frames in the last hour, oldest first: [{ t, url, fallback }]. The current frame is always last
+// One camera's frames in the last hour, oldest first: [{ t, url, fallback, incomplete }]. The current frame is always last
 // (from the live feed even before the history loads).
 export function cameraFrames(id) {
     feedFrames(raw.cameras);
@@ -291,8 +304,11 @@ export function cameraFrames(id) {
     return [...(hist.byId.get(id)?.values() || [])]
         .filter((f) => f.t >= cut)
         .sort((a, b) => a.t - b.t)
-        .map((f) => ({ t: f.t, url: f.url, fallback: f.copy && hist.copyBase ? hist.copyBase + f.copy : null }));
+        .map((f) => ({ t: f.t, url: f.url, fallback: f.copy && hist.copyBase ? hist.copyBase + f.copy : null, incomplete: f.incomplete }));
 }
+
+// Whether the fetcher found this frame cut off at LTA (false when unknown: not in the manifest yet).
+export const frameIncomplete = (id, t) => !!hist.byId.get(id)?.get(t)?.incomplete;
 
 // Every route with its geometry measured, for the map and the trip preview.
 export function routeGeometry(cKey, dirKey) {
@@ -429,10 +445,12 @@ export function breakdown(cKey, dirKey, now = Date.now()) {
         known: !!reading.queues,
         legs: legs.map((l, i) => {
             const q = l.cp && reading.queues ? reading.queues.find((x) => x.cp === l.cp.name) : null;
+            const span = q ? queueSpan(q, zones) : null;
             return {
                 country: l.cp ? CHECKPOINT_COUNTRY[l.cp.name] || l.cp.name : '',
                 checkpoint: l.cp?.name || null,
-                queueM: q ? partOf(reading, q.from, q.to).len : 0,
+                queueM: span ? partOf(reading, span.from, span.to).len : 0,
+                queue: span,
                 back: !!q?.back && i > 0,
                 min: mins[i],
             };

@@ -89,14 +89,14 @@ img { display: block; }
 /* ── Direction theme ────────────────────────────────────────────────────────
    Which way the numbers are for should be clear without reading: main.js sets html[data-dir] and every
    direction cue keys off it. To JB is teal with Johor's green hills, to SG indigo with Marina Bay Sands, each photo
-   behind the top of every section but the map, so the whole app shows which way it is set.
+   behind the top of every section, so the whole app shows which way it is set.
    Neither hue is a congestion colour or a crossing's chart colour. */
 :root { --dir: #475569; --dir-ink: #334155; --dir-soft: rgba(71, 85, 105, .1); }
 html[data-dir="SG_TO_MY"] { --dir: #0f766e; --dir-ink: #115e59; --dir-soft: rgba(15, 118, 110, .12); }
 html[data-dir="MY_TO_SG"] { --dir: #4f46e5; --dir-ink: #3730a3; --dir-soft: rgba(79, 70, 229, .11); }
 
 /* ── Scene ───────────────────────────────────────────────────────────────
-   The destination's photo behind the header and the top of each section (the full-screen map has none), framed so the text sits on its quiet part: Johor's green
+   The destination's photo behind the header and the top of each section, framed so the text sits on its quiet part: Johor's green
    hills, or the sky over Marina Bay Sands. The framing lives in js/config.js PHOTO (set with the hero photo
    cropper) and arrives here as --photo-* variables (main.js framePhoto). Offsets are in cqw, a share of the box's
    width, so every phone shows the same picture. A dark shade keeps the white text clear; the photo fades out
@@ -107,12 +107,10 @@ html[data-dir="MY_TO_SG"] { --dir: #4f46e5; --dir-ink: #3730a3; --dir-soft: rgba
     height: var(--photo-h, 290px);
     z-index: 0;
     overflow: hidden;
-    display: none;
     container-type: inline-size;
     -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 var(--photo-fade, 72%), transparent 100%);
     mask-image: linear-gradient(180deg, #000 0%, #000 var(--photo-fade, 72%), transparent 100%);
 }
-.app:not([data-tab="map"]) .scene { display: block; }
 .scene .photo {
     position: absolute;
     inset: 0;
@@ -138,8 +136,8 @@ html[data-dir="MY_TO_SG"] .photo-sg { background-image: url(../img/dir-sg.webp);
     .scene .photo { background-position: var(--photo-wx, 0) var(--photo-wy, 0); }
 }
 
-/* The header: brand, then the direction and the menu. Sticky; over the photo it is clear until the page scrolls
-   (main.js sets .scrolled). The map has no photo and keeps the glass. */
+/* The header: brand, then the Live map and Forecast shortcuts and the menu. Sticky; over the photo it is clear until
+   the page scrolls (main.js sets .scrolled). */
 .top {
     position: sticky;
     top: 0;
@@ -151,7 +149,7 @@ html[data-dir="MY_TO_SG"] .photo-sg { background-image: url(../img/dir-sg.webp);
     padding: calc(env(safe-area-inset-top, 0px) + 12px) max(16px, calc((100% - var(--col)) / 2 + 16px)) 12px;
     transition: background .25s, box-shadow .25s;
 }
-.top.scrolled, .app[data-tab="map"] .top {
+.top.scrolled {
     background: rgba(248, 250, 252, .84);
     -webkit-backdrop-filter: var(--blur);
     backdrop-filter: var(--blur);
@@ -160,7 +158,7 @@ html[data-dir="MY_TO_SG"] .photo-sg { background-image: url(../img/dir-sg.webp);
 .brand { display: flex; align-items: center; gap: 9px; min-width: 0; }
 .brand-icon { width: 32px; height: 32px; border-radius: 10px; box-shadow: 0 6px 14px -8px rgba(5, 150, 105, .7); flex: none; }
 .brand-name { font-family: var(--font-head); font-weight: 700; font-size: 19px; letter-spacing: -.01em; }
-.app:not([data-tab="map"]) .top:not(.scrolled) .brand-name { color: #fff; text-shadow: 0 1px 10px rgba(15, 23, 42, .35); }
+.top:not(.scrolled) .brand-name { color: #fff; text-shadow: 0 1px 10px rgba(15, 23, 42, .35); }
 .top-actions { display: flex; align-items: center; gap: 8px; }
 .icon-btn {
     position: relative;
@@ -177,15 +175,17 @@ html[data-dir="MY_TO_SG"] .photo-sg { background-image: url(../img/dir-sg.webp);
     transition: transform .15s;
 }
 .icon-btn:active { transform: scale(.95); }
-/* Direction: one round button in the direction's colour with a swap icon, the way translators and currency
-   converters swap a pair. Which way the app is set shows in the colour, the photo and the hero's chip, so the
-   header keeps room for more round buttons. A tap turns the arrows half a turn. */
-.dir-btn { background: var(--dir); border-color: color-mix(in srgb, #fff 35%, var(--dir)); color: #fff; box-shadow: 0 6px 16px -6px color-mix(in srgb, var(--dir) 80%, transparent); transition: transform .15s, background .3s, box-shadow .3s; }
-.dir-btn .ic { width: 20px; height: 20px; stroke-width: 2.2; transition: transform .45s var(--ease); }
-html[data-dir="MY_TO_SG"] .dir-btn .ic { transform: rotate(180deg); }
-.app:not([data-tab="map"]) .top:not(.scrolled) .icon-btn:not(.dir-btn) { background: rgba(255, 255, 255, .2); border-color: rgba(255, 255, 255, .4); color: #fff; }
-.app:not([data-tab="map"]) .top:not(.scrolled) .dir-btn { border-color: rgba(255, 255, 255, .55); }
-:is(.icon-btn, .menu [role="menuitem"], .seg button):focus-visible { outline: 2px solid var(--green-2); outline-offset: 2px; }
+/* Over the photo the round buttons are white glass; the open section's shortcut is filled white. */
+.top:not(.scrolled) .icon-btn { background: rgba(255, 255, 255, .2); border-color: rgba(255, 255, 255, .4); color: #fff; }
+.icon-btn[aria-current="page"], .top:not(.scrolled) .icon-btn[aria-current="page"] { background: #fff; border-color: #fff; color: var(--dir-ink); }
+/* The shortcuts: round icons on a phone, with their names from 480 px. */
+.nav-btn span { display: none; }
+@media (min-width: 480px) {
+    .nav-btn { width: auto; display: inline-flex; align-items: center; gap: 6px; padding: 0 14px 0 11px; border-radius: 999px; font-size: 13.5px; font-weight: 700; }
+    .nav-btn span { display: inline; }
+    .nav-btn .ic { width: 18px; height: 18px; }
+}
+:is(.icon-btn, .menu [role="menuitem"], .seg button, .dir-switch):focus-visible { outline: 2px solid var(--green-2); outline-offset: 2px; }
 
 /* Flags: round icons of one size, as in currency and travel apps, so neither country's flag shape outweighs the
    other's; the symbols carry their own hairline ring. */
@@ -204,6 +204,34 @@ html[data-dir="MY_TO_SG"] .dir-btn .ic { transform: rotate(180deg); }
     white-space: nowrap;
     flex: none;
 }
+
+/* The direction switch (ui.js dirSwitch): the chip itself, filled in the direction's colour, with the destination's
+   flag, its name and a swap icon that turns half a turn with the direction, the way translators and currency
+   converters swap a pair. */
+.dir-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 34px;
+    padding: 4px 10px 4px 7px;
+    border-radius: 999px;
+    background: var(--dir);
+    border: 1px solid rgba(255, 255, 255, .5);
+    color: #fff;
+    font-family: var(--font-head);
+    font-size: 15px;
+    font-weight: 700;
+    white-space: nowrap;
+    text-shadow: none;
+    box-shadow: 0 6px 16px -8px rgba(6, 10, 20, .6);
+    flex: none;
+    transition: transform .15s, background .3s;
+}
+.dir-switch:active { transform: scale(.96); }
+.dir-switch .flag { width: 18px; height: 18px; }
+.dir-switch .dir-swap { width: 16px; height: 16px; margin-left: 2px; padding-left: 0; stroke-width: 2.4; opacity: .9; transition: transform .45s var(--ease); }
+html[data-dir="MY_TO_SG"] .dir-switch .dir-swap { transform: rotate(180deg); }
+.page-head .dir-switch { font-size: 14px; min-height: 32px; }
 
 /* ── Menu (sections, about) ─────────────────────────────────────────────── */
 .menu-wrap { position: relative; }
@@ -265,8 +293,10 @@ html[data-dir="MY_TO_SG"] .dir-btn .ic { transform: rotate(180deg); }
 .seg button[aria-pressed="true"] { background: #fff; color: var(--ink); box-shadow: 0 2px 8px -3px rgba(15, 23, 42, .3); }
 .page-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 4px 0; }
 .page-head .page-title, .page-head .page-sub { padding: 0; margin: 0; }
-/* A second head row under a title that needs the full width (Forecast): direction and day, then the crossing. */
+/* A second head row under a title that needs the full width (Forecast): the crossing, then the direction. */
 .page-head.page-row { flex-wrap: wrap; gap: 8px 12px; padding-top: 0; margin-top: -8px; }
+/* The direction switch sits at the right of every page head and the hero, in reach of a thumb. */
+.page-head .dir-switch { margin-left: auto; }
 /* Section heads sit on the photo: white text, the direction chip filled, the crossing switch in white glass. */
 .page-head :is(.page-title, .page-sub) { color: #fff; text-shadow: 0 1px 2px rgba(6, 14, 30, .35), 0 2px 14px rgba(6, 14, 30, .45); }
 .page-head .page-title { white-space: nowrap; }
@@ -274,7 +304,6 @@ html[data-dir="MY_TO_SG"] .dir-btn .ic { transform: rotate(180deg); }
 .page-head .seg { background: rgba(255, 255, 255, .18); border: 1px solid rgba(255, 255, 255, .35); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
 .page-head .seg button { color: rgba(255, 255, 255, .92); }
 .page-head .seg button[aria-pressed="true"] { color: var(--ink); }
-@media (max-width: 400px) { .page-head .page-day { display: none; } }
 
 /* ── Cards ──────────────────────────────────────────────────────────────── */
 .card {
@@ -323,13 +352,17 @@ html[data-dir="MY_TO_SG"] .dir-btn .ic { transform: rotate(180deg); }
    with its minutes and, on one line under them, its level and queue. */
 .hero { position: relative; display: flex; flex-direction: column; justify-content: flex-start; padding: 2px 4px 6px; color: #fff; text-shadow: 0 1px 2px rgba(6, 14, 30, .35), 0 2px 14px rgba(6, 14, 30, .45); }
 .hero-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 10px; }
-.hero-what { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; color: rgba(255, 255, 255, .9); letter-spacing: .01em; }
-.hero-dir { display: inline-flex; align-items: center; gap: 7px; padding: 4px 11px 4px 6px; border-radius: 999px; background: var(--dir); color: #fff; font-family: var(--font-head); font-size: 15px; text-shadow: none; box-shadow: 0 6px 16px -8px rgba(6, 10, 20, .6); }
-.hero-dir .flag { width: 18px; height: 18px; }
+.hero-what { margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; color: rgba(255, 255, 255, .9); letter-spacing: .01em; }
 .hero-upd { display: flex; align-items: center; gap: 0; font-size: 13px; font-weight: 600; white-space: nowrap; }
 .hero-upd .info { width: 28px; height: 28px; margin: -6px -4px -6px 0; color: rgba(255, 255, 255, .85); }
 .hero-duo { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 12px; }
-.hero-name { font-size: 13px; font-weight: 700; color: rgba(255, 255, 255, .88); letter-spacing: .01em; }
+/* Each crossing opens the live map on it. */
+.hero-col { display: block; color: inherit; margin: -6px; padding: 6px; border-radius: 16px; transition: background .2s; }
+.hero-col:hover, .hero-col:focus-visible { background: rgba(255, 255, 255, .1); }
+.hero-col:active { background: rgba(255, 255, 255, .16); }
+.hero-col:focus-visible { outline: 2px solid rgba(255, 255, 255, .8); outline-offset: 0; }
+.hero-name { display: flex; align-items: center; gap: 2px; font-size: 13px; font-weight: 700; color: rgba(255, 255, 255, .88); letter-spacing: .01em; }
+.hero-name .ic { width: 14px; height: 14px; stroke-width: 2.6; opacity: .75; }
 .hero-time { display: flex; align-items: baseline; gap: 4px; margin-top: 2px; }
 .hero-num { font-family: var(--font-head); font-size: 44px; line-height: .9; font-weight: 800; letter-spacing: 0; }
 .hero-unit { font-family: var(--font-head); font-size: 16px; font-weight: 700; color: rgba(255, 255, 255, .92); margin-right: 2px; }
@@ -338,36 +371,12 @@ html[data-dir="MY_TO_SG"] .dir-btn .ic { transform: rotate(180deg); }
 .hero-lv { display: inline-flex; align-items: center; gap: 6px; font-weight: 800; }
 .hero-lv::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--lv); box-shadow: 0 0 0 3px color-mix(in srgb, var(--lv) 35%, transparent); }
 .hero-q { color: rgba(255, 255, 255, .92); }
-@media (max-width: 360px) { .hero-dir { font-size: 14px; padding-right: 9px; } .hero-upd { font-size: 12px; } }
+@media (max-width: 360px) { .hero .dir-switch { font-size: 14px; padding-right: 9px; } .hero-upd { font-size: 12px; } }
 
-/* Both crossings: the map preview on top, a row each below. */
+/* The map preview, alone in its card. */
 .routes { padding: 8px; }
-.route-list { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; }
 .info { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%; color: var(--faint); }
 .info .ic { width: 18px; height: 18px; }
-.route-row {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    width: 100%;
-    padding: 10px 6px 10px 12px;
-    border-radius: 16px;
-    text-align: left;
-    color: inherit;
-    text-decoration: none;
-    transition: background .2s;
-}
-.route-row:hover, .route-row:focus-visible { background: rgba(15, 23, 42, .04); }
-.route-row:active { background: rgba(15, 23, 42, .07); }
-.route-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--lv); flex: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--lv) 22%, transparent); }
-.route-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.route-name { display: block; font-weight: 700; font-size: 15px; line-height: 1.25; color: var(--ink); }
-.route-meta { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; font-weight: 500; line-height: 1.4; }
-.route-min { display: flex; flex-direction: column; align-items: flex-end; font-family: var(--font-head); font-size: 22px; font-weight: 700; white-space: nowrap; line-height: 1.05; }
-.route-min b { color: var(--lv); font-weight: inherit; }
-.route-to { font-family: var(--font-body); font-size: 11px; font-weight: 700; color: var(--dir); letter-spacing: .01em; }
-.route-chev { width: 18px; height: 18px; color: var(--faint); flex: none; }
-
 /* The still map: a tap opens the live map; a swipe scrolls the page. */
 .thumb { position: relative; height: clamp(150px, 42vw, 210px); border-radius: 18px; overflow: hidden; background: #e9eef3; isolation: isolate; }
 .thumb .thumb-map { position: absolute; inset: 0; }
@@ -385,13 +394,12 @@ html[data-dir="MY_TO_SG"] .dir-btn .ic { transform: rotate(180deg); }
 .thumb-tag { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 999px; background: rgba(255, 255, 255, .92); font-size: 11.5px; font-weight: 700; color: var(--ink); box-shadow: 0 2px 8px -2px rgba(15, 23, 42, .3); pointer-events: none; white-space: nowrap; }
 .thumb-tag i { width: 8px; height: 8px; border-radius: 50%; }
 
-/* A whole-width link at the foot of a card. */
-.card-more { display: flex; align-items: center; gap: 12px; margin: 12px -6px -6px; padding: 12px; border-radius: 16px; background: rgba(15, 23, 42, .04); color: var(--ink); text-decoration: none; font-weight: 700; font-size: 14.5px; }
-.card-more:hover, .card-more:focus-visible { background: rgba(15, 23, 42, .07); }
-.card-more > .ic:first-child { width: 22px; height: 22px; color: var(--green); flex: none; }
-.card-more > .ic:last-child { width: 18px; height: 18px; color: var(--faint); margin-left: auto; flex: none; }
-.card-more span { display: flex; flex-direction: column; }
-.card-more small { font-size: 12px; font-weight: 500; color: var(--muted); margin-top: 1px; }
+/* A card title that opens its section: the title, a chevron, and its subtitle on the line under it. */
+.card-link { display: flex; flex-wrap: wrap; align-items: center; color: var(--ink); border-radius: 10px; }
+.card-link .ic { width: 18px; height: 18px; margin-left: 2px; color: var(--muted); stroke-width: 2.4; transition: transform .15s; }
+.card-link:hover .ic { transform: translateX(2px); color: var(--ink-2); }
+.card-link small { flex-basis: 100%; margin: 1px 0 0; }
+.card-link:focus-visible { outline: 2px solid var(--green-2); outline-offset: 3px; }
 .foot { padding: 0 12px; font-size: 11.5px; color: var(--muted); line-height: 1.55; text-align: center; }
 
 /* ── Charts ─────────────────────────────────────────────────────────────── */
@@ -451,22 +459,41 @@ html[data-dir="MY_TO_SG"] .dir-btn .ic { transform: rotate(180deg); }
 .meta-list dd { font-weight: 600; color: var(--ink-2); text-align: right; word-break: break-word; }
 
 /* ── Map ──────────────────────────────────────────────────────────────────
-   Under the header, the map fills the rest of the window. Over it: queue cards per crossing, camera pins, your
-   location, and at the bottom the speed key, the crossing chips and the location button. */
+   A section like the others: the title and the direction switch on the photo, then the map in a card that fills the
+   rest of the window (the page does not scroll, so a drag always moves the map). Over the map: crossing banners,
+   camera pins, your location, the full-screen button, and at the bottom the speed key, the crossing chips and the
+   location button. Full screen (html.map-full) the card covers the window, header included, and the direction
+   switch moves onto the map. */
 .app[data-tab="map"] { height: 100dvh; overflow: hidden; }
-.app[data-tab="map"] .scroller { height: 100%; min-height: 0; padding-bottom: 0; }
-.app[data-tab="map"] .views { min-height: 0; max-width: none; }
-.view-map { flex: 1; padding: 0; min-height: 0; position: relative; }
-.map-wrap { position: absolute; inset: 0; overflow: hidden; background: #e5edf5; }
+.app[data-tab="map"] .scroller { height: 100%; min-height: 0; padding-bottom: calc(var(--safe-b) + 16px); }
+.app[data-tab="map"] .views { min-height: 0; }
+.view-map { flex: 1; min-height: 0; }
+.map-shell {
+    position: relative;
+    flex: 1;
+    min-height: 300px;
+    border-radius: var(--r-card);
+    overflow: hidden;
+    border: 1px solid var(--glass-edge);
+    box-shadow: var(--shadow);
+    background: #e5edf5;
+    container: map / inline-size;
+}
+html.map-full, html.map-full body { overflow: hidden; }
+html.map-full .map-shell { position: fixed; inset: 0; z-index: 36; border-radius: 0; border: 0; min-height: 0; }
+.map-wrap { position: absolute; inset: 0; overflow: hidden; }
 #map { position: absolute; inset: 0; }
-/* Close: top left over the map, as full-screen maps do; back to where the person came from. */
-.map-close {
-    position: absolute;
-    top: 12px;
-    left: max(12px, calc((100% - var(--col)) / 2 + 12px));
-    z-index: 4;
-    width: 44px;
-    height: 44px;
+/* Top of the map, at the right: the direction switch (full screen only, where the page's head is covered), then the
+   full-screen button. */
+.map-top { position: absolute; top: 10px; left: 10px; right: 10px; z-index: 4; display: flex; align-items: center; justify-content: flex-end; gap: 8px; pointer-events: none; }
+.map-top > * { pointer-events: auto; }
+.map-top-dir { display: none; }
+html.map-full .map-top { top: calc(env(safe-area-inset-top, 0px) + 12px); left: max(12px, calc((100% - var(--col)) / 2 + 12px)); right: max(12px, calc((100% - var(--col)) / 2 + 12px)); }
+html.map-full .map-top-dir { display: block; }
+.map-expand {
+    flex: none;
+    width: 40px;
+    height: 40px;
     display: grid;
     place-items: center;
     border-radius: 50%;
@@ -477,15 +504,15 @@ html[data-dir="MY_TO_SG"] .dir-btn .ic { transform: rotate(180deg); }
     border: 1px solid var(--glass-edge);
     box-shadow: 0 6px 18px -8px rgba(15, 23, 42, .35);
 }
-.map-close .ic { width: 20px; height: 20px; stroke-width: 2.4; }
-.map-close:active { transform: scale(.94); }
-.map-close:focus-visible { outline: 2px solid var(--green-2); outline-offset: 2px; }
+.map-expand .ic { width: 19px; height: 19px; stroke-width: 2.4; }
+.map-expand:active { transform: scale(.94); }
+.map-expand:focus-visible { outline: 2px solid var(--green-2); outline-offset: 2px; }
 .map-loading { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-size: 13px; font-weight: 600; }
 .map-float {
     position: absolute;
-    left: 12px;
-    right: 12px;
-    bottom: calc(var(--safe-b) + 28px);
+    left: 10px;
+    right: 10px;
+    bottom: 10px;
     display: flex;
     align-items: flex-end;
     justify-content: space-between;
@@ -495,6 +522,7 @@ html[data-dir="MY_TO_SG"] .dir-btn .ic { transform: rotate(180deg); }
     max-width: calc(var(--col) - 24px);
     margin-inline: auto;
 }
+html.map-full .map-float { bottom: calc(var(--safe-b) + 20px); }
 .map-float > * { pointer-events: auto; }
 .map-float-l { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; }
 .map-legend, .map-chip, .map-loc, .map-q {
@@ -514,13 +542,15 @@ html[data-dir="MY_TO_SG"] .dir-btn .ic { transform: rotate(180deg); }
 .map-loc.has-text { padding: 0 14px 0 12px; }
 .map-loc .ic { width: 18px; height: 18px; color: var(--sky); stroke-width: 0; }
 .map-loc span:empty { display: none; }
+/* A narrow map (a 320 px phone): the location button keeps its icon only, so the crossing chips fit beside it. */
+@container map (max-width: 300px) { .map-loc.has-text { padding: 0; } .map-loc span { display: none; } }
 .map-loc[data-state="busy"] .ic { animation: blink 1.1s infinite; }
 .map-loc[data-state="blocked"] .ic { color: var(--lv-danger); }
 .map-loc[data-state="away"] .ic { color: var(--faint); }
 .map-loc[data-state="free"] { border-color: rgba(2, 132, 199, .6); }
 .map-loc[data-state="follow"] { background: var(--sky); border-color: var(--sky); }
 .map-loc[data-state="follow"] .ic { color: #fff; }
-.map-loc:focus-visible, .map-chip:focus-visible, .map-q:focus-visible { outline: 2px solid var(--green-2); outline-offset: 2px; }
+.map-loc:focus-visible, .map-chip:focus-visible { outline: 2px solid var(--green-2); outline-offset: 2px; }
 /* A camera: a white disc with a camera in it and, where its heading is known (CAMERA_HEADING), a point the way it
    looks, built into the disc as on a navigation app's heading puck (map.js camPuck). */
 .map-cam { position: relative; width: 26px; height: 26px; padding: 0; border: 0; background: none; cursor: pointer; }
@@ -532,16 +562,18 @@ html[data-dir="MY_TO_SG"] .dir-btn .ic { transform: rotate(180deg); }
 .cam-puck-tip { fill: var(--ink-2); }
 .map-cam:hover .cam-dot, .map-cam:focus-visible .cam-dot { color: var(--ink); box-shadow: 0 0 0 2px var(--green-2); }
 .map-cam:focus-visible { outline: none; }
-/* Crossing banner: the crossing's name, then a row per direction (an arrow the way it goes, where to, its minutes).
-   Every part opens the crossing's panel. The same at every zoom. */
-.map-q { display: grid; grid-template-columns: auto 1fr auto; column-gap: 6px; padding: 5px 6px 6px; border-radius: 14px; text-align: left; min-width: 158px; }
-.q-head { grid-column: 1 / -1; display: flex; align-items: center; gap: 2px; padding: 2px 4px 3px; font-size: 12.5px; font-weight: 800; color: var(--ink); text-align: left; }
+/* Crossing banner: the crossing's name, then the page's direction (an arrow the way it goes, where to in the
+   direction's colour, its minutes), edged in the direction's colour. One button: it opens the crossing's panel. */
+.map-q { border-radius: 14px; border-left: 3px solid var(--dir); }
+.q-btn { display: flex; flex-direction: column; gap: 1px; padding: 5px 9px 6px 7px; border-radius: 12px; text-align: left; min-width: 132px; }
+.q-head { display: flex; align-items: center; gap: 2px; font-size: 12.5px; font-weight: 800; color: var(--ink); }
 .q-head .ic { width: 14px; height: 14px; color: var(--muted); stroke-width: 2.4; }
-.q-dir { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center; padding: 3px 4px; border-radius: 8px; font-size: 12px; text-align: left; }
-.q-dir span { color: var(--ink-2); font-weight: 650; white-space: nowrap; }
-.q-dir b { font-family: var(--font-head); font-size: 14px; font-weight: 700; text-align: right; white-space: nowrap; color: var(--lv); }
-.map-q button:hover { background: rgba(15, 23, 42, .06); }
-.map-q button:focus-visible { outline: 2px solid var(--green-2); outline-offset: 0; }
+.q-dir { display: flex; align-items: center; gap: 5px; font-size: 12px; }
+.q-dir span { color: var(--dir-ink); font-weight: 700; white-space: nowrap; }
+.q-dir b { margin-left: auto; padding-left: 8px; font-family: var(--font-head); font-size: 15px; font-weight: 700; white-space: nowrap; color: var(--lv); }
+.q-dir .dir-arrow { fill: var(--dir); }
+.q-btn:hover { background: rgba(15, 23, 42, .05); }
+.q-btn:focus-visible { outline: 2px solid var(--green-2); outline-offset: 0; }
 /* The countries' names, zoomed out only (.near from COUNTRY_MAX_ZOOM). */
 .map-country { pointer-events: none; font-family: var(--font-head); font-size: 14px; font-weight: 700; letter-spacing: .26em; text-transform: uppercase; color: rgba(51, 65, 85, .55); text-shadow: 0 0 3px #fff, 0 0 6px #fff; }
 .near .map-country { display: none; }
@@ -550,10 +582,11 @@ html[data-dir="MY_TO_SG"] .dir-btn .ic { transform: rotate(180deg); }
 .map-chip .ic { width: 14px; height: 14px; margin-right: -4px; color: var(--muted); stroke-width: 2.4; }
 /* With a crossing open, its panel holds the speed key: the floating controls step aside. */
 .panel-open .map-float { display: none; }
-.panel-open .maplibregl-ctrl-bottom-right { bottom: calc(var(--panel-h, 0px) + 6px); }
+.panel-open .map-shell .maplibregl-ctrl-bottom-right, html.map-full .panel-open .map-shell .maplibregl-ctrl-bottom-right { bottom: calc(var(--panel-h, 0px) + 6px); }
 
-/* Crossing panel: across the bottom on a phone, at the bottom left on a wide screen. Heads for both directions
-   (the highlighted one outlined), then the north-up diagram, then the speed key. */
+/* Crossing panel: across the bottom of the map, or at its bottom left when the map is wide (full screen on a
+   computer). One head row, the left-to-right diagram, the speed key: all on the panel's own surface, with no boxes
+   inside it, so colour is left for road speed and the direction. */
 .map-panel {
     position: absolute;
     left: 0;
@@ -562,8 +595,8 @@ html[data-dir="MY_TO_SG"] .dir-btn .ic { transform: rotate(180deg); }
     z-index: 5;
     max-width: var(--col);
     margin-inline: auto;
-    padding: 12px 14px calc(var(--safe-b) + 10px);
-    max-height: calc(100% - 64px);
+    padding: 12px 14px 10px;
+    max-height: calc(100% - 60px);
     overflow-y: auto;
     border-radius: 22px 22px 0 0;
     background: var(--glass-strong);
@@ -572,56 +605,50 @@ html[data-dir="MY_TO_SG"] .dir-btn .ic { transform: rotate(180deg); }
     border: 1px solid var(--glass-edge);
     box-shadow: 0 -10px 30px -12px rgba(15, 23, 42, .35);
 }
-.mp-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+/* Head: the crossing's name over the direction (in its colour) and the reading's time; the minutes at the right,
+   on the name's line, then the close button. */
+.mp-top { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 12px; }
+.mp-what { flex: 1; min-width: 0; }
 .mp-top h2 { font-family: var(--font-head); font-size: 17px; font-weight: 700; line-height: 1.2; }
-.mp-top p { font-size: 11.5px; color: var(--muted); font-weight: 600; margin-top: 1px; }
-.mp-close { width: 34px; height: 34px; flex: none; display: grid; place-items: center; border-radius: 50%; background: rgba(15, 23, 42, .06); }
+.mp-top p { display: flex; align-items: center; flex-wrap: wrap; gap: 0 4px; font-size: 12px; color: var(--muted); font-weight: 600; margin-top: 2px; }
+.mp-dir-to { display: inline-flex; align-items: center; gap: 4px; font-weight: 800; color: var(--dir-ink); }
+.mp-dir-to .dir-arrow { width: 12px; height: 12px; fill: var(--dir); }
+.mp-at { white-space: nowrap; }
+.mp-min { font-family: var(--font-head); font-size: 26px; font-weight: 700; line-height: 1; color: var(--lv); white-space: nowrap; padding-top: 2px; }
+.mp-close { width: 32px; height: 32px; flex: none; display: grid; place-items: center; border-radius: 50%; background: rgba(15, 23, 42, .06); }
 .mp-close .ic { width: 16px; height: 16px; stroke-width: 2.4; }
-/* The two directions as a segmented control (as iOS's): a grey track holding both, the highlighted one on a raised
-   white thumb. The other stays at full strength, so it reads as a choice, not as disabled. */
-.mp-dirs { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; padding: 3px; margin-bottom: 10px; border-radius: 17px; background: rgba(118, 118, 128, .12); }
-.mp-dir { display: flex; flex-direction: column; gap: 1px; padding: 7px 12px 8px; border-radius: 14px; text-align: left; transition: background .2s, box-shadow .2s; }
-.mp-dir:last-child { text-align: right; align-items: flex-end; }
-.mp-dir:not(.on):hover { background: rgba(255, 255, 255, .55); }
-.mp-dir:not(.on):active { background: rgba(255, 255, 255, .8); }
-.mp-dir.on { background: #fff; box-shadow: 0 3px 8px -1px rgba(15, 23, 42, .16), 0 0 0 .5px rgba(15, 23, 42, .06); }
-.mp-dir-to { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; font-weight: 750; color: var(--ink); }
-.mp-dir:not(.on) .mp-dir-to { color: var(--ink-2); }
-.mp-dir-min { font-family: var(--font-head); font-size: 24px; font-weight: 700; line-height: 1.1; color: var(--lv); }
-.mp-dir-sub { font-size: 10.5px; font-weight: 700; letter-spacing: .04em; color: var(--muted); }
-.mp-dir:focus-visible, .mp-close:focus-visible { outline: 2px solid var(--green-2); outline-offset: 2px; }
-.mp-foot { display: flex; justify-content: center; margin-top: 8px; }
-.mp-legend { box-shadow: none; background: rgba(15, 23, 42, .04); border-color: transparent; }
-@media (min-width: 700px) {
-    .map-panel { left: 12px; right: auto; bottom: 12px; width: 400px; margin: 0; border-radius: 22px; max-height: calc(100% - 80px); box-shadow: 0 14px 34px -14px rgba(15, 23, 42, .4); }
+.mp-close:focus-visible { outline: 2px solid var(--green-2); outline-offset: 2px; }
+.mp-foot { display: flex; justify-content: center; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.map-legend.mp-legend { background: none; border: 0; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; padding: 0; }
+html.map-full .map-panel { padding-bottom: calc(var(--safe-b) + 10px); }
+@container map (min-width: 700px) {
+    .map-panel { left: 12px; right: auto; bottom: 12px; width: 400px; margin: 0; border-radius: 22px; max-height: calc(100% - 80px); padding-bottom: 10px; box-shadow: 0 14px 34px -14px rgba(15, 23, 42, .4); }
 }
 
-/* The diagram: Malaysia above, a dashed border line, Singapore below; the carriageways' strip in the middle,
-   each clearance labelled beside its checkpoint on its own carriageway's side. */
-/* Neutral surfaces, as in Apple's grouped backgrounds: colour is kept for road speed. The two countries differ by a
-   step of grey and their names; the dashed line is the border. */
-.lin { position: relative; overflow: hidden; border-radius: 14px; background: #f2f3f6; }
-.lin-band { position: absolute; left: 0; right: 0; }
-.lin-band span { position: absolute; left: 12px; font-size: 10.5px; font-weight: 600; color: rgba(60, 60, 67, .6); }
-.lin-band b { font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: rgba(60, 60, 67, .85); margin-right: 3px; }
-.lin-band.my { background: #edeef2; }
-.lin-band.my span { top: 8px; }
-.lin-band.sg { background: #f6f7f9; }
-/* The border: its name at the left, then the dashed line to the edge, behind the carriageways. */
-.lin-border { position: absolute; left: 12px; right: 0; display: flex; align-items: center; gap: 8px; transform: translateY(-50%); pointer-events: none; }
-.lin-border span { font-size: 9px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: rgba(60, 60, 67, .55); }
-.lin-border i { flex: 1; border-top: 1px dashed rgba(60, 60, 67, .38); }
-.lin-band.sg span { bottom: 8px; }
-.lin-strip { position: absolute; top: 0; left: 50%; transform: translateX(-50%); overflow: visible; }
-.lin-plaza { fill: #fff; stroke: rgba(60, 60, 67, .14); stroke-width: .75; filter: drop-shadow(0 1px 2px rgba(15, 23, 42, .1)); }
-.lin-lab { position: absolute; transform: translateY(-50%); width: calc(50% - var(--strip) / 2 - 8px); display: flex; flex-direction: column; gap: 1px; font-size: 11px; line-height: 1.25; color: var(--ink-2); font-weight: 600; transition: opacity .2s; }
-.lin-lab.l { right: calc(50% + var(--strip) / 2 + 4px); text-align: right; align-items: flex-end; }
-.lin-lab.r { left: calc(50% + var(--strip) / 2 + 4px); }
-.lin-lab b { font-size: 12px; font-weight: 800; color: var(--ink); white-space: nowrap; }
-.lin-lab em { font-style: normal; font-family: var(--font-head); font-size: 13.5px; color: var(--lv); margin-left: 2px; }
-.lin-lab .lin-cp { font-size: 10px; font-weight: 700; letter-spacing: .02em; color: var(--muted); }
+/* The diagram (map.js diagram), left to right the way the trip goes, as two columns split by the border (a dashed
+   line down the middle of the whole diagram): each column holds its country's name above the line and its clearance
+   under it, left-aligned to the column's edge. The line runs across both, over the border; each checkpoint is a
+   dot at its exit, and its queue (tail to exit) a thin bracket over the line with its length right-aligned to the dot. */
+.lin { position: relative; display: grid; grid-template-columns: var(--c1, 50%) 1fr; grid-auto-rows: auto; row-gap: 8px; }
+.lin .c1 { padding-right: 12px; }
+.lin .c2 { padding-left: 12px; }
+.lin-border { position: absolute; top: 0; bottom: 0; left: var(--c1, 50%); border-left: 1px dashed rgba(60, 60, 67, .3); }
+.lin-track { grid-column: 1 / -1; position: relative; padding-top: 15px; }
+.lin-track.bare { padding-top: 0; }
+.lin-svg { display: block; position: relative; overflow: visible; }
+.lin-qk { position: absolute; top: 0; text-align: right; white-space: nowrap; font-size: 11px; line-height: 14px; font-weight: 700; color: var(--ink-2); }
+.lin-qk.none { font-weight: 600; color: var(--muted); }
+.lin-cut { fill: none; stroke: #fff; stroke-width: 2.25; stroke-linejoin: miter; }
+.lin-dot { fill: #fff; stroke: var(--ink-2); stroke-width: 2.5; }
+.lin-qb { fill: none; stroke: rgba(60, 60, 67, .45); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.lin-country { min-width: 0; font-size: 10.5px; line-height: 16px; font-weight: 600; color: rgba(60, 60, 67, .6); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lin-country b { font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: rgba(60, 60, 67, .85); margin-right: 2px; }
+.lin-lab { display: flex; flex-direction: column; gap: 1px; min-width: 0; font-size: 11.5px; line-height: 1.3; font-weight: 600; color: var(--ink-2); }
+.lin-lab.lin-none { grid-column: 1 / -1; }
+.lin-lab .lin-k { font-size: 11.5px; font-weight: 700; color: var(--ink); }
+.lin-lab .lin-v { font-family: var(--font-head); font-size: 20px; line-height: 1.1; font-weight: 700; color: var(--lv); }
+.lin-lab .lin-cp { font-size: 10.5px; color: var(--muted); }
 .lin-lab .lin-tail { font-size: 10.5px; font-weight: 700; color: var(--lv-warn); }
-.lin-lab.dim { opacity: .5; }
 /* Your location: a blue dot in a white ring with a slow pulse, a cone the way you head, grey when rough */
 .map-me { position: relative; width: 22px; height: 22px; pointer-events: none; }
 .map-me i { position: absolute; border-radius: 50%; }
@@ -633,7 +660,9 @@ html[data-dir="MY_TO_SG"] .dir-btn .ic { transform: rotate(180deg); }
 .map-me.rough .me-pulse { display: none; }
 @keyframes mePulse { from { transform: scale(1); opacity: .85; } to { transform: scale(3.2); opacity: 0; } }
 .maplibregl-ctrl-attrib { font-size: 10px; }
-.maplibregl-ctrl-bottom-right { bottom: calc(var(--safe-b) + 80px); }
+/* Above the speed key and chips (MapLibre's own stylesheet loads after this one, hence .map-shell). */
+.map-shell .maplibregl-ctrl-bottom-right { bottom: 56px; }
+html.map-full .map-shell .maplibregl-ctrl-bottom-right { bottom: calc(var(--safe-b) + 70px); }
 
 /* ── Cameras ────────────────────────────────────────────────────────────── */
 .cam-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
@@ -777,3 +806,14 @@ html[data-dir="MY_TO_SG"] .dir-btn .ic { transform: rotate(180deg); }
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* A frame LTA published cut off (cameras.js ltaNote): its top strip shows and the rest is blank, so the note sits low
+   in the frame, over the blank part, and says where the fault lies. */
+.lta-note { position: absolute; left: 10px; right: 10px; bottom: 10px; display: flex; align-items: center; gap: 9px; padding: 9px 12px; border-radius: 12px; background: rgba(15, 23, 42, .78); color: #fff; text-align: left; }
+.lta-note[hidden] { display: none; }
+.lta-note .ic { width: 18px; height: 18px; flex: none; color: #fcd34d; }
+.lta-note b { display: block; font-size: 13px; font-weight: 700; }
+.lta-note small { display: block; font-size: 11.5px; color: rgba(255, 255, 255, .78); }
+.cam-card:not(.wide) .lta-note { left: 6px; right: 6px; bottom: 6px; padding: 6px 8px; gap: 6px; }
+.cam-card:not(.wide) .lta-note small { display: none; }
+.cam-card:not(.wide) .lta-note b { font-size: 11.5px; }

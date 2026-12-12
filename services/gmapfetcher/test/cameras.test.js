@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  DEFAULTS, askSince, buildManifest, copyName, copyTime, framesFromManifest, mergeFrames, parseFeed, parseIds,
+  DEFAULTS, askSince, jpegComplete, buildManifest, copyName, copyTime, framesFromManifest, mergeFrames, parseFeed, parseIds,
   parseMinutes, probeTimes, pruneFrames, sgtParam, staleCopies,
 } from '../cameras.js';
 
@@ -99,4 +99,13 @@ test('env parsing', () => {
   assert.equal(parseMinutes('X', '90', 60, 10, 180), 90);
   assert.throws(() => parseMinutes('X', '4.5', 4, 1, 4));
   assert.throws(() => parseMinutes('X', '5', 4, 1, 4));
+});
+
+test('jpegComplete: a JPEG ends with FF D9 (padding after it allowed); a cut-off one does not', () => {
+  const jpeg = (...tail) => Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x12, 0xff, 0x00, 0x34, ...tail]);
+  assert.equal(jpegComplete(jpeg(0xff, 0xd9)), true);
+  assert.equal(jpegComplete(jpeg(0xff, 0xd9, 0x00, 0x00)), true);
+  assert.equal(jpegComplete(jpeg(0x56, 0x78)), false);       // LTA's 8192-byte frames end mid-picture like this
+  assert.equal(jpegComplete(Buffer.from('<html>')), false);  // not a JPEG at all
+  assert.equal(jpegComplete(Buffer.alloc(0)), false);
 });
