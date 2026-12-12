@@ -36,6 +36,24 @@ const LINE = {
     offset: [10, -2, 13, -3.25, 15, -5.25, 18, -9],
     halo: [10, 15, 13, 21, 15, 30, 18, 44],
 };
+// Every arrow on the map and the panel has the same shape: a chevron whose arms rise CHEV_SLOPE px per px across
+// (about 48 degrees), and the panel's lines end in a plain point at the same slope, no wider than the line.
+const CHEV_SLOPE = 1.1;
+// The map's arrows: fixed points every ARROW_M metres along each route, so they keep their place on the road as the
+// map zooms instead of being re-laid along the line at every zoom. Every other one shows from ARROW_ZOOM, the rest
+// join between them from ARROW_FINE_ZOOM; none ever moves. Their size follows the line's width.
+const ARROW_M = 300, ARROW_ZOOM = 13, ARROW_FINE_ZOOM = 15;
+const ARROW_SIZE = [13, 0.85, 15, 1.4, 18, 2.4];
+// A zoom-dependent value at zoom z, as MapLibre's ['interpolate', ['exponential', 1.5], ...] works it out.
+function atZoom(stops, z, base = 1.5) {
+    if (z <= stops[0]) return stops[1];
+    for (let i = 2; i < stops.length; i += 2) {
+        if (z > stops[i]) continue;
+        const [z0, v0, z1, v1] = [stops[i - 2], stops[i - 1], stops[i], stops[i + 1]];
+        return v0 + ((v1 - v0) * (base ** (z - z0) - 1)) / (base ** (z1 - z0) - 1);
+    }
+    return stops.at(-1);
+}
 let map = null, loading = null, ready = false, ctxRef = null, markers = [], rootRef = null, fitted = false, far = null;
 // The crossing open in the panel and the direction highlighted on it ({ crossing, dir }), or null. pillDir is the
 // header's direction last seen, so a change there (and only there) moves the highlight.
@@ -182,18 +200,19 @@ function mute(hex) {
     return fade(`#${c.map((v) => Math.round(v * 0.5 + grey * 0.5).toString(16).padStart(2, '0')).join('')}`, 0.5, DIAGRAM.bg);
 }
 
-// A white chevron pointing along the line (east, before MapLibre turns it), drawn once per map at twice the size.
+// A white chevron pointing up (MapLibre turns it to the road's bearing), drawn once per map at twice the size: arms
+// 6 px either side at CHEV_SLOPE.
 function addChevron(m) {
     if (m.hasImage('lp-chev')) return;
     const s = 32, c = document.createElement('canvas');
     c.width = c.height = s;
-    const g = c.getContext('2d');
+    const g = c.getContext('2d'), rise = 6 * CHEV_SLOPE;
     g.strokeStyle = '#ffffff';
-    g.lineWidth = 4.5;
-    g.lineCap = 'round';
-    g.lineJoin = 'round';
+    g.lineWidth = 4.4;
+    g.lineCap = 'butt';
+    g.lineJoin = 'miter';
     g.beginPath();
-    g.moveTo(12, 10); g.lineTo(19, 16); g.lineTo(12, 22);
+    g.moveTo(10, 16 + rise / 2); g.lineTo(16, 16 - rise / 2); g.lineTo(22, 16 + rise / 2);
     g.stroke();
     m.addImage('lp-chev', g.getImageData(0, 0, s, s), { pixelRatio: 2 });
 }
@@ -217,26 +236,31 @@ export function addRouteLayers(m) {
     const sorted = { ...round, 'line-sort-key': ['get', 'z'] };
     m.addLayer({ id: 'casing', type: 'line', source: 'casing', layout: sorted, paint: { 'line-color': '#ffffff', 'line-width': zoomed(LINE.casing), 'line-offset': zoomed(LINE.offset) } });
     m.addLayer({ id: 'speed', type: 'line', source: 'speed', layout: sorted, paint: { 'line-color': ['get', 'color'], 'line-width': zoomed(LINE.width), 'line-offset': zoomed(LINE.offset) } });
-    // Which way each direction goes, once the lines are wide enough to hold a chevron. The offset puts it on its
-    // own line: "up" in the chevron's frame is the left of travel.
+    // Which way each direction goes: arrow points (routeFeatures) turned to the road's bearing and moved onto their
+    // own line. MapLibre multiplies icon-offset by icon-size, so the offset is the line's offset divided by the size,
+    // worked out every half zoom (both on the same curve), and "left" in the arrow's frame is the left of travel.
     addChevron(m);
-    const off = LINE.offset.flatMap((v, i) => (i % 2 ? [['literal', [0, v]]] : [v]));
-    m.addLayer({
-        id: 'arrows', type: 'symbol', source: 'casing', minzoom: 12.5,
-        layout: {
-            'symbol-placement': 'line', 'symbol-spacing': 40, 'icon-image': 'lp-chev', 'icon-rotation-alignment': 'map',
-            'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-offset': zoomed(off),
-            'icon-size': ['interpolate', ['exponential', 1.5], ['zoom'], 12.5, 0.75, 15, 1.35, 18, 2.3],
-        },
-        paint: { 'icon-opacity': ['case', ['==', ['get', 'z'], 0], 0.45, 0.9] },
-    });
+    m.addSource('arrows', { type: 'geojson', data: empty() });
+    const off = [];
+    for (let z = ARROW_ZOOM; z <= 18; z += 0.5) off.push(z, ['literal', [atZoom(LINE.offset, z) / atZoom(ARROW_SIZE, z), 0]]);
+    for (const [id, t, minzoom] of [['arrows', 0, ARROW_ZOOM], ['arrows-fine', 1, ARROW_FINE_ZOOM]]) {
+        m.addLayer({
+            id, type: 'symbol', source: 'arrows', minzoom, filter: ['==', ['get', 't'], t],
+            layout: {
+                'icon-image': 'lp-chev', 'icon-rotate': ['get', 'b'], 'icon-rotation-alignment': 'map',
+                'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-offset': zoomed(off), 'icon-size': zoomed(ARROW_SIZE),
+                'symbol-sort-key': ['get', 'z'],
+            },
+            paint: { 'icon-opacity': ['case', ['==', ['get', 'z'], 0], 0.5, 0.95] },
+        });
+    }
 }
 
 // Both crossings' routes in both directions: the casing, the line in road-speed colours, the halo under the
 // highlighted direction and the bounds that hold both crossings' cores. With a crossing open (`s`), its other
 // direction is faded. Needs MapLibre loaded.
 export function routeFeatures(s = null) {
-    const casing = [], speed = [], halo = [];
+    const casing = [], speed = [], halo = [], arrows = [];
     const bounds = new window.maplibregl.LngLatBounds();
     for (const c of KEYS) {
         const core = coreBounds(c);
@@ -247,6 +271,7 @@ export function routeFeatures(s = null) {
             const open = s?.crossing === c, dim = open && s.dir !== d;
             const props = { c, d, z: dim ? 0 : open ? 2 : 1 };
             casing.push(line(g.shape, props));
+            arrows.push(...arrowPoints(g.pm, props));
             if (open && !dim) halo.push(line(g.shape));
             if (!g.latest) continue;
             // Neighbours in the same colour are drawn as one line, so no round end shows where they meet.
@@ -263,16 +288,30 @@ export function routeFeatures(s = null) {
     const layers = approachLayers('SG_TO_MY', speedColor);
     const fc = (features) => ({ type: 'FeatureCollection', features });
     return {
-        casing: fc(casing), speed: fc(speed), halo: fc(halo),
+        casing: fc(casing), speed: fc(speed), halo: fc(halo), arrows: fc(arrows),
         approach: fc(layers.overlay.map((r) => line(r.c, { color: r.band }))),
         approachBase: fc(layers.base.map((c) => line(c))),
         bounds,
     };
 }
 
+// A point every ARROW_M metres along a route (from half a step in), with the road's bearing there (degrees
+// clockwise from north) as `b` and `t` 0 or 1 by turns (t 1 shows only from ARROW_FINE_ZOOM).
+function arrowPoints(pm, props) {
+    const metres = pm.total * 111320, out = [];
+    const d = Math.min(0.004, 30 / metres);
+    for (let m = ARROW_M / 2, i = 0; m < metres - 50; m += ARROW_M, i++) {
+        const s = m / metres;
+        const [a0, o0] = pointAt(pm, s - d), [a1, o1] = pointAt(pm, s + d), [lat, lon] = pointAt(pm, s);
+        const b = (Math.atan2((o1 - o0) * Math.cos((lat * Math.PI) / 180), a1 - a0) * 180) / Math.PI;
+        out.push({ type: 'Feature', properties: { ...props, b, t: i % 2 }, geometry: { type: 'Point', coordinates: [lon, lat] } });
+    }
+    return out;
+}
+
 // Fills the layers addRouteLayers made.
 export function setRouteData(m, f) {
-    for (const k of ['casing', 'speed', 'halo']) m.getSource(k)?.setData(f[k]);
+    for (const k of ['casing', 'speed', 'halo', 'arrows']) m.getSource(k)?.setData(f[k]);
     m.getSource('approach-base').setData(f.approachBase);
     m.getSource('approach').setData(f.approach);
 }
@@ -481,7 +520,7 @@ function renderPanel() {
             <div><h2>${esc(C.name)}</h2><p>${at ? `Road reading ${esc(clock(at))}` : 'No live reading'}</p></div>
             <button type="button" class="mp-close" data-close aria-label="Close">${icon('x')}</button>
         </div>
-        <div class="mp-dirs">${head('SG_TO_MY')}<span class="mp-mid" aria-hidden="true"></span>${head('MY_TO_SG')}</div>
+        <div class="mp-dirs" role="group" aria-label="Direction to highlight">${head('SG_TO_MY')}${head('MY_TO_SG')}</div>
         ${diagram(c, lanes)}
         <div class="mp-foot"><span class="map-legend mp-legend" aria-label="Colour is road speed">${legendHtml()}</span></div>`;
     // The panel's height changes the map's free area: keep the attribution above it.
@@ -518,13 +557,14 @@ function diagram(c, lanes) {
         defs += `<linearGradient id="lin-g-${d}" gradientUnits="userSpaceOnUse" x1="0" y1="${f(y(0))}" x2="0" y2="${f(y(1))}">${stops}</linearGradient>`;
         // Arrows the way it goes, cut out of the line (a mask), so the background shows through and their ends
         // stop exactly at the line's edges.
-        const rise = lw * 0.8, k = up ? 1 : -1;
+        const rise = CHEV_SLOPE * (lw / 2 + 1), k = up ? 1 : -1;
         const chevs = MARK.arrows.map((n) => `<path d="M${x - 1} ${f(y(n) + (k * rise) / 2)}L${cx} ${f(y(n) - (k * rise) / 2)}L${x1 + 1} ${f(y(n) + (k * rise) / 2)}"/>`).join('');
         defs += `<mask id="lin-m-${d}" maskUnits="userSpaceOnUse" x="0" y="0" width="${W}" height="${h}"><rect width="${W}" height="${h}" fill="#fff"/><g fill="none" stroke="#000" stroke-width="2.6" stroke-linejoin="miter">${chevs}</g></mask>`;
-        // The carriageway as one shape: a softly rounded tail and an arrowhead at its end.
-        const r = 3, fl = 3.5, th = 10;
+        // The carriageway as one shape: a softly rounded tail and a plain point at its end, no wider than the line,
+        // at the chevrons' slope (a one-way arrow with no barbs).
+        const r = 3, th = CHEV_SLOPE * (lw / 2);
         const tail = up ? y(0) : y(1), base = up ? y(1) : y(0), s = up ? -1 : 1;   // s: the way it goes on screen
-        const shape = `M${x} ${f(base)}V${f(tail + s * -r)}Q${x} ${f(tail)} ${x + r} ${f(tail)}H${x1 - r}Q${x1} ${f(tail)} ${x1} ${f(tail + s * -r)}V${f(base)}H${x1 + fl}L${cx} ${f(base + s * th)}L${x - fl} ${f(base)}Z`;
+        const shape = `M${x} ${f(base)}V${f(tail + s * -r)}Q${x} ${f(tail)} ${x + r} ${f(tail)}H${x1 - r}Q${x1} ${f(tail)} ${x1} ${f(tail + s * -r)}V${f(base)}L${cx} ${f(base + s * th)}Z`;
         svg += `<path d="${shape}" fill="url(#lin-g-${d})" mask="url(#lin-m-${d})" stroke-linejoin="round"/>`;
     }
     svg = `<defs>${defs}</defs>${svg}`;

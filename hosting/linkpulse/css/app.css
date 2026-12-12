@@ -571,11 +571,16 @@ img { display: block; }
 .mp-top p { font-size: 11.5px; color: var(--muted); font-weight: 600; margin-top: 1px; }
 .mp-close { width: 34px; height: 34px; flex: none; display: grid; place-items: center; border-radius: 50%; background: rgba(15, 23, 42, .06); }
 .mp-close .ic { width: 16px; height: 16px; stroke-width: 2.4; }
-.mp-dirs { display: grid; grid-template-columns: 1fr var(--strip, 63px) 1fr; gap: 0; align-items: stretch; margin-bottom: 4px; }
-.mp-dir { display: flex; flex-direction: column; gap: 1px; padding: 7px 10px 8px; border-radius: 14px; border: 1.5px solid transparent; text-align: left; opacity: .62; transition: opacity .2s, background .2s; }
+/* The two directions as a segmented control (as iOS's): a grey track holding both, the highlighted one on a raised
+   white thumb. The other stays at full strength, so it reads as a choice, not as disabled. */
+.mp-dirs { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; padding: 3px; margin-bottom: 10px; border-radius: 17px; background: rgba(118, 118, 128, .12); }
+.mp-dir { display: flex; flex-direction: column; gap: 1px; padding: 7px 12px 8px; border-radius: 14px; text-align: left; transition: background .2s, box-shadow .2s; }
 .mp-dir:last-child { text-align: right; align-items: flex-end; }
-.mp-dir.on { opacity: 1; background: #fff; border-color: rgba(15, 23, 42, .14); box-shadow: 0 4px 12px -6px rgba(15, 23, 42, .3); }
+.mp-dir:not(.on):hover { background: rgba(255, 255, 255, .55); }
+.mp-dir:not(.on):active { background: rgba(255, 255, 255, .8); }
+.mp-dir.on { background: #fff; box-shadow: 0 3px 8px -1px rgba(15, 23, 42, .16), 0 0 0 .5px rgba(15, 23, 42, .06); }
 .mp-dir-to { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; font-weight: 750; color: var(--ink); }
+.mp-dir:not(.on) .mp-dir-to { color: var(--ink-2); }
 .mp-dir-min { font-family: var(--font-head); font-size: 24px; font-weight: 700; line-height: 1.1; color: var(--lv); }
 .mp-dir-sub { font-size: 10.5px; font-weight: 700; letter-spacing: .04em; color: var(--muted); }
 .mp-dir:focus-visible, .mp-close:focus-visible { outline: 2px solid var(--green-2); outline-offset: 2px; }
