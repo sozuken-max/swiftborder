@@ -13,6 +13,9 @@ export const API = {
     // within 4 km of the BKE, Woodlands Rd, Woodlands Centre Rd, Turf Club Ave), toward the checkpoint only, from the fetcher's
     // traffic-flow tiles (gmapfetcher flowtiles.js).
     approaches: 'https://storage.googleapis.com/swiftborder-public/approaches-tomtom.json',
+    // The approach roads' shapes the speeds go on (OpenStreetMap lines, built by scripts/build_approach_roads.mjs).
+    // Served with this page; loaded once.
+    approachShapes: 'data/approach-roads.json',
     // forecast-api: ?curve=forecast (model, Woodlands) and ?baseline=profile (typical day).
     forecast: 'https://forecast-api-1095552466513.asia-southeast1.run.app/',
     // LTA traffic cameras via data.gov.sg.
@@ -102,6 +105,10 @@ export const SPEED = [
     { min: 3, color: '#d01c36', label: '<10' },
     { min: 0, color: '#7a0a1c', label: null },     // drawn, not in the legend (as on the classic map)
 ];
+
+// The approach roads' base layer, drawn along the whole network under the traffic colours: the speed scale's green,
+// so a road reads as one continuous line. Where TomTom has no speed for a section the base shows through.
+export const APPROACH_BASE = '#22c98a';
 
 // The fetcher's queue rule (gmapfetcher QUEUE_RULE); the route feed sends it as `queue_rule` and these are the
 // fallback for an older file. slowKmh: slow road; minM: shortest stretch; gapM, gapKmh: the moving gap filled.

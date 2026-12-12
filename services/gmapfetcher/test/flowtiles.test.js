@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { APPROACH_TILES, approachLines, buildApproaches, decodeTile, flowTileUrl } from '../flowtiles.js';
+import { APPROACH_TILES, approachSpeeds, buildApproaches, decodeTile, flowTileUrl } from '../flowtiles.js';
 
 // A minimal vector tile encoder, enough to build test tiles by hand.
 const varint = (n) => { const o = []; while (n >= 128) { o.push((n % 128) | 128); n = Math.floor(n / 128); } o.push(n); return o; };
@@ -53,49 +53,48 @@ test('decodeTile reads a closure flag', () => {
   assert.equal(decodeTile(buf, 12, 3228, 2031)[0].props.road_closure, true);
 });
 
-// One reference road running north along longitude 103.77, and lines near it.
-const ref = { roads: { 'TEST ROAD': [[1.40, 103.77, 1.41, 103.77]] } };
-const line = (lng, lat1, lat2, kmh, closed) => ({ props: { traffic_level: kmh, ...(closed ? { road_closure: true } : {}) }, c: [[lat1, lng], [(lat1 + lat2) / 2, lng], [lat2, lng]] });
+// A small network: one chain of three northbound sections along longitude 103.77.
+const shapes = {
+  version: 't', roads: ['TEST ROAD'], chains: [[0, 3]],
+  sections: [[0, [[1.400, 103.77], [1.401, 103.77]]], [0, [[1.401, 103.77], [1.402, 103.77]]], [0, [[1.402, 103.77], [1.403, 103.77]]]],
+};
+const tline = (lng, lat1, lat2, kmh) => ({ props: { traffic_level: kmh }, c: [[lat1, lng], [lat2, lng]] });
 
-test('approachLines keeps lines on the road, the way it points', () => {
-  const out = approachLines([
-    line(103.77005, 1.401, 1.405, 25),   // ~6 m off, northbound: kept
-    line(103.77020, 1.405, 1.401, 60),   // ~22 m off and southbound (the other carriageway): dropped
-    line(103.77005, 1.405, 1.401, 60),   // on the road but southbound: dropped
-    line(103.7800, 1.401, 1.405, 40),    // a parallel road 1 km away: dropped
-  ], ref);
-  assert.equal(out.length, 1);
-  assert.equal(out[0].road, 'TEST ROAD');
-  assert.equal(out[0].kmh, 25);
-  assert.equal(out[0].c.length, 3);
+test('approachSpeeds gives each section the speed of the tile line along it, never the other carriageway', () => {
+  const out = approachSpeeds([
+    tline(103.77005, 1.3995, 1.4035, 25), // ~6 m off, northbound
+    tline(103.77002, 1.4035, 1.3995, 80), // closer but southbound (the other carriageway): never used
+  ], shapes);
+  assert.deepEqual(out, [[0, 25, 0], [1, 25, 0], [2, 25, 0]]);
 });
 
-test('approachLines splits a line where it leaves the road', () => {
-  const f = { props: { traffic_level: 10 }, c: [[1.408, 103.77], [1.409, 103.77], [1.415, 103.77], [1.416, 103.77]] };
-  const out = approachLines([f], ref);
-  assert.equal(out.length, 1);
-  assert.deepEqual(out[0].c, [[1.408, 103.77], [1.409, 103.77]]);
+test('approachSpeeds stays on one tile line rather than hop to an unconnected one for a section', () => {
+  // A parallel slip road at 12 m comes slightly closer than the mainline at 14 m for the middle section only.
+  const slip = { props: { traffic_level: 5 }, c: [[1.4012, 103.77011], [1.4018, 103.77011]] };
+  const out = approachSpeeds([tline(103.770126, 1.3995, 1.4035, 60), slip], shapes);
+  assert.deepEqual(out.map((s) => s[1]), [60, 60, 60]);
 });
 
-test('buildApproaches indexes roads and rounds to 5 decimals', () => {
-  const p = buildApproaches({ lines: [{ road: 'B', kmh: 12.6, closed: true, c: [[1.4000004, 103.7700004], [1.41, 103.77]] }, { road: 'A', kmh: 80, closed: false, c: [[1, 2], [3, 4]] }], updatedAtSgt: '2026-12-12T01:33', tilesOk: 5, tilesAsked: 5 });
-  assert.deepEqual(p.roads, ['A', 'B']);
-  assert.deepEqual(p.lines[0], [1, 13, 1, [[1.4, 103.77], [1.41, 103.77]]]);
-  assert.equal(p.direction, 'SG_TO_MY');
-  assert.deepEqual(p.tiles, { style: 'absolute', zoom: 11, ok: 5, asked: 5 });
+test('approachSpeeds leaves out sections with no tile line near them', () => {
+  const out = approachSpeeds([tline(103.77005, 1.3995, 1.4012, 40)], shapes);
+  assert.deepEqual(out.map((s) => s[0]), [0, 1]);
 });
 
-test('approach-roads.json holds the seven roads inside the two tiles, each pointing toward the checkpoint', async () => {
-  const roads = JSON.parse(await readFile(new URL('../approach-roads.json', import.meta.url), 'utf8'));
-  assert.deepEqual(Object.keys(roads.roads).sort(), ['BUKIT TIMAH EXPRESSWAY', 'KRANJI EXPRESSWAY', 'MANDAI ROAD', 'SELETAR EXPRESSWAY', 'TURF CLUB AVENUE', 'WOODLANDS CENTRE ROAD', 'WOODLANDS ROAD']);
-  const [cl, co] = roads.checkpoint;
-  const d = (a, o) => Math.hypot(a - cl, (o - co) * Math.cos((cl * Math.PI) / 180));
-  for (const segs of Object.values(roads.roads)) {
-    assert.ok(segs.length > 10);
-    for (const [a, b, c, e] of segs) {
-      assert.ok(d(c, e) < d(a, b));
-      // Tile (1614, 1015) and (1614, 1016) at zoom 11: lng 103.7109-103.8867, lat 1.2304-1.5818.
-      for (const [lat, lng] of [[a, b], [c, e]]) assert.ok(lng > 103.7109 && lng < 103.8867 && lat > 1.2304 && lat < 1.5818);
-    }
+test('buildApproaches sends speeds only, tied to the shapes version', () => {
+  const p = buildApproaches({ speeds: [[0, 40, 0]], shapesVersion: 'abc', updatedAtSgt: '2026-12-12T10:00', tilesOk: 2, tilesAsked: 2 });
+  assert.deepEqual(p, { updated_at_sgt: '2026-12-12T10:00', unit: 'km/h', direction: 'SG_TO_MY', tiles: { style: 'absolute', zoom: 11, ok: 2, asked: 2 }, shapes: 'abc', speeds: [[0, 40, 0]] });
+});
+
+test('approach-roads.json: chains of sections inside the two tiles, the same file LinkPulse draws', async () => {
+  const text = await readFile(new URL('../approach-roads.json', import.meta.url), 'utf8');
+  assert.equal(text, await readFile(new URL('../../../hosting/linkpulse/data/approach-roads.json', import.meta.url), 'utf8'));
+  const s = JSON.parse(text);
+  assert.ok(s.version && s.roads.length >= 6 && s.sections.length > 100);
+  let n = 0;
+  for (const [first, count] of s.chains) { assert.equal(first, n); n += count; }
+  assert.equal(n, s.sections.length);
+  for (const [r, c] of s.sections) {
+    assert.ok(r >= 0 && r < s.roads.length && c.length >= 2);
+    for (const [lat, lng] of c) assert.ok(lng > 103.7109 && lng < 103.8867 && lat > 1.2304 && lat < 1.5818);
   }
 });

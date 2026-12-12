@@ -387,17 +387,20 @@ With `APPROACHES_ENABLED` (and `TOMTOM_ENABLED`), each run also:
    carriageways). Zoom 11 and 13 agreed at 107 of 130 points on these roads (2026-12-11). On 12 Dec 01:48 SGT the
    two tiles matched 13.4 km of the BKE (LTA reference 13.1), KJE 9.5 (10.0), SLE 9.1 (8.5), Woodlands Road 10.2
    (11.2), Woodlands Centre Road 2.2 (2.6) and Turf Club Avenue 1.6 (2.6).
-2. Decodes them (`decodeTile`, no library), keeping each tile's own square (tiles repeat a margin of their
-   neighbours').
-3. Keeps the pieces that lie within 15 m of a road in [`approach-roads.json`](approach-roads.json) and head the same
-   way (within 45°), so the opposite carriageway never matches (`approachLines`). Tiles carry no road names, so
-   that file names the roads: LTA DataMall links on each road pointing toward the checkpoint, built once by
-   [`scripts/build_approach_roads.py`](../../scripts/build_approach_roads.py) from a saved LTA crawl (kept outside
-   this folder: a `.py` file here makes the buildpack build the fetcher as Python) (its `NEAR_KM` and
-   `FROM_LAT` set how much of each road; anything added must stay inside the two tiles, which a test checks).
-4. Writes `gs://swiftborder-public/approaches-tomtom.json` (`APPROACHES_OBJECT`, about 20 KB):
-   `updated_at_sgt`, `unit` km/h, `direction` SG_TO_MY, `tiles` {style, zoom, ok, asked}, `roads`, and
-   `lines` as `[road index, km/h, closed 0/1, [[lat, lng], ...]]` at 5 decimals.
+2. Decodes them (`decodeTile`, no library) and matches them onto [`approach-roads.json`](approach-roads.json)
+   (1.12.0): one connected OpenStreetMap road network (the lines LinkPulse's base map draws) in chains cut into
+   sections of at most 100 m, toward the checkpoint only. Along each chain a Viterbi pass picks, per section, the
+   tile line near it heading its way, staying on one line unless lines connect (`approachSpeeds`); only the speed
+   crosses over, never the tiles' simplified shape. The network is built once by
+   [`scripts/build_approach_roads.mjs`](../../scripts/build_approach_roads.mjs) from OpenFreeMap zoom-14 tiles
+   (road graph) and an LTA crawl (waypoints along each road), and committed; the same file is in
+   `hosting/linkpulse/data/` (a test checks they match).
+3. Writes `gs://swiftborder-public/approaches-tomtom.json` (`APPROACHES_OBJECT`, about 4 KB): `updated_at_sgt`,
+   `unit` km/h, `direction` SG_TO_MY, `tiles`, `shapes` (the network's version) and `speeds` as
+   `[section id, km/h, closed 0/1]`. LinkPulse draws the whole network as a base line and the colours on top.
+
+Known gap (1.12.0): the KJE stops about 1 km short of the BKE; its join onto the BKE is not found in the road graph
+yet, so that stretch is not drawn.
 
 A failed tile is left out; no tile at all writes nothing (the site then hides the layer once the file is an hour
 old). The step never fails the run, and runs beside the providers, not after them.

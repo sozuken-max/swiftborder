@@ -9,7 +9,7 @@ import { routesFor } from './routes.js';
 import { buildRouteMap, parseHours } from './routemap.js';
 import { CALIBRATION_INFO, calibratePoint } from './calibration.js';
 import { readFileSync } from 'node:fs';
-import { APPROACH_TILES, approachLines, buildApproaches, decodeTile, flowTileUrl } from './flowtiles.js';
+import { APPROACH_TILES, approachSpeeds, buildApproaches, decodeTile, flowTileUrl } from './flowtiles.js';
 
 const MAPS_KEY = process.env.GOOGLE_MAPS_API_KEY;
 const TOMTOM_KEY = process.env.TOMTOM_API_KEY;
@@ -360,7 +360,7 @@ async function runProvider(p, observedAt) {
   };
 }
 
-// LinkPulse's approach roads: APPROACH_TILES.xy.length flow tiles (5) per run, matched to approach-roads.json and
+// LinkPulse's approach roads: APPROACH_TILES.xy.length flow tiles (2) per run, speeds given to approach-roads.json and
 // written as APPROACHES_OBJECT. Never throws: the approaches are a picture beside the routes, not data the
 // forecast uses, so a failure is logged and the run goes on. A tile that fails is left out; none at all writes
 // nothing, so the site keeps the last good file (it shows its age).
@@ -379,8 +379,8 @@ async function runApproaches(observedAt) {
   const errors = got.filter((g) => g.error).map((g) => g.error);
   if (!ok.length) return { tiles_ok: 0, tiles_asked: xy.length, errors };
   try {
-    const lines = approachLines(ok.flatMap((g) => g.features), APPROACH_ROADS);
-    const payload = buildApproaches({ lines, updatedAtSgt: toSgtParts(observedAt).datetime, tilesOk: ok.length, tilesAsked: xy.length });
+    const speeds = approachSpeeds(ok.flatMap((g) => g.features), APPROACH_ROADS);
+    const payload = buildApproaches({ speeds, shapesVersion: APPROACH_ROADS.version, updatedAtSgt: toSgtParts(observedAt).datetime, tilesOk: ok.length, tilesAsked: xy.length });
     await storage
       .bucket(SNAPSHOT_BUCKET)
       .file(APPROACHES_OBJECT)
@@ -388,7 +388,7 @@ async function runApproaches(observedAt) {
         contentType: 'application/json',
         metadata: { cacheControl: 'public, max-age=300' },
       });
-    return { tiles_ok: ok.length, tiles_asked: xy.length, lines: lines.length, errors };
+    return { tiles_ok: ok.length, tiles_asked: xy.length, sections: speeds.length, of: APPROACH_ROADS.sections.length, errors };
   } catch (err) {
     const error = String(err?.message || err).slice(0, 500);
     console.error('[approaches] write failed:', error);
