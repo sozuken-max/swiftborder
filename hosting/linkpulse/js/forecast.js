@@ -5,7 +5,7 @@ import { DIRS } from './config.js';
 import { crossing, dataStatus, refreshCurve } from './data.js';
 import { esc, fmtDur, clock, level, weekday } from './util.js';
 import { trendChart, levelLegend, chartWidth, bindCharts } from './charts.js';
-import { icon, crossingSwitch } from './ui.js';
+import { icon, crossingSwitch, dirTag } from './ui.js';
 import { historyCard, bindHistory } from './history.js';
 
 const HOUR = 3600000;
@@ -23,7 +23,7 @@ export function render(root, ctx) {
 
     root.innerHTML = `
         <div class="page-head">
-            <div><h2 class="page-title">Forecast and history</h2><p class="page-sub">${esc(DIRS[state.dir].label)} · ${weekday(Date.now())}</p></div>
+            <div><h2 class="page-title">Forecast and history</h2><p class="page-sub">${dirTag(state.dir)}<span>${weekday(Date.now())}</span></p></div>
             ${crossingSwitch(cKey, 'fc')}
         </div>
         ${cKey === 'woodlands' ? woodlands(c, st, width) : tuas(c, width)}

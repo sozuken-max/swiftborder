@@ -53,8 +53,10 @@ export const SGT = 'Asia/Singapore';
 
 // Directions as the feeds name them.
 export const DIRS = {
-    SG_TO_MY: { key: 'SG_TO_MY', short: 'SG → MY', label: 'To Johor', to: 'MY', gmaps: 'mandai_to_shell_jb' },
-    MY_TO_SG: { key: 'MY_TO_SG', short: 'MY → SG', label: 'To Singapore', to: 'SG', gmaps: 'jb_to_woodlands' },
+    // toShort: the destination in two letters, beside every time ("44m to JB"); theme: the destination's look (css
+    // html[data-dir]: its photo, colour and flag), so the page says which way it is without reading the header.
+    SG_TO_MY: { key: 'SG_TO_MY', short: 'SG → MY', label: 'To Johor', toShort: 'JB', to: 'MY', flag: 'my', theme: '#0f766e', gmaps: 'mandai_to_shell_jb' },
+    MY_TO_SG: { key: 'MY_TO_SG', short: 'MY → SG', label: 'To Singapore', toShort: 'SG', to: 'SG', flag: 'sg', theme: '#4f46e5', gmaps: 'jb_to_woodlands' },
 };
 
 // Crossings. `routes` maps a direction to its route id in the route feed. Woodlands minutes

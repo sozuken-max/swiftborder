@@ -7,6 +7,7 @@
 import { CROSSINGS, DIRS, LEVEL } from './config.js';
 import { esc, fmtDur, hourLabel, sgtHour, level } from './util.js';
 import { levelLegend } from './charts.js';
+import { dirTag } from './ui.js';
 
 const HOUR = 3600000, DAY = 24 * HOUR, SGT_MS = 8 * HOUR;
 const dayFmt = new Intl.DateTimeFormat('en-US', { weekday: 'short', day: 'numeric', timeZone: 'Asia/Singapore' });
@@ -79,7 +80,7 @@ export function historyCard(cKey, dirKey, width, now = Date.now()) {
 
     const card = `<section class="card hist" data-hist>
         <div class="card-head" style="margin-bottom:6px">
-            <div class="card-title">Past 7 days <small>${esc(CROSSINGS[cKey].short)} · ${esc(DIRS[dirKey].label)}</small></div>
+            <div class="card-title">Past 7 days <small>${esc(CROSSINGS[cKey].short)}</small></div>${dirTag(dirKey)}
             <span class="pill pill-sample">Sample</span>
         </div>
         ${svg}

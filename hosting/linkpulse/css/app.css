@@ -86,10 +86,35 @@ img { display: block; }
 .view { padding: 0 16px; display: flex; flex-direction: column; gap: 14px; animation: viewIn .35s var(--ease); }
 @keyframes viewIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 
+/* ── Direction theme ────────────────────────────────────────────────────────
+   Which way the numbers are for should be clear without reading: main.js sets html[data-dir] and every
+   direction cue keys off it. To JB is teal over a Malaysian highway, to SG indigo over the Marina Bay skyline.
+   Neither hue is a congestion colour or a crossing's chart colour. Cameras, which has no direction, sets
+   data-dir="none" and keeps the plain sky. */
+:root { --dir: #475569; --dir-ink: #334155; --dir-soft: rgba(71, 85, 105, .1); }
+html[data-dir="SG_TO_MY"] { --dir: #0f766e; --dir-ink: #115e59; --dir-soft: rgba(15, 118, 110, .12); }
+html[data-dir="MY_TO_SG"] { --dir: #4f46e5; --dir-ink: #3730a3; --dir-soft: rgba(79, 70, 229, .11); }
+
+/* The page backdrop: a tiny, pre-blurred copy of the destination's photo under a pale wash, so cards and the
+   header still read as glass on a light page. The two layers crossfade on a switch. */
+.backdrop { position: fixed; inset: 0; z-index: -1; pointer-events: none; }
+.bd {
+    position: absolute;
+    inset: -40px;
+    background: center / cover no-repeat;
+    opacity: 0;
+    transform: scale(1.05);
+    transition: opacity .6s var(--ease), transform .9s var(--ease);
+}
+.bd::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(241, 245, 249, .5) 0%, rgba(241, 245, 249, .72) 45%, rgba(241, 245, 249, .8) 100%); }
+.bd-my { background-image: url(../img/dir-my-blur.webp); }
+.bd-sg { background-image: url(../img/dir-sg-blur.webp); }
+html[data-dir="SG_TO_MY"] .bd-my, html[data-dir="MY_TO_SG"] .bd-sg { opacity: 1; transform: none; }
+
 /* ── Scene (overview) + header ──────────────────────────────────────────────
-   Dusk over the Strait, drawn in silhouette: sky, both shores, the deck and traffic on it (js/scene.js). Laid
-   out in pixels from the top, so phone and desktop show the same picture, only wider. --deck is the road's
-   line; the overview's hero ends just under it. */
+   The destination's photo, seen from the causeway: the deck and its traffic (js/scene.js) cross the photo's
+   foot, and below the deck the page's backdrop takes over. Laid out in pixels from the top, so phone and
+   desktop show the same picture, only wider. --deck is the road's line; the overview's hero ends just under it. */
 .scene {
     --deck: 300px;
     position: absolute;
@@ -101,43 +126,37 @@ img { display: block; }
     color: #0b1120;
 }
 .app[data-tab="overview"] .scene { display: block; }
-.scene .sky {
+.scene .photo {
     position: absolute;
     inset: 0 0 auto 0;
-    height: var(--deck);
-    background: linear-gradient(180deg, #121a2e 0%, #1f2b48 30%, #3b4668 52%, #7a6f8a 70%, #d4927a 88%, #f0b88f 100%);
+    height: calc(var(--deck) + 6px);
+    background: #334155 center / cover no-repeat;
+    opacity: 0;
+    transition: opacity .6s var(--ease);
 }
-.scene .sun {
+/* Only the shown photo is fetched at first; the other one once the page has settled (main.js adds .photos-warm). */
+html[data-dir="SG_TO_MY"] .photo-my, html.photos-warm .photo-my { background-image: url(../img/dir-my.webp); }
+html[data-dir="MY_TO_SG"] .photo-sg, html.photos-warm .photo-sg { background-image: url(../img/dir-sg.webp); }
+.scene .photo-my { background-position: 50% 0%; } /* hills behind the hero, the JOHOR BAHRU sign just above the deck */
+.scene .photo-sg { background-position: 50% 50%; } /* Marina Bay Sands whole, the bay just above the deck */
+html[data-dir="SG_TO_MY"] .photo-my, html[data-dir="MY_TO_SG"] .photo-sg { opacity: 1; }
+/* Shade for the white header and hero text, deepest at the top and just above the deck, with a touch of the
+   direction's colour. */
+.scene::before {
+    content: '';
     position: absolute;
-    left: 62%;
-    top: calc(var(--deck) - 46px);
-    width: 76px;
-    height: 76px;
-    margin-left: -38px;
-    border-radius: 50%;
-    background: radial-gradient(circle, #ffe2b8 0 34%, rgba(255, 196, 140, .55) 46%, rgba(255, 170, 120, 0) 70%);
+    inset: 0 0 auto 0;
+    height: calc(var(--deck) + 6px);
+    z-index: 1;
+    background:
+        linear-gradient(180deg, rgba(6, 12, 26, .62) 0%, rgba(6, 12, 26, .34) 34%, rgba(6, 12, 26, .12) 62%, rgba(6, 12, 26, .4) 100%),
+        linear-gradient(180deg, transparent 40%, color-mix(in srgb, var(--dir) 30%, transparent) 100%);
 }
-.scene .skyline { position: absolute; left: 0; width: 100%; height: 140px; top: calc(var(--deck) - 140px); }
-.scene .skyline.far { fill: #4f5878; opacity: .75; } /* base on the shoreline, like the near row: never lifted, so no building floats */
-.scene .skyline.near { fill: #222c44; }
+.scene > :not(.photo) { z-index: 2; }
 .scene .water {
     position: absolute;
     inset: var(--deck) 0 0 0;
-    background:
-        repeating-linear-gradient(180deg, rgba(255, 214, 170, .07) 0 1px, transparent 1px 7px),
-        linear-gradient(180deg, #2a3550 0%, #4b5d7c 30%, rgba(213, 230, 246, 0) 100%);
-}
-/* Lamp posts along the deck, their glow, and the glow's streak on the water. */
-.scene .lamps {
-    position: absolute;
-    left: 0;
-    right: 0;
-    top: calc(var(--deck) - 30px);
-    height: 64px;
-    background:
-        radial-gradient(circle at 60px 4px, #ffe9a8 0 2px, rgba(255, 233, 168, .35) 3px, transparent 9px) 0 0 / 120px 30px repeat-x,
-        linear-gradient(90deg, transparent 59px, #0e1626 59px 61px, transparent 61px) 0 4px / 120px 26px repeat-x,
-        radial-gradient(4px 22px at 60px 48px, rgba(255, 220, 160, .28), transparent) 0 0 / 120px 64px repeat-x;
+    background: linear-gradient(180deg, rgba(6, 12, 26, .5) 0%, color-mix(in srgb, var(--dir) 18%, transparent) 30%, transparent 100%);
 }
 .scene .deck {
     position: absolute;
@@ -197,30 +216,73 @@ img { display: block; }
     box-shadow: 0 6px 16px -8px rgba(15, 23, 42, .3);
     transition: transform .15s;
 }
-.icon-btn:active, .dir-pill:active { transform: scale(.94); }
-/* Direction: one pill, one tap to swap */
-.dir-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    height: 40px;
-    padding: 0 12px 0 14px;
+.icon-btn:active, .dir-switch button:active { transform: scale(.95); }
+/* Direction: both destinations side by side, the chosen one filled in its colour. */
+.dir-switch {
+    display: inline-grid;
+    grid-auto-flow: column;
+    gap: 2px;
+    padding: 3px;
     border-radius: 999px;
     background: var(--glass);
     -webkit-backdrop-filter: var(--blur);
     backdrop-filter: var(--blur);
     border: 1px solid var(--glass-edge);
     box-shadow: 0 6px 16px -8px rgba(15, 23, 42, .3);
+}
+.dir-switch button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 34px;
+    padding: 0 11px 0 9px;
+    border-radius: 999px;
     font-family: var(--font-head);
     font-size: 14px;
     font-weight: 700;
+    color: var(--muted);
     white-space: nowrap;
-    transition: transform .15s;
+    transition: background .25s, color .25s, transform .15s;
 }
-.dir-pill .ic { width: 16px; height: 16px; color: var(--green); }
-.app[data-tab="overview"] .top:not(.scrolled) :is(.icon-btn, .dir-pill) { background: rgba(255, 255, 255, .28); border-color: rgba(255, 255, 255, .45); color: #fff; }
-.app[data-tab="overview"] .top:not(.scrolled) .dir-pill .ic { color: #fff; }
-:is(.icon-btn, .dir-pill, .menu [role="menuitem"], .seg button):focus-visible { outline: 2px solid var(--green-2); outline-offset: 2px; }
+.dir-switch button .flag { opacity: .55; filter: saturate(.4); transition: opacity .25s, filter .25s; }
+.dir-switch button[aria-pressed="true"] { background: var(--dir); color: #fff; box-shadow: 0 6px 14px -6px color-mix(in srgb, var(--dir) 75%, transparent); }
+.dir-switch button[aria-pressed="true"] .flag { opacity: 1; filter: none; }
+.app[data-tab="overview"] .top:not(.scrolled) :is(.icon-btn, .dir-switch) { background: rgba(255, 255, 255, .2); border-color: rgba(255, 255, 255, .4); color: #fff; }
+.app[data-tab="overview"] .top:not(.scrolled) .dir-switch button:not([aria-pressed="true"]) { color: rgba(255, 255, 255, .85); }
+.app[data-tab="overview"] .top:not(.scrolled) .dir-switch button:not([aria-pressed="true"]) .flag { opacity: .8; filter: none; }
+:is(.icon-btn, .dir-switch button, .menu [role="menuitem"], .seg button):focus-visible { outline: 2px solid var(--green-2); outline-offset: 2px; }
+
+/* Narrow phones: a tighter switch, then the logo without its name, so the header never scrolls sideways. */
+@media (max-width: 392px) {
+    .top-actions { gap: 6px; }
+    .dir-switch button { gap: 5px; padding: 0 8px 0 7px; font-size: 13px; }
+}
+@media (max-width: 366px) {
+    .brand-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+}
+@media (max-width: 340px) {
+    .dir-switch .flag, .hero-via { display: none; }
+    .dir-switch button { padding: 0 10px; }
+}
+
+/* Flags, sized to their real proportions (Malaysia 1:2, Singapore 2:3), with a hairline so white edges show. */
+.flag { display: inline-block; flex: none; height: 12px; border-radius: 2px; box-shadow: 0 0 0 .5px rgba(15, 23, 42, .25); vertical-align: -1px; }
+.flag-my { width: 24px; }
+.flag-sg { width: 18px; }
+/* Direction chip beside a title: flag and destination in the direction's colour. */
+.dir-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px 4px 6px;
+    border-radius: 999px;
+    background: var(--dir-soft);
+    color: var(--dir-ink);
+    font-size: 12px;
+    font-weight: 700;
+    white-space: nowrap;
+    flex: none;
+}
 
 /* ── Menu (sections, about) ─────────────────────────────────────────────── */
 .menu-wrap { position: relative; }
@@ -296,7 +358,7 @@ img { display: block; }
 }
 .card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
 .card-title { font-family: var(--font-head); font-size: 18px; font-weight: 700; letter-spacing: -.01em; }
-.card-title small { font-family: var(--font-body); font-size: 13px; font-weight: 600; color: var(--muted); margin-left: 4px; }
+.card-title small { font-family: var(--font-body); font-size: 13px; font-weight: 600; color: var(--muted); margin-left: 4px; white-space: nowrap; display: inline-block; }
 .card-note { font-size: 12px; color: var(--muted); line-height: 1.5; }
 .link-btn { display: inline-flex; align-items: center; gap: 2px; font-size: 13px; font-weight: 700; color: var(--green); }
 .link-btn .ic { width: 16px; height: 16px; }
@@ -329,8 +391,12 @@ img { display: block; }
 /* ── Overview ───────────────────────────────────────────────────────────── */
 /* The hero: your crossing's minutes over the scene, ending just under the deck. */
 .hero { position: relative; height: calc(var(--deck, 300px) - 40px); display: flex; flex-direction: column; justify-content: flex-start; padding: 6px 4px 0; color: #fff; text-shadow: 0 2px 16px rgba(6, 10, 20, .45); }
-.hero-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.hero-what { font-size: 14px; font-weight: 700; color: rgba(255, 255, 255, .88); letter-spacing: .01em; }
+.hero-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 10px; }
+.hero-what { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; color: rgba(255, 255, 255, .88); letter-spacing: .01em; }
+.hero-dir { display: inline-flex; align-items: center; gap: 7px; padding: 4px 11px 4px 6px; border-radius: 999px; background: color-mix(in srgb, var(--dir) 78%, transparent); color: #fff; font-family: var(--font-head); font-size: 15px; text-shadow: none; box-shadow: 0 6px 16px -8px rgba(6, 10, 20, .6); }
+.hero-dir .flag { height: 13px; box-shadow: 0 0 0 1px rgba(255, 255, 255, .5); }
+.hero-dir .flag-my { width: 26px; }
+.hero-dir .flag-sg { width: 19.5px; }
 .hero-time { display: flex; align-items: baseline; gap: 6px; margin-top: 10px; }
 .hero-num { font-family: var(--font-head); font-size: 68px; line-height: .95; font-weight: 800; letter-spacing: -.04em; }
 .hero-unit { font-family: var(--font-head); font-size: 22px; font-weight: 700; color: rgba(255, 255, 255, .9); }
@@ -367,7 +433,9 @@ img { display: block; }
 .route-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .route-name { display: block; font-weight: 700; font-size: 15px; line-height: 1.25; color: var(--ink); }
 .route-meta { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; font-weight: 500; line-height: 1.4; }
-.route-min { font-family: var(--font-head); font-size: 22px; font-weight: 700; color: var(--lv); white-space: nowrap; }
+.route-min { display: flex; flex-direction: column; align-items: flex-end; font-family: var(--font-head); font-size: 22px; font-weight: 700; white-space: nowrap; line-height: 1.05; }
+.route-min b { color: var(--lv); font-weight: inherit; }
+.route-to { font-family: var(--font-body); font-size: 11px; font-weight: 700; color: var(--dir); letter-spacing: .01em; }
 .route-chev { width: 18px; height: 18px; color: var(--faint); flex: none; }
 
 /* The still map: a tap opens the live map; a swipe scrolls the page. */
@@ -440,7 +508,7 @@ img { display: block; }
 
 /* ── Forecast ───────────────────────────────────────────────────────────── */
 .page-title { font-family: var(--font-head); font-size: 26px; font-weight: 700; letter-spacing: -.02em; padding: 2px 4px 0; }
-.page-sub { font-size: 13px; color: var(--muted); padding: 0 4px; margin-top: -10px; font-weight: 500; }
+.page-sub { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); padding: 0 4px; margin-top: -10px; font-weight: 500; }
 .empty { text-align: center; padding: 26px 14px; }
 .empty .art { width: 74px; height: 74px; margin: 0 auto 12px; border-radius: 24px; display: grid; place-items: center; background: linear-gradient(140deg, #e0f2fe, #dcfce7); color: var(--green); }
 .empty .art .ic { width: 34px; height: 34px; }
@@ -780,6 +848,7 @@ img { display: block; }
    The same portrait column; the camera photo spans the window. */
 @media (min-width: 1000px) {
     .scene { --deck: 330px; }
+    .scene .photo-my { background-position: 50% 30%; }
     .hero { height: 290px; }
 }
 

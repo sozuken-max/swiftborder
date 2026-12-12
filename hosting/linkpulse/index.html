@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <title>LinkPulse | SG–MY crossing (preview)</title>
     <meta name="description" content="Mobile preview: which Singapore–Johor crossing to take now, when to go, live route map and LTA cameras.">
-    <meta name="theme-color" content="#cfe3f7">
+    <meta name="theme-color" content="#cfe3f7" id="theme-color">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <meta name="apple-mobile-web-app-title" content="LinkPulse">
@@ -53,6 +53,9 @@
             <circle cx="15.8" cy="2.4" r="2.5" fill="currentColor"/><path d="M8 11.4h6.4l-1.4 3.4H9.4z" fill="currentColor"/>
             <circle cx="23.2" cy="8" r="1" fill="#ffe9a8"/><rect x="1.4" y="10.4" width="1.6" height="1.6" rx=".5" fill="#ff6b6b"/></g></symbol>
         </defs>
+        <!-- The destinations' flags, simplified for 12 px (ui.js flag). -->
+        <symbol id="f-my" viewBox="0 0 28 14"><rect width="28" height="14" fill="#fff"/><rect y="0" width="28" height="1" fill="#cc0001"/><rect y="2" width="28" height="1" fill="#cc0001"/><rect y="4" width="28" height="1" fill="#cc0001"/><rect y="6" width="28" height="1" fill="#cc0001"/><rect y="8" width="28" height="1" fill="#cc0001"/><rect y="10" width="28" height="1" fill="#cc0001"/><rect y="12" width="28" height="1" fill="#cc0001"/><rect width="14" height="8" fill="#010066"/><circle cx="5.2" cy="4" r="3.1" fill="#fc0"/><circle cx="6.1" cy="4" r="2.6" fill="#010066"/><path d="M10.20 1.70 L10.42 3.03 L11.20 1.93 L10.82 3.22 L12.00 2.57 L11.10 3.57 L12.44 3.49 L11.20 4.00 L12.44 4.51 L11.10 4.43 L12.00 5.43 L10.82 4.78 L11.20 6.07 L10.42 4.97 L10.20 6.30 L9.98 4.97 L9.20 6.07 L9.58 4.78 L8.40 5.43 L9.30 4.43 L7.96 4.51 L9.20 4.00 L7.96 3.49 L9.30 3.57 L8.40 2.57 L9.58 3.22 L9.20 1.93 L9.98 3.03Z" fill="#fc0"/><rect x=".25" y=".25" width="27.5" height="13.5" fill="none" stroke="rgba(15,23,42,.18)" stroke-width=".5"/></symbol>
+        <symbol id="f-sg" viewBox="0 0 30 20"><rect width="30" height="20" fill="#fff"/><rect width="30" height="10" fill="#ef3340"/><circle cx="7.4" cy="5" r="3.6" fill="#fff"/><circle cx="8.8" cy="5" r="3.3" fill="#ef3340"/><g fill="#fff"><path d="M10.60 2.73 L10.75 3.15 L11.19 3.16 L10.84 3.43 L10.96 3.85 L10.60 3.60 L10.24 3.85 L10.36 3.43 L10.01 3.16 L10.45 3.15Z"/><path d="M12.26 3.94 L12.41 4.36 L12.85 4.37 L12.50 4.64 L12.63 5.06 L12.26 4.81 L11.90 5.06 L12.03 4.64 L11.67 4.37 L12.12 4.36Z"/><path d="M11.63 5.90 L11.78 6.31 L12.22 6.32 L11.87 6.59 L11.99 7.02 L11.63 6.77 L11.26 7.02 L11.39 6.59 L11.04 6.32 L11.48 6.31Z"/><path d="M9.57 5.90 L9.72 6.31 L10.16 6.32 L9.81 6.59 L9.94 7.02 L9.57 6.77 L9.21 7.02 L9.33 6.59 L8.98 6.32 L9.42 6.31Z"/><path d="M8.94 3.94 L9.08 4.36 L9.53 4.37 L9.17 4.64 L9.30 5.06 L8.94 4.81 L8.57 5.06 L8.70 4.64 L8.35 4.37 L8.79 4.36Z"/></g><rect x=".25" y=".25" width="29.5" height="19.5" fill="none" stroke="rgba(15,23,42,.18)" stroke-width=".5"/></symbol>
         <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
         <symbol id="i-swap" viewBox="0 0 24 24"><path d="M7 4 3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7"/></symbol>
         <symbol id="i-car" viewBox="0 0 24 24"><path d="M5 13l1.8-4.8A2.5 2.5 0 0 1 9.2 6.5h5.6a2.5 2.5 0 0 1 2.4 1.7L19 13"/><rect x="3" y="12.5" width="18" height="5.5" rx="2.2"/><circle cx="7.5" cy="18" r="1.6"/><circle cx="16.5" cy="18" r="1.6"/></symbol>
@@ -83,17 +86,18 @@
         <symbol id="i-pulse" viewBox="0 0 24 24"><path d="M2 12h4l2.5-6 4 12 2.5-6H22"/></symbol>
     </svg>
 
+    <!-- Behind every section: the destination's photo, blurred and washed light (css html[data-dir]). -->
+    <div class="backdrop" aria-hidden="true"><i class="bd bd-my"></i><i class="bd bd-sg"></i></div>
+
     <div class="app" id="app" data-tab="overview">
         <div class="scroller" id="scroller">
             <div class="scene" id="scene" aria-hidden="true">
-                <!-- Dusk over the Strait: both shores in silhouette, the crossing's deck and traffic driving across it
-                     (js/scene.js sets how many and how fast from the live level). Shown on the overview. -->
-                <div class="sky"></div>
-                <div class="sun"></div>
-                <svg class="skyline far" viewBox="0 0 1600 140" preserveAspectRatio="xMidYMax slice"><path d="M0 140V113H32V140ZM32 140V88H56V140ZM60 140V90H83V140ZM83 140V96H118V140ZM118 140V95H157V140ZM161 140V108H186V140ZM190 140V97H213V140ZM214 140V114H237V140ZM238 140V115H277V140ZM281 140V111H324V140ZM328 140V110H370V140ZM374 140V118H418V140ZM422 140V91H450V140ZM453 140V102H499V140ZM502 140V103H535V140ZM536 140V107H580V140ZM582 140V91H620V140ZM625 140V104H661V140ZM661 140V90H686V140ZM692 140V113H724V140ZM727 140V118H750V140ZM870 140V95H900V140ZM904 140V79H939V140ZM939 140V99H961V140ZM966 140V113H988V140ZM990 140V80H1030V140ZM1036 140V98H1070V140ZM1075 140V115H1106V140ZM1108 140V77H1133V140ZM1119.0 77V67H1122.0V77ZM1134 140V98H1178V140ZM1154.5 98V85H1157.5V98ZM1181 140V85H1213V140ZM1195.5 85V68H1198.5V85ZM1216 140V99H1253V140ZM1259 140V81H1292V140ZM1295 140V73H1326V140ZM1327 140V111H1351V140ZM1352 140V102H1393V140ZM1371.0 102V83H1374.0V102ZM1394 140V98H1422V140ZM1406.5 98V82H1409.5V98ZM1426 140V77H1457V140ZM1458 140V84H1500V140ZM1505 140V113H1546V140ZM1552 140V73H1596V140ZM1599 140V91H1631V140Z"/></svg>
-                <svg class="skyline near" viewBox="0 0 1600 140" preserveAspectRatio="xMidYMax slice"><path d="M0 140V129H51V140ZM54 140V125H108V140ZM117 140V127H146V140ZM148 140V100H180V140ZM180 140V103H210V140ZM216 140V110H251V140ZM256 140V115H305V140ZM312 140V115H367V140ZM368 140V127H403V140ZM407 140V104H463V140ZM471 140V124H498V140ZM506 140V126H555V140ZM555 140V110H600V140ZM604 140V101H653V140ZM656 140V120H714V140ZM905 140V102H945V140ZM951 140V97H990V140ZM969.0 97V80H972.0V97ZM995 140V123H1034V140ZM1038 140V93H1069V140ZM1052.0 93V74H1055.0V93ZM1074 140V82H1104V140ZM1109 140V98H1127V140ZM1116.5 98V81H1119.5V98ZM1130 140V100H1156V140ZM1165 140V65H1181V140ZM1186 140V116H1222V140ZM1223 140V101H1251V140ZM1253 140V45H1282V140ZM1288 140V75H1318V140ZM1319 140V106H1358V140ZM1337.0 106V94H1340.0V106ZM1358 140V51H1378V140ZM1388 140V48H1408V140ZM1415 140V82H1452V140ZM1432.0 82V64H1435.0V82ZM1454 140V125H1470V140ZM1480 140V59H1499V140ZM1501 140V102H1530V140ZM1533 140V94H1549V140ZM1539.5 94V76H1542.5V94ZM1552 140V51H1592V140ZM0 140V128Q120 118 260 124T520 122Q620 120 720 132L740 140ZM860 140L880 132Q980 120 1100 124T1360 121Q1480 118 1600 126V140Z"/></svg>
+                <!-- The destination's photo, sharp, behind the crossing's deck and its traffic. -->
+                <div class="photo photo-my"></div>
+                <div class="photo photo-sg"></div>
+                <!-- The crossing's deck and traffic driving across it (js/scene.js sets how many and how fast from the
+                     live level). Shown on the overview. -->
                 <div class="water"></div>
-                <div class="lamps"></div>
                 <div class="lane lane-far" id="lane-far"></div>
                 <div class="deck"></div>
                 <div class="lane lane-near" id="lane-near"></div>
@@ -105,8 +109,11 @@
                     <span class="brand-name">LinkPulse</span>
                 </a>
                 <div class="top-actions">
-                    <!-- One tap swaps the direction; hidden where it changes nothing (Cameras). -->
-                    <button type="button" class="dir-pill" id="dir-pill"><span id="dir-text">SG → MY</span><svg class="ic"><use href="#i-swap" /></svg></button>
+                    <!-- Both directions, the one picked filled in its colour; hidden where it changes nothing (Cameras). -->
+                    <div class="dir-switch" id="dir-switch" role="group" aria-label="Direction">
+                        <button type="button" data-dir="SG_TO_MY" aria-pressed="true" aria-label="To Johor"><svg class="flag flag-my" aria-hidden="true"><use href="#f-my" /></svg>To JB</button>
+                        <button type="button" data-dir="MY_TO_SG" aria-pressed="false" aria-label="To Singapore"><svg class="flag flag-sg" aria-hidden="true"><use href="#f-sg" /></svg>To SG</button>
+                    </div>
                     <div class="menu-wrap">
                         <button type="button" class="icon-btn" id="menu-btn" aria-label="Menu" aria-haspopup="menu" aria-expanded="false" aria-controls="menu"><svg class="ic"><use href="#i-menu" /></svg></button>
                         <div class="menu" id="menu" role="menu" aria-label="Sections" hidden>

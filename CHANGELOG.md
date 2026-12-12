@@ -2,6 +2,14 @@
 
 Repo and deploy changes that are not worth repeating in long-lived READMEs. For what is live in GCP, query project `swiftborder` and refresh [docs/inventory.md](docs/inventory.md).
 
+## 2026-12-12 (LinkPulse: which way, at a glance)
+
+- `hosting/linkpulse`: every page with a direction now takes its destination's look, so it is clear without reading the header whether the numbers are for the trip to Johor or to Singapore. To JB is teal with a Malaysian highway photo and the Malaysian flag; To SG is indigo with the Marina Bay skyline and the Singapore flag (`html[data-dir]`, `DIRS[...].theme`). Neither hue is a congestion colour or a crossing's chart colour. Cameras has no direction and keeps the plain sky.
+- The header's one-tap SG → MY pill is now a To JB | To SG switch with flags, the picked one filled in its colour. The overview's dusk silhouette is replaced by the destination's photo behind the hero (the deck and its traffic still cross its foot), with the destination as a flag chip ("To Johor via") and "to JB" / "to SG" under each crossing's minutes. A blurred, light-washed copy of the photo sits behind every page and crossfades on a switch; flag chips (`dirTag`) mark the trend chart, the forecast page and the 7-day history; the browser bar takes the direction's colour (`theme-color`).
+- Images: `img/dir-my.webp` and `img/dir-sg.webp` (900x1080, 101 KB and 71 KB) and their blurred backdrops (150x267, under 1 KB each), cut from photos the team supplied. Only the shown direction's photo is fetched at first; the other one 2.5 s after load.
+- Fix found on the way: the map's crossing banner looked up its tapped row with `closest('[data-dir]')`, which would now have reached `<html>`; it looks for `.q-dir` instead.
+- Checked in Chromium at 320, 360, 375, 393 and 1280 px wide in both directions: no sideways scroll (below 393 px the switch tightens, then the brand drops its name, then the switch its flags), the switch, `theme-color` and the neutral Cameras page; no page errors.
+
 ## 2026-12-12 (LinkPulse cameras: play back the last hour)
 
 - `services/gmapfetcher` 1.15.0, `camerarun.js` and `cameras.js`: with `CAMERAS_ENABLED`, each run keeps the last hour of frames from LinkPulse's LTA cameras in `gs://swiftborder-public/camera-history.json` (gzipped, `max-age=60`). It reads its own last manifest and asks the data.gov.sg feed (`?date_time=`) only for the time since its newest frame, on a fixed 4-minute grid (LTA posts every 280-320 s), so it finds every frame whether the scheduler runs every 5, 10 or 20 minutes. With `CAMERA_COPY`, each frame is also copied to `cameras/<id>/<time>.jpg` in the same bucket (immutable, deleted after 90 minutes). Never fails the run. `cloudbuild.yaml` turns both on, so the merge deploys it. Tests run the step every 5, 10 and 20 minutes over two hours of a simulated feed; a live run from empty took 7.6 s (6 cameras, 71 frames).

@@ -68,11 +68,14 @@ function route() {
 }
 
 // ── Header: direction and menu ─────────────────────────────────────────────
+// The page takes the direction's look (css html[data-dir]: photo, colour, the browser bar's tint) everywhere the
+// direction matters; Cameras, which shows both, keeps the neutral one.
 function syncHeader() {
-    const d = DIRS[state.dir], other = DIRS[state.dir === 'SG_TO_MY' ? 'MY_TO_SG' : 'SG_TO_MY'];
-    $('#dir-text').textContent = d.short;
-    $('#dir-pill').hidden = NO_DIR.has(state.tab);
-    $('#dir-pill').setAttribute('aria-label', `${d.label} (${d.short}). Switch to ${other.label}.`);
+    const neutral = NO_DIR.has(state.tab);
+    document.documentElement.dataset.dir = neutral ? 'none' : state.dir;
+    $('#theme-color').content = neutral ? '#cfe3f7' : DIRS[state.dir].theme;
+    $('#dir-switch').hidden = neutral;
+    $$('#dir-switch [data-dir]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.dir === state.dir)));
 }
 
 function setMenu(open) {
@@ -84,8 +87,9 @@ function setMenu(open) {
 }
 
 function initHeader() {
-    $('#dir-pill').addEventListener('click', () => {
-        ctx.set({ dir: state.dir === 'SG_TO_MY' ? 'MY_TO_SG' : 'SG_TO_MY' });
+    $('#dir-switch').addEventListener('click', (e) => {
+        const b = e.target.closest('button[data-dir]');
+        if (b && b.dataset.dir !== state.dir) ctx.set({ dir: b.dataset.dir });
     });
     $('#menu-btn').addEventListener('click', (e) => { e.stopPropagation(); setMenu($('#menu').hidden); });
     $('#menu').addEventListener('click', (e) => {
@@ -149,6 +153,8 @@ window.addEventListener('resize', () => {
 });
 route();
 refreshAll();
+// The other direction's photo, once the page has settled, so a switch shows it at once (css html.photos-warm).
+addEventListener('load', () => setTimeout(() => document.documentElement.classList.add('photos-warm'), 2500));
 setInterval(refreshAll, TUNING.refreshMs);
 document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && Date.now() - dataStatus().fetchedAt > 120000) refreshAll();
