@@ -96,16 +96,17 @@ export const CROSSINGS = {
     },
 };
 
-// Which way each LTA camera looks (degrees clockwise from north), for the view cone on its map marker. The feed gives
+// Which way each LTA camera looks (degrees clockwise from north), for the point on its map pin. The feed gives
 // only a position, so these were read off the cameras' own frames (the road, the signs and LTA's "JOHOR" / "CHECKPOINT"
-// captions) against the map, December 2026. Rough to about 20 degrees. A camera not listed shows no cone.
+// captions) against the map, December 2026; the Tuas three were then corrected by hand on the map. Rough to about 20
+// degrees. A camera not listed shows a plain disc.
 export const CAMERA_HEADING = {
     '2701': 320,   // up the Causeway towards Johor
     '2702': 180,   // from the checkpoint down the BKE
     '2704': 355,   // up the BKE towards the checkpoint
-    '4703': 285,   // along the Second Link towards Johor
-    '4712': 300,   // up the AYE towards the checkpoint
-    '4713': 300,   // over the checkpoint's exit towards the Second Link
+    '4703': 320,   // across the checkpoint towards the Second Link
+    '4712': 315,   // up the AYE towards the checkpoint
+    '4713': 130,   // down the AYE, away from the checkpoint
 };
 
 // Congestion level on whole minutes (classic site: <30 / 30-50 / >50).

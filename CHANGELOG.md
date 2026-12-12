@@ -5,7 +5,7 @@ Repo and deploy changes that are not worth repeating in long-lived READMEs. For 
 ## 2026-12-12 (LinkPulse map: camera pins show which way the camera looks)
 
 - `hosting/linkpulse/js/map.js`: each camera pin's white disc runs out to a slate point the way its camera looks (`camPuck`): a heading puck, the same idea as the beam on a navigation app's location dot or Street View's view cone, but built into the pin so it adds nothing over the road. The pin's tooltip and label say "facing north-west" and so on, and the camera viewer (`js/cameras.js`) says "Looking north-west". The pins' screen-reader labels now reach the page: MapLibre had been replacing them with "Map marker". Pins stay at LTA's own positions: moving them off the lines was tried and dropped, as it blurred where each camera really is.
-- `js/config.js` `CAMERA_HEADING`: the data.gov.sg feed has positions but no headings. These were read off the six cameras the feed returned on 12 Dec (2701, 2702, 2704, 4703, 4712, 4713) against the map, so they are rough to about 20 degrees. Cameras not listed (2703, 2705, 2706, 4714, 4716, which were not in the feed that day) show a plain disc.
+- `js/config.js` `CAMERA_HEADING`: the data.gov.sg feed has positions but no headings. These were read off the six cameras the feed returned on 12 Dec (2701, 2702, 2704, 4703, 4712, 4713) against the map, and the three Tuas ones (4703, 4712, 4713) were then corrected by hand on the map, so they are rough to about 20 degrees. Cameras not listed (2703, 2705, 2706, 4714, 4716, which were not in the feed that day) show a plain disc.
 - Checked in Chromium on the live feeds (12 Dec) at 500x520, zooms 12 to 16.5 over Woodlands; no page errors.
 
 ## 2026-12-12 (LinkPulse map: steady arrows, a segmented direction switch)
