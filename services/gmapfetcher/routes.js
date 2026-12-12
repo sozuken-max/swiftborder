@@ -119,7 +119,7 @@ export const ROUTES = [
   },
   {
     route_id: 'tuas_sg_to_my',
-    route_name: 'AYE (Tuas) to after Tanjung Kupang CIQ',
+    route_name: 'AYE (Tuas) to after Tanjung Kupang toll plaza',
     crossing: 'tuas',
     direction: 'SG_TO_MY',
     providers: ['tomtom'],
@@ -127,11 +127,15 @@ export const ROUTES = [
     // nearer the city-bound side: TomTom looped via Tuas Circus on every run despite the heading (10,751-10,998 m,
     // all OFF_ROUTE, as OSRM's 10,946 m loop). From this point OSRM goes straight even without a heading (9,108 m).
     origin: { lat: 1.328305, lng: 103.657788 },
-    destination: { lat: 1.3791362665799682, lng: 103.59591592474086 },
+    // Past the toll plaza after Sultan Abu Bakar CIQ (1.11.0): cars squeeze through its booths, which adds delay
+    // the old end (1.3791362665799682, 103.59591592474086, just after the CIQ) did not count. OSRM snaps this
+    // point 5 m away, on the road.
+    destination: { lat: 1.3842590979963112, lng: 103.592928411364 },
     tomtom_heading: 313,
-    // Second Link bridge, westbound carriageway. OSRM through it: 9,108 m, the same as without it.
+    // Second Link bridge, westbound carriageway. OSRM through it: 9,108 m to the old end, the same as without it;
+    // 9,789 m to the end past the toll plaza (+681 m, 2026-12-12).
     tomtom_via: [{ lat: 1.3593997845967927, lng: 103.62151372526735 }],
-    tomtom_expected_m: 9108,
+    tomtom_expected_m: 9789,
     // The Tuas SG pair is rough: the checkpoint lanes are unnamed in OpenStreetMap.
     checkpoints: [
       { name: 'Tuas Checkpoint', start: { lat: 1.347398, lng: 103.636932 }, end: { lat: 1.349844, lng: 103.634276 } },
