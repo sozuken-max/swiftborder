@@ -416,8 +416,9 @@ function renderChips(root) {
 // Positions on the diagram run from 0 (the south end, in Singapore) to 1 (the north end, in Malaysia). Each
 // route's checkpoints land on the same marks whatever their real distances, so both carriageways line up: the
 // Singapore checkpoint at SG, the Malaysian one at MY, the bridge and the border between. Between two marks the
-// line keeps its real proportions. Three arrows per carriageway, one in each stretch between the marks (`arrows`).
-const MARK = { sg: [0.22, 0.35], my: [0.65, 0.78], border: 0.5, arrows: [0.11, 0.5, 0.89] };
+// line keeps its real proportions. Three arrows per carriageway, one in each stretch between the marks (`arrows`),
+// the middle one off the border line.
+const MARK = { sg: [0.22, 0.35], my: [0.65, 0.78], border: 0.5, arrows: [0.11, 0.42, 0.89] };
 // bg: the diagram's surface, which the faded direction is mixed toward; none: a stretch without a reading.
 const DIAGRAM = { h: 244, pad: 16, lane: 14, gap: 9, bg: '#f2f3f6', none: '#d1d5db' };
 
@@ -544,7 +545,8 @@ function diagram(c, lanes) {
     return `
         <div class="lin" style="height:${h}px;--strip:${W}px" role="img" aria-label="${esc(linSummary(c, lanes))}">
             <div class="lin-band my" style="${band(0, y(MARK.border))}"><span><b>Malaysia</b> ${esc(C.shores.MY)}</span></div>
-            <div class="lin-band sg" style="${band(y(MARK.border), h)}"><span><b>Singapore</b> ${esc(C.shores.SG)}</span><i>Border</i></div>
+            <div class="lin-band sg" style="${band(y(MARK.border), h)}"><span><b>Singapore</b> ${esc(C.shores.SG)}</span></div>
+            <div class="lin-border" style="top:${f(y(MARK.border))}px"><span>Border</span><i></i></div>
             <svg class="lin-strip" width="${W}" height="${h}" viewBox="0 0 ${W} ${h}" aria-hidden="true">${svg}</svg>
             ${labels}
         </div>`;
