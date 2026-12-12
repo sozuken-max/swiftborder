@@ -65,6 +65,21 @@ export function carryForward(rows, intervalMin, dropColumns = []) {
 // ("no such field: <name>"), insert them again without the columns it names (all of them if it names none), up to
 // once per optional column, so a schema step done late loses only those columns, never the readings. insertAll
 // writes nothing when a row is rejected, so a retry cannot duplicate rows. Returns the columns that were dropped.
+// Adds to a BigQuery table the NULLABLE columns in `fields` (BigQuery schema JSON, as in bq/*.json) that it does
+// not have yet, keeping every existing column as it is. Adding a nullable column is the one schema change BigQuery
+// allows in place; nothing is dropped, renamed or retyped. `table` needs getMetadata() and setMetadata(), as a
+// @google-cloud/bigquery Table has. Returns the names added ([] when nothing was missing).
+export async function ensureColumns(table, fields) {
+  const [meta] = await table.getMetadata();
+  const existing = meta?.schema?.fields || [];
+  const have = new Set(existing.map((f) => String(f.name).toLowerCase()));
+  const missing = fields.filter((f) => !have.has(String(f.name).toLowerCase()));
+  if (!missing.length) return [];
+  if (missing.some((f) => (f.mode || 'NULLABLE') !== 'NULLABLE')) throw new Error('ensureColumns adds NULLABLE columns only');
+  await table.setMetadata({ schema: { fields: [...existing, ...missing] } });
+  return missing.map((f) => f.name);
+}
+
 export async function insertWithFallback(insert, rows, optionalColumns = [], warn = () => {}) {
   let drop = [];
   for (let attempt = 0; ; attempt++) {

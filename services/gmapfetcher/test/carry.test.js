@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CARRY_TAG, carryForward, parseInterval, insertWithFallback } from '../carry.js';
+import { CARRY_TAG, carryForward, parseInterval, insertWithFallback, ensureColumns } from '../carry.js';
+import { readFileSync } from 'node:fs';
 
 const ok = {
   observed_at: '2026-10-24T04:00:03.000Z',
@@ -89,4 +90,42 @@ test('insertWithFallback: other errors, or a missing required column, still thro
   let n = 0;
   await assert.rejects(insertWithFallback(async () => { n++; throw rejected(['route_id']); }, rows, ['points']), /PartialFailure/);
   assert.equal(n, 2);
+});
+
+const CAL_FIELDS = JSON.parse(readFileSync(new URL('../bq/travel_times_tomtom_calibration_columns.json', import.meta.url), 'utf8'));
+const fakeTable = (names) => {
+  const calls = [];
+  const fields = names.map((name) => ({ name, type: 'STRING', mode: 'NULLABLE', description: `kept ${name}` }));
+  return {
+    calls,
+    getMetadata: async () => [{ schema: { fields } }],
+    setMetadata: async (m) => { calls.push(m); },
+  };
+};
+
+test('ensureColumns: adds only the missing calibrated columns and keeps every existing one as it is', async () => {
+  const t = fakeTable(['route_id', 'duration_in_traffic_sec', 'calibration_id']);
+  const added = await ensureColumns(t, CAL_FIELDS);
+  assert.deepEqual(added, ['calibrated_sec']);
+  assert.equal(t.calls.length, 1);
+  const names = t.calls[0].schema.fields.map((f) => f.name);
+  assert.deepEqual(names, ['route_id', 'duration_in_traffic_sec', 'calibration_id', 'calibrated_sec']);
+  assert.equal(t.calls[0].schema.fields[0].description, 'kept route_id');
+  assert.equal(t.calls[0].schema.fields[3].type, 'INTEGER');
+});
+
+test('ensureColumns: no schema call when the table already has the columns', async () => {
+  const t = fakeTable(['route_id', 'CALIBRATED_SEC', 'calibration_id']);
+  assert.deepEqual(await ensureColumns(t, CAL_FIELDS), []);
+  assert.equal(t.calls.length, 0);
+});
+
+test('ensureColumns: refuses to add a REQUIRED column (it would break every existing row)', async () => {
+  const t = fakeTable(['route_id']);
+  await assert.rejects(ensureColumns(t, [{ name: 'x', type: 'STRING', mode: 'REQUIRED' }]), /NULLABLE/);
+  assert.equal(t.calls.length, 0);
+});
+
+test('the calibrated columns schema file is nullable only', () => {
+  assert.deepEqual(CAL_FIELDS.map((f) => [f.name, f.mode]), [['calibrated_sec', 'NULLABLE'], ['calibration_id', 'NULLABLE']]);
 });

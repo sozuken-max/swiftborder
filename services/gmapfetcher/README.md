@@ -342,15 +342,18 @@ The model's 3-hour lags come from one extra query per run (`queryRecentReadings`
 of the same table, partition-filtered); missing lags are allowed, as in training. If the query fails, the rows are
 written without the estimate and the run goes on.
 Values start at the deploy: there is no backfill, and a backfill of rows up to 12 Dec would be in-sample for the
-first model. Add the columns once, before the deploy if possible. If they are missing, the fetcher retries the
-insert without just these two columns (`insertWithFallback`, warning in the log and `dropped_columns` in the run
-JSON), and the raw columns are kept. From the repo root:
+first model.
 
-```bash
-bq show --schema --format=json swiftborder:causeway.travel_times_tomtom \
-  | jq --slurpfile add services/gmapfetcher/bq/travel_times_tomtom_calibration_columns.json '. + $add[0]' > /tmp/tt_tomtom_cal.json
-bq update swiftborder:causeway.travel_times_tomtom /tmp/tt_tomtom_cal.json
-```
+**No schema command is needed.** On its first run each instance reads the table's schema and adds whichever of
+the two columns is missing, from [`bq/travel_times_tomtom_calibration_columns.json`](bq/travel_times_tomtom_calibration_columns.json)
+(`ensureColumns` in [`carry.js`](carry.js)): nullable columns only, appended, every existing column kept as it
+is. The log says `added columns calibrated_sec, calibration_id to causeway.travel_times_tomtom` once, and that
+run's JSON has `added_columns`. This needs `bigquery.tables.update` on the table; the runtime identity is the
+default compute service account, normally a project Editor (not checked from the repo). If adding the columns is
+refused, the log says `could not add ...`, the next run tries again, and meanwhile `insertWithFallback` writes the
+rows without just these two columns (`dropped_columns` in the run JSON), so no reading or raw column is lost.
+Right after the columns are added, streaming inserts can still refuse them for a few minutes; that run falls back
+the same way.
 
 One-time setup before turning it on (the table must exist, or every TomTom insert fails):
 

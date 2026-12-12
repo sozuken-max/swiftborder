@@ -3,7 +3,7 @@ import { Client } from '@googlemaps/google-maps-services-js';
 import { BigQuery } from '@google-cloud/bigquery';
 import { Storage } from '@google-cloud/storage';
 import { fillCalibrated, fillMidpoints } from './snapshot.js';
-import { CARRY_TAG, carryForward, insertWithFallback, parseFlag, parseInterval, toSgtParts } from './carry.js';
+import { CARRY_TAG, carryForward, ensureColumns, insertWithFallback, parseFlag, parseInterval, toSgtParts } from './carry.js';
 import { RAW_COLUMNS, applyTomTomResponse, flagOffRoute, tomtomDestination, tomtomRawColumns, tomtomUrl } from './tomtom.js';
 import { routesFor } from './routes.js';
 import { buildRouteMap, parseHours } from './routemap.js';
@@ -38,6 +38,9 @@ const APPROACH_ROADS = JSON.parse(readFileSync(new URL('./approach-roads.json', 
 // reads models; retraining is services/tomtomcal, run by hand.
 const CALIBRATION_MODEL_URI = process.env.CALIBRATION_MODEL_URI || 'bundled';
 // Read and checked at startup: a bundled model that fails its own checks stops the deploy rather than going live.
+// The calibrated columns (1.14.0). The fetcher adds them to travel_times_tomtom itself, once per instance, so no
+// schema command is needed; see ensureTableColumns.
+const CALIBRATION_FIELDS = JSON.parse(readFileSync(new URL('./bq/travel_times_tomtom_calibration_columns.json', import.meta.url), 'utf8'));
 const BUNDLED_MODEL = parseModel(readFileSync(new URL('./models/tomtom-to-google.json', import.meta.url), 'utf8'), 'bundled');
 // Must match the Cloud Scheduler `Gmap-Woodlands` cadence.
 const FETCH_INTERVAL_MIN = parseInterval(process.env.FETCH_INTERVAL_MIN);
@@ -199,6 +202,7 @@ const PROVIDERS = [
     // Added in 1.6.0 (raw reply) and 1.14.0 (calibrated_sec, calibration_id): left out of carried-forward copies,
     // and dropped (with a warning) if the table lacks them.
     rawColumns: [...RAW_COLUMNS, ...CALIBRATION_COLUMNS],
+    addColumns: CALIBRATION_FIELDS,
   },
 ];
 
@@ -322,6 +326,27 @@ async function queryRecentReadings(table, before, routeIds) {
   return rows;
 }
 
+// Adds a provider's missing nullable columns (p.addColumns) to its table, once per instance. A failure (for example
+// a runtime identity without bigquery.tables.update) is logged and tried again next run; meanwhile
+// insertWithFallback writes the rows without those columns, so readings are never lost. Right after a column is
+// added, streaming inserts can still refuse it for a few minutes; that run also falls back.
+const columnsChecked = new Map(); // table id -> Promise<string[]>
+function ensureTableColumns(p, table) {
+  if (!p.addColumns?.length) return Promise.resolve([]);
+  if (!columnsChecked.has(p.table)) {
+    columnsChecked.set(p.table, ensureColumns(table, p.addColumns).then((added) => {
+      if (added.length) console.log(`[${p.name}] added column${added.length === 1 ? '' : 's'} ${added.join(', ')} to ${BQ_DATASET}.${p.table}`);
+      return added;
+    }, (err) => {
+      columnsChecked.delete(p.table);
+      console.warn(`[${p.name}] could not add ${p.addColumns.map((f) => f.name).join(', ')} to ${BQ_DATASET}.${p.table}:`,
+        String(err?.message || err).slice(0, 500));
+      return [];
+    }));
+  }
+  return columnsChecked.get(p.table);
+}
+
 // One provider's run: fetch its routes, insert into its table, rebuild its snapshot.
 // Never throws, so one provider failing cannot stop the other.
 async function runProvider(p, observedAt) {
@@ -358,6 +383,7 @@ async function runProvider(p, observedAt) {
   const carried = carryForward(rows, FETCH_INTERVAL_MIN, p.rawColumns);
 
   const table = bigquery.dataset(BQ_DATASET).table(p.table);
+  const addedColumns = await ensureTableColumns(p, table);
   let droppedColumns = [];
   try {
     droppedColumns = await insertWithFallback((batch) => table.insert(batch), [...rows, ...carried], p.rawColumns,
@@ -407,6 +433,7 @@ async function runProvider(p, observedAt) {
       calibrated_rows: rows.filter((r) => r.calibrated_sec != null).length,
     } } : {}),
     ...(droppedColumns.length ? { dropped_columns: droppedColumns } : {}),
+    ...(addedColumns.length ? { added_columns: addedColumns } : {}),
     ...(p.routeMapObject ? { route_map_readings: routeMapReadings, route_map_error: routeMapError } : {}),
     rows: rows.map((r) => ({
       route_id: r.route_id,
