@@ -11,6 +11,8 @@ import { CALIBRATION_COLUMNS, annotateRows, calibrationInfo, calibratePoint, mak
 import { makeModelLoader, parseModel } from './modelsource.js';
 import { readFileSync } from 'node:fs';
 import { APPROACH_TILES, approachSpeeds, buildApproaches, decodeTile, flowTileUrl } from './flowtiles.js';
+import { parseIds, parseMinutes } from './cameras.js';
+import { runCameraHistory } from './camerarun.js';
 
 const MAPS_KEY = process.env.GOOGLE_MAPS_API_KEY;
 const TOMTOM_KEY = process.env.TOMTOM_API_KEY;
@@ -42,6 +44,17 @@ const CALIBRATION_MODEL_URI = process.env.CALIBRATION_MODEL_URI || 'bundled';
 // schema command is needed; see ensureTableColumns.
 const CALIBRATION_FIELDS = JSON.parse(readFileSync(new URL('./bq/travel_times_tomtom_calibration_columns.json', import.meta.url), 'utf8'));
 const BUNDLED_MODEL = parseModel(readFileSync(new URL('./models/tomtom-to-google.json', import.meta.url), 'utf8'), 'bundled');
+// LinkPulse's camera history (cameras.js): the last CAMERA_WINDOW_MIN of LTA frames per camera, as CAMERA_OBJECT in
+// the public bucket, off unless set. Independent of the providers and of FETCH_INTERVAL_MIN: each run asks the feed
+// only for the time since its newest frame. CAMERA_COPY keeps a copy of each frame in the same bucket (cameras/...),
+// which the site falls back to if an LTA link stops working.
+const CAMERAS_ENABLED = parseFlag('CAMERAS_ENABLED', process.env.CAMERAS_ENABLED, false);
+const CAMERA_COPY = parseFlag('CAMERA_COPY', process.env.CAMERA_COPY, false);
+const CAMERA_OBJECT = process.env.CAMERA_OBJECT || 'camera-history.json';
+const CAMERA_IDS = parseIds(process.env.CAMERA_IDS);
+const CAMERA_WINDOW_MIN = parseMinutes('CAMERA_WINDOW_MIN', process.env.CAMERA_WINDOW_MIN, 60, 10, 180);
+// Must stay below the shortest gap between LTA's frames (280 s on 2026-12-12), or a frame can fall between asks.
+const CAMERA_PROBE_MIN = parseMinutes('CAMERA_PROBE_MIN', process.env.CAMERA_PROBE_MIN, 4, 1, 4);
 // Must match the Cloud Scheduler `Gmap-Woodlands` cadence.
 const FETCH_INTERVAL_MIN = parseInterval(process.env.FETCH_INTERVAL_MIN);
 
@@ -53,6 +66,9 @@ if ([SNAPSHOT_OBJECT, TOMTOM_SNAPSHOT_OBJECT].includes(ROUTE_MAP_OBJECT)) {
 }
 if ([SNAPSHOT_OBJECT, TOMTOM_SNAPSHOT_OBJECT, ROUTE_MAP_OBJECT].includes(APPROACHES_OBJECT)) {
   throw new Error(`APPROACHES_OBJECT must differ from the other objects (${APPROACHES_OBJECT})`);
+}
+if ([SNAPSHOT_OBJECT, TOMTOM_SNAPSHOT_OBJECT, ROUTE_MAP_OBJECT, APPROACHES_OBJECT].includes(CAMERA_OBJECT) || CAMERA_OBJECT.startsWith('cameras/')) {
+  throw new Error(`CAMERA_OBJECT must differ from the other objects and sit outside cameras/ (${CAMERA_OBJECT})`);
 }
 if (TOMTOM_SNAPSHOT_OBJECT === SNAPSHOT_OBJECT) {
   throw new Error(`TOMTOM_SNAPSHOT_OBJECT must differ from SNAPSHOT_OBJECT (${SNAPSHOT_OBJECT})`);
@@ -488,13 +504,26 @@ async function runApproaches(observedAt) {
   }
 }
 
+// LinkPulse's camera history (camerarun.js); never throws.
+const runCameras = (observedAt) => runCameraHistory({
+  bucket: storage.bucket(SNAPSHOT_BUCKET),
+  now: observedAt.getTime(),
+  object: CAMERA_OBJECT,
+  ids: CAMERA_IDS,
+  windowMin: CAMERA_WINDOW_MIN,
+  probeMin: CAMERA_PROBE_MIN,
+  copy: CAMERA_COPY,
+  copyBase: `https://storage.googleapis.com/${SNAPSHOT_BUCKET}/`,
+});
+
 http('fetchTravelTimes', async (req, res) => {
   const observedAt = new Date();
   const enabled = PROVIDERS.filter((p) => p.enabled);
   const approachesOn = APPROACHES_ENABLED && TOMTOM_ENABLED && Boolean(TOMTOM_KEY);
-  const [results, approaches] = await Promise.all([
+  const [results, approaches, cameras] = await Promise.all([
     Promise.all(enabled.map((p) => runProvider(p, observedAt))),
     approachesOn ? runApproaches(observedAt) : Promise.resolve(null),
+    CAMERAS_ENABLED ? runCameras(observedAt) : Promise.resolve(null),
   ]);
 
   const providers = {};
@@ -508,7 +537,7 @@ http('fetchTravelTimes', async (req, res) => {
     const { rows, ...rest } = r;
     summary[name] = rest;
   }
-  console.log(JSON.stringify({ observed_at: observedAt.toISOString(), providers: summary, ...(approaches ? { approaches } : {}) }));
+  console.log(JSON.stringify({ observed_at: observedAt.toISOString(), providers: summary, ...(approaches ? { approaches } : {}), ...(cameras ? { cameras } : {}) }));
 
   // 500 if any enabled provider failed to write; the others have still written their rows.
   const failed = results.some((r) => r.error);
@@ -516,5 +545,6 @@ http('fetchTravelTimes', async (req, res) => {
     observed_at_sgt: toSgtParts(observedAt).datetime,
     providers,
     ...(approaches ? { approaches } : {}),
+    ...(cameras ? { cameras } : {}),
   });
 });

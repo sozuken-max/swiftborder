@@ -139,3 +139,14 @@ export async function fetchJson(url, timeoutMs = 30000) {
 // A bearing (degrees clockwise from north) as one of eight compass words: 320 -> "north-west".
 const COMPASS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
 export const compass = (deg) => COMPASS[Math.round((((deg % 360) + 360) % 360) / 45) % 8];
+
+// Epoch ms -> "YYYY-MM-DDTHH:MM:SS", Singapore wall clock (data.gov.sg's date_time).
+export const sgtParam = (ms) => new Date(ms + 8 * 3600000).toISOString().slice(0, 19);
+
+// Runs `fn` over `items`, at most `limit` at a time; resolves when all have settled.
+export async function pool(items, limit, fn) {
+    let next = 0;
+    await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => {
+        while (next < items.length) { const i = next++; try { await fn(items[i]); } catch { /* fn reports its own */ } }
+    }));
+}

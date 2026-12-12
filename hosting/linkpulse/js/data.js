@@ -1,7 +1,7 @@
 // Data layer: fetches the public feeds (read-only) and turns them into one model per
 // crossing and direction. Nothing here writes anywhere.
 import { API, CROSSINGS, DIRS, TUNING, QUEUE_RULE, CHECKPOINT_COUNTRY, CAMERA_HEADING } from './config.js';
-import { parseSgt, fetchJson, mean, polyMeasure } from './util.js';
+import { parseSgt, fetchJson, mean, polyMeasure, sgtParam, pool } from './util.js';
 
 const raw = { traffic: null, routes: null, approaches: null, approachShapes: null, curve: null, baseline: null, cameras: null };
 const status = { loading: true, curve: 'idle', errors: {}, fetchedAt: 0 };
@@ -212,6 +212,87 @@ export function cameras(cKey) {
         .filter(Boolean);
 }
 export const heroCamera = (cKey) => cameras(cKey).find((c) => c.id === CROSSINGS[cKey].hero) || cameras(cKey)[0] || null;
+
+// ── Camera history: the last hour of each camera's frames, for the viewer's playback ─────────────────────────────
+// Three sources, merged by frame time: the fetcher's manifest (API.cameraHistory, written every fetcher run); the
+// feed's grid points since the manifest's newest frame (the fetcher may run only every 20 min), asked the same way
+// the fetcher asks (gmapfetcher cameras.js), so no frame falls between; and the current frame (raw.cameras). With no
+// manifest, the grid points cover the whole hour. A frame is always shown from its LTA link, the same address
+// whichever source found it, so the browser keeps each image once and only new frames are downloaded; the fetcher's
+// copy (if any) stands in when that link fails. Past grid points never change, so they are asked with force-cache.
+const MIN_MS = 60000;
+const hist = { byId: new Map(), copyBase: null, checkedAt: 0, loading: null, asked: new Set(), completeTo: null };
+
+function addFrame(id, t, url, copy = null) {
+    if (!Number.isFinite(t) || typeof url !== 'string' || !/^https:\/\//.test(url)) return;
+    if (!hist.byId.has(id)) hist.byId.set(id, new Map());
+    const m = hist.byId.get(id), had = m.get(t);
+    m.set(t, { t, url, copy: copy || had?.copy || null });
+}
+const feedFrames = (json) => (json?.items?.[0]?.cameras || []).forEach((c) => addFrame(c.camera_id, Date.parse(c.timestamp), c.image));
+
+// Up to when the history is known to be complete: the manifest's newest frame for the camera furthest behind (as
+// gmapfetcher cameras.js askSince), or the end of this page's last sweep in which every ask answered, whichever is
+// later. The live frame alone says nothing about the frames before it, so it does not count. null: nothing yet.
+function manifestSince(man) {
+    let since = null;
+    for (const list of Object.values(man?.cameras || {})) {
+        const t = Date.parse(list?.at?.(-1)?.t);
+        if (Number.isFinite(t) && (since == null || t < since)) since = t;
+    }
+    return since;
+}
+
+// Brings the history up to date (at most once a minute; callers share one load). Never rejects.
+export function loadCameraHistory() {
+    if (hist.loading) return hist.loading;
+    if (Date.now() - hist.checkedAt < MIN_MS) return Promise.resolve();
+    hist.loading = (async () => {
+        const now = Date.now(), win = TUNING.cameraWindowMin * MIN_MS, step = TUNING.cameraProbeMin * MIN_MS;
+        let since = hist.completeTo;
+        try {
+            const man = await fetchJson(API.cameraHistory, 15000);
+            if (man?.version === 1 && man.cameras) {
+                hist.copyBase = typeof man.copy_base === 'string' ? man.copy_base : null;
+                for (const [id, list] of Object.entries(man.cameras)) for (const f of list || []) addFrame(id, Date.parse(f.t), f.url, f.copy);
+                const ms = manifestSince(man);
+                if (ms != null && (since == null || ms > since)) since = ms;
+            }
+        } catch (err) {
+            console.warn('camera history manifest failed:', err);
+        }
+        const floor = Math.max(now - win, since ?? -Infinity);
+        const asks = [];
+        for (let t = Math.floor(now / step) * step; t > floor; t -= step) if (t < now && !hist.asked.has(t)) asks.push(t);
+        feedFrames(raw.cameras);
+        let failed = 0;
+        await pool(asks, 4, async (t) => {
+            try {
+                const res = await fetch(`${API.cameras}?date_time=${sgtParam(t)}`, { cache: 'force-cache' });
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                feedFrames(await res.json());
+                hist.asked.add(t);
+            } catch (err) {
+                failed++;
+                console.warn('camera history ask failed:', sgtParam(t), err);
+            }
+        });
+        if (!failed) hist.completeTo = Math.floor(now / step) * step;
+        hist.checkedAt = Date.now();
+    })().finally(() => { hist.loading = null; });
+    return hist.loading;
+}
+
+// One camera's frames in the last hour, oldest first: [{ t, url, fallback }]. The current frame is always last
+// (from the live feed even before the history loads).
+export function cameraFrames(id) {
+    feedFrames(raw.cameras);
+    const cut = Date.now() - TUNING.cameraWindowMin * MIN_MS;
+    return [...(hist.byId.get(id)?.values() || [])]
+        .filter((f) => f.t >= cut)
+        .sort((a, b) => a.t - b.t)
+        .map((f) => ({ t: f.t, url: f.url, fallback: f.copy && hist.copyBase ? hist.copyBase + f.copy : null }));
+}
 
 // Every route with its geometry measured, for the map and the trip preview.
 export function routeGeometry(cKey, dirKey) {

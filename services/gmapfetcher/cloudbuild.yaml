@@ -50,7 +50,9 @@ steps:
       # TomTom flow-tile calls a run (README, "Approach roads"). CALIBRATION_MODEL_URI: the TomTom -> Google model this
       # service only reads. A retrained latest.json in the public bucket if one has been uploaded (services/tomtomcal,
       # optional, by hand), else the model bundled in models/. "bundled" skips the bucket; "off" shows TomTom's own.
-      - --update-env-vars=GMAPS_ENABLED=true,TOMTOM_ENABLED=true,APPROACHES_ENABLED=true,FETCH_INTERVAL_MIN=20,CALIBRATION_MODEL_URI=gs://swiftborder-public/models/tomtom-to-google/latest.json
+      # CAMERAS_ENABLED: the last hour of LTA camera frames for LinkPulse's viewer (camera-history.json); CAMERA_COPY: a
+      # copy of each frame under cameras/ in the public bucket (README, "Camera history").
+      - --update-env-vars=GMAPS_ENABLED=true,TOMTOM_ENABLED=true,APPROACHES_ENABLED=true,CAMERAS_ENABLED=true,CAMERA_COPY=true,FETCH_INTERVAL_MIN=20,CALIBRATION_MODEL_URI=gs://swiftborder-public/models/tomtom-to-google/latest.json
       - --quiet
 
 substitutions:

@@ -1,7 +1,7 @@
 // Cameras: LTA traffic cameras at each crossing, refreshed every minute while open.
 import { CROSSINGS, TUNING } from './config.js';
-import { cameras, refreshCameras } from './data.js';
-import { esc, ago, clock, compass } from './util.js';
+import { cameras, refreshCameras, cameraFrames, loadCameraHistory } from './data.js';
+import { esc, ago, clock, compass, pool } from './util.js';
 import { icon, openSheet, crossingSwitch } from './ui.js';
 
 let timer = null;
@@ -20,7 +20,7 @@ export function render(root, ctx) {
                 <div class="cam-body"><b>${esc(c.label)}</b><small>CAM ${c.id} · ${ago(c.at)}</small></div>
             </button>`).join('')}</div>`
         : `<section class="card empty"><div class="art">${icon('camera')}</div><h3>No camera images</h3><p>data.gov.sg did not return these cameras just now.</p></section>`}
-        <p class="card-note" style="text-align:center">Images from LTA via data.gov.sg. Some cameras go offline from time to time.</p>`;
+        <p class="card-note" style="text-align:center">Tap a camera to play back its last hour. Images from LTA via data.gov.sg; some cameras go offline from time to time.</p>`;
     root.querySelectorAll('[data-cc]').forEach((b) => b.addEventListener('click', () => ctx.set({ crossing: b.dataset.cc })));
     root.querySelectorAll('[data-cam]').forEach((b) => b.addEventListener('click', () => ctx.viewCamera(b.dataset.cam)));
 }
@@ -35,13 +35,116 @@ export function leave() {
     timer = null;
 }
 
+// The viewer: the camera's current frame at once, then its last hour (data.js cameraFrames) to scrub through or play.
+// The slider starts on the newest frame. Play runs from the oldest (or from where the slider is, if not at the end)
+// and stops on the newest; a frame is shown only once its image has loaded, so playback waits for a slow network
+// rather than skipping. Images load newest first, two at a time: the ones nearest now matter most. A frame whose LTA
+// link fails is shown from the fetcher's copy when there is one; if that fails too, the last good image stays.
+let viewer = null;
+// LTA means its frames for the 5-minute marks (7:00, 7:05 PM) and posts them 15-100 s after; a frame is labelled with
+// the mark before it. Only the label: "ago" and the order use the real time.
+const MARK_MS = 5 * 60000;
+const markClock = (t) => clock(Math.floor(t / MARK_MS) * MARK_MS);
+
 export function viewCamera(id) {
     const cam = [...cameras('woodlands'), ...cameras('tuas')].find((c) => c.id === id);
     if (!cam) return;
+    const looking = cam.heading == null ? '' : `Looking ${compass(cam.heading)}. `;
     openSheet({
         kicker: `${CROSSINGS[cam.cKey].name} · CAM ${cam.id}`,
         title: cam.label,
-        html: `<div class="viewer"><img src="${esc(cam.image)}" alt="LTA camera ${cam.id}"></div>
-            <p class="card-note" style="margin-top:10px">${cam.heading == null ? '' : `Looking ${compass(cam.heading)}. `}Captured ${clock(cam.at)} (${ago(cam.at)}). LTA traffic camera via data.gov.sg.</p>`,
+        html: `<div class="viewer">
+                <div class="viewer-frame"><img data-frame src="${esc(cam.image)}" alt="LTA camera ${cam.id}, ${esc(cam.label)}"><span class="viewer-stamp" data-stamp>${markClock(cam.at)}</span></div>
+                <div class="scrub" data-scrub>
+                    <button type="button" class="scrub-play" data-play aria-label="Play the last hour" disabled>${icon('play')}</button>
+                    <div class="scrub-track">
+                        <input type="range" class="scrub-range" data-range min="0" max="0" value="0" step="1" aria-label="Frame" disabled>
+                        <div class="scrub-ends"><span data-first>Loading the last hour…</span><span data-last></span></div>
+                    </div>
+                </div>
+            </div>
+            <p class="card-note" style="margin-top:10px" data-note>${looking}Captured ${markClock(cam.at)} (${ago(cam.at)}). LTA traffic camera via data.gov.sg.</p>`,
+        onMount: (body) => mountViewer(body, cam, looking),
+        close: stopViewer,
+    });
+}
+
+function stopViewer() {
+    if (!viewer) return;
+    clearTimeout(viewer.timer);
+    viewer.closed = true;
+    viewer = null;
+}
+
+function mountViewer(body, cam, looking) {
+    stopViewer();
+    const v = viewer = { frames: [], i: 0, playing: false, timer: 0, closed: false, loaded: new Map() };
+    const $ = (sel) => body.querySelector(sel);
+    const img = $('[data-frame]'), stamp = $('[data-stamp]'), range = $('[data-range]'), play = $('[data-play]');
+    const note = $('[data-note]'), first = $('[data-first]'), last = $('[data-last]'), scrub = $('[data-scrub]');
+
+    // The address that works for a frame (its LTA link, else the copy), once loaded; null while loading or if both fail.
+    const load = (f) => {
+        if (v.loaded.has(f.t)) return v.loaded.get(f.t);
+        const p = new Promise((resolve) => {
+            const tryUrl = (url, next) => { const im = new Image(); im.onload = () => resolve(url); im.onerror = () => (next ? tryUrl(next, null) : resolve(null)); im.src = url; };
+            tryUrl(f.url, f.fallback);
+        });
+        v.loaded.set(f.t, p);
+        return p;
+    };
+    const show = async (i) => {
+        const f = v.frames[i];
+        if (!f) return;
+        v.i = i;
+        range.value = String(i);
+        stamp.textContent = markClock(f.t);
+        const isLast = i === v.frames.length - 1;
+        stamp.classList.toggle('now', isLast);
+        range.setAttribute('aria-valuetext', `${markClock(f.t)}, ${ago(f.t)}`);
+        note.textContent = `${looking}Captured ${markClock(f.t)} (${ago(f.t)}). LTA traffic camera via data.gov.sg.`;
+        const url = await load(f);
+        if (v.closed || v.i !== i) return;
+        if (url) img.src = url; // both addresses failed: the last good image stays
+    };
+    const setPlaying = (on) => {
+        v.playing = on;
+        clearTimeout(v.timer);
+        play.innerHTML = icon(on ? 'pause' : 'play');
+        play.setAttribute('aria-label', on ? 'Pause' : 'Play the last hour');
+        if (on) step();
+    };
+    // Waits for the next frame's image, then holds each frame TUNING.cameraFrameMs; stops on the newest.
+    const step = async () => {
+        if (!v.playing || v.closed) return;
+        if (v.i >= v.frames.length - 1) { setPlaying(false); return; }
+        const next = v.i + 1;
+        await load(v.frames[next]);
+        if (!v.playing || v.closed) return;
+        show(next);
+        v.timer = setTimeout(step, TUNING.cameraFrameMs);
+    };
+
+    play.addEventListener('click', () => {
+        if (v.playing) { setPlaying(false); return; }
+        if (v.i >= v.frames.length - 1) show(0);
+        setPlaying(true);
+    });
+    range.addEventListener('input', () => { setPlaying(false); show(Number(range.value)); });
+
+    loadCameraHistory().then(() => {
+        if (v.closed) return;
+        v.frames = cameraFrames(cam.id);
+        const n = v.frames.length;
+        if (n < 2) { scrub.hidden = true; return; }
+        range.max = String(n - 1);
+        range.disabled = false;
+        play.disabled = false;
+        first.textContent = markClock(v.frames[0].t);
+        last.textContent = 'Now';
+        show(n - 1);
+        // Newest first, two at a time, while the viewer is open.
+        const order = v.frames.map((_, k) => n - 1 - k);
+        pool(order, 2, (k) => (v.closed ? null : load(v.frames[k])));
     });
 }
