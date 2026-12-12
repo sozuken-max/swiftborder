@@ -43,7 +43,6 @@
         header .wrap { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; padding-top: 14px; padding-bottom: 14px; }
         h1 { font: 700 20px var(--font-heading); margin: 0; }
         h1 span { color: var(--accent); }
-        .sub { color: var(--ink-2); font-size: 13px; }
         h2 { font: 600 16px var(--font-heading); margin: 0 0 2px; }
         .card { background: var(--surface); border: 1px solid var(--hairline); border-radius: 12px; padding: 16px 18px; margin-top: 16px; }
         .card-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
@@ -86,9 +85,13 @@
         .plot { position: relative; }
         .plot svg { display: block; width: 100%; overflow: visible; }
         .plot text { fill: var(--ink-2); font-size: 11px; font-variant-numeric: tabular-nums; }
+        /* No focus ring on the chart's hit area: the crosshair and tooltip show where focus is. Vertical swipes
+           still scroll the page; horizontal drags move the crosshair. */
+        .plot svg rect:focus, .plot svg:focus { outline: none; }
+        .plot .hit { touch-action: pan-y; }
         .tip {
             position: absolute; pointer-events: none; background: #0b1220; border: 1px solid #33425a; border-radius: 8px;
-            padding: 7px 9px; font-size: 12px; min-width: 150px; box-shadow: 0 6px 20px rgba(0,0,0,.45); z-index: 5; display: none;
+            padding: 7px 9px; font-size: 12px; min-width: 150px; max-width: calc(100vw - 12px); box-shadow: 0 6px 20px rgba(0,0,0,.45); z-index: 5; display: none;
         }
         .tip .t { color: var(--ink-2); margin-bottom: 4px; }
         .tip .r { display: flex; align-items: center; gap: 7px; white-space: nowrap; }
@@ -109,16 +112,35 @@
         .scroll { max-height: 420px; overflow: auto; }
         .warn { color: var(--warn); }
         .empty-note { color: var(--ink-2); padding: 18px 0; }
-        footer { color: var(--ink-2); font-size: 12px; padding: 18px 0 40px; }
+        main { padding-bottom: 40px; }
         th .sub-h { display: block; font-weight: 400; font-size: 11px; }
-        header .lock { margin-left: auto; }
+        header .actions { margin-left: auto; display: flex; gap: 8px; }
+        dialog.about {
+            background: var(--surface); color: var(--ink); border: 1px solid var(--hairline); border-radius: 12px; padding: 0;
+            width: min(640px, calc(100vw - 24px)); max-height: 85vh;
+        }
+        dialog.about::backdrop { background: rgba(4, 7, 13, .8); }
+        dialog.about > div { padding: 18px 20px; }
+        dialog.about .about-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+        dialog.about h3 { font: 600 14px var(--font-heading); margin: 16px 0 4px; }
+        dialog.about p, dialog.about li { color: var(--ink-2); font-size: 13px; margin: 0 0 6px; }
+        dialog.about ul { padding-left: 18px; margin: 0; }
+        dialog.about code, dialog.about b { color: var(--ink); }
         .gate { position: fixed; inset: 0; background: rgba(4, 7, 13, .92); display: flex; align-items: center; justify-content: center; z-index: 50; }
         .gate[hidden] { display: none; }
         .gate form { background: var(--surface); border: 1px solid var(--hairline); border-radius: 12px; padding: 22px; width: min(360px, 92vw); display: flex; flex-direction: column; gap: 12px; }
         .gate input { background: var(--surface-2); color: var(--ink); border: 1px solid var(--hairline); border-radius: 8px; padding: 9px 10px; font: inherit; }
         .gate .err { color: #ff8a8a; font-size: 13px; min-height: 18px; }
         body.locked main { visibility: hidden; }
-        footer code, .muted code { color: var(--ink); }
+        .muted code { color: var(--ink); }
+        @media (max-width: 640px) {
+            .wrap { padding: 0 12px; }
+            header .wrap { padding-top: 10px; padding-bottom: 10px; align-items: center; }
+            h1 { font-size: 17px; }
+            .filters { gap: 10px 14px; padding-top: 12px; }
+            .card { padding: 12px; margin-top: 12px; border-radius: 10px; }
+            .multiples { grid-template-columns: 1fr 1fr; gap: 12px 10px; }
+        }
     </style>
 </head>
 
@@ -126,8 +148,10 @@
     <header>
         <div class="wrap">
             <h1>Swift<span>Border</span> · Backend data</h1>
-            <div class="sub">Travel times from BigQuery <code>causeway.travel_times</code> (Google) and <code>causeway.travel_times_tomtom</code> (TomTom raw, and its calibrated column), by SGT time of day.</div>
-            <button class="btn lock" id="lock" type="button">Lock</button>
+            <div class="actions">
+                <button class="btn" id="about-open" type="button" title="What the charts and numbers mean">About</button>
+                <button class="btn" id="lock" type="button">Lock</button>
+            </div>
         </div>
     </header>
 
@@ -213,8 +237,10 @@
                 <select id="compare"><option value="">None</option></select>
             </div>
             <div class="f">
-                <span class="lbl">&nbsp;</span>
-                <label class="check"><input type="checkbox" id="spread" checked> Show 25–75% spread</label>
+                <div class="row">
+                    <label class="check"><input type="checkbox" id="spread" checked> Show 25–75% spread</label>
+                    <button class="btn" id="reset" type="button" title="Back to the default filters and the last 4 weeks">Reset filters</button>
+                </div>
             </div>
         </div>
         <div class="status" id="status" role="status"></div>
@@ -238,10 +264,7 @@
 
         <section class="card">
             <div class="card-head">
-                <div>
-                    <h2>Same weekday across weeks</h2>
-                    <div class="muted">Each panel averages that weekday over the selected range (the Days filter does not apply). Shared minutes scale.</div>
-                </div>
+                <h2>Same weekday across weeks</h2>
                 <div class="legend" id="dow-legend"></div>
             </div>
             <div class="multiples plot" id="dow"></div>
@@ -249,10 +272,7 @@
 
         <section class="card">
             <div class="card-head">
-                <div>
-                    <h2>Every day</h2>
-                    <div class="muted">One row per day, newest at the top. Dark grey cells have no real reading.</div>
-                </div>
+                <h2>Every day</h2>
                 <div class="row">
                     <label class="muted" for="heat-series">Series</label>
                     <select id="heat-series"></select>
@@ -263,24 +283,49 @@
 
         <section class="card">
             <div class="card-head">
-                <div>
-                    <h2>Data health by day</h2>
-                    <div class="muted">Rows in BigQuery per day: <b>real</b> readings (averaged above) · carried-forward copies · TomTom <code>OFF_ROUTE</code> detours · failed calls. Only real readings are plotted.</div>
-                </div>
+                <h2>Data health by day</h2>
             </div>
             <div class="scroll"><table id="health"></table></div>
         </section>
 
-        <footer>
-            Route travel times (<code>duration_in_traffic_sec</code>) from Google Maps or TomTom, not measured crossing times. Google covers
-            Woodlands only; Tuas is TomTom only (logged from 7 Dec 2026). Google and TomTom are not interchangeable, so compare Woodlands with
-            Tuas on TomTom. <b>TomTom calibrated</b> is the TomTom -&gt; Google model's estimate of the Google time, stored by the fetcher
-            beside each raw Woodlands reading from the day the column was added (no backfill); raw TomTom is unchanged. The "vs Google"
-            column compares a TomTom series with Google over the 10-minute slots where both have a reading. Each value is the mean of real
-            readings in that slot; carried-forward copies are excluded. A data view, not a forecast or an error metric. Source:
-            <code>forecast-api ?history=daily</code>.
-        </footer>
     </main>
+
+    <!-- Everything that explains the data lives here, so the page itself is filters and charts. -->
+    <dialog class="about" id="about" aria-labelledby="about-h">
+        <div>
+            <div class="about-head">
+                <h2 id="about-h">About this data</h2>
+                <button class="btn" id="about-close" type="button">Close</button>
+            </div>
+            <h3>Source</h3>
+            <p>Route travel times (<code>duration_in_traffic_sec</code>) from Google Maps or TomTom, not measured crossing times, read from
+                BigQuery <code>causeway.travel_times</code> (Google) and <code>causeway.travel_times_tomtom</code> (TomTom raw, and its
+                calibrated column) through <code>forecast-api ?history=daily</code>, by SGT time of day. A data view, not a forecast or an error metric.</p>
+            <ul>
+                <li>Google covers Woodlands only; Tuas is TomTom only (logged from 7 Dec 2026). Google and TomTom are not interchangeable, so compare Woodlands with Tuas on TomTom.</li>
+                <li><b>TomTom calibrated</b> is the TomTom -&gt; Google model's estimate of the Google time, stored by the fetcher beside each raw
+                    Woodlands reading from the day the column was added (no backfill). Raw TomTom is unchanged.</li>
+                <li>Each value is the mean of the real readings in that time slot. Carried-forward copies are left out.</li>
+            </ul>
+            <h3>Average day</h3>
+            <ul>
+                <li>Line: the mean over the chosen days. Band: the middle half of days (25–75%). Dashed: the day picked in "Overlay a day".</li>
+                <li>Table: <b>Peak</b> and <b>Lowest</b> are the highest and lowest slot of the average day. <b>vs Google</b> compares a TomTom
+                    series with Google on the same route: mean |difference| in minutes, the mean difference (bias) in brackets, and the number
+                    of 10-minute slots where both have a reading.</li>
+            </ul>
+            <h3>Same weekday across weeks</h3>
+            <p>Each panel averages that weekday over the whole date range; the Days filter does not apply. All panels share one minutes scale.</p>
+            <h3>Every day</h3>
+            <p>One row per day, newest at the top, for the series picked. Dark grey cells have no real reading.</p>
+            <h3>Data health by day</h3>
+            <p>Rows in BigQuery per day: <b>real</b> readings (the only ones plotted) · carried-forward copies · TomTom <code>OFF_ROUTE</code>
+                detours · failed calls. ⚠ marks a day with no real reading but some detours or failures.</p>
+            <h3>Filters</h3>
+            <p>Your filters are kept in the address bar (a refresh or a shared link shows the same view) and in this browser for your next visit.
+                A range preset such as "4 wk" stays "the last 4 weeks"; dates you type stay fixed. The password is kept in this tab only.</p>
+        </div>
+    </dialog>
 
     <script>
     'use strict';
@@ -312,8 +357,10 @@
         const state = {
             data: null,
             crossings: new Set(['woodlands', 'tuas']),
-            direction: ['SG_TO_MY', 'MY_TO_SG'].includes(params.get('dir')) ? params.get('dir') : 'SG_TO_MY',
+            direction: 'SG_TO_MY',
             wsources: new Set(['gmaps', 'tomtom', 'tomtom_cal']),
+            // { days: n } = the last n days ending today (moves with the calendar), or { from, to } = fixed days.
+            range: { days: 28 },
         };
 
         // ── dates (all date strings are SGT calendar days, YYYY-MM-DD) ─────────────────
@@ -426,13 +473,28 @@
             return t;
         }
 
-        // Line chart over one SGT day. lines: [{label, color, values, lo, hi, dash, n}]
+        // Hours between x-axis time labels: 3 when there is room, else 6, else 12 (00:00, 12:00, 24:00).
+        const xTickHours = (iw) => (iw >= 420 ? 3 : iw >= 200 ? 6 : 12);
+        // Beside the pointer (right, or left near the edge), then kept inside the screen.
+        function placeTip(tip, host, px, top, W) {
+            tip.style.display = 'block';
+            const tw = tip.offsetWidth;
+            let left = px + 14 + tw > W ? px - tw - 14 : px + 14;
+            const hl = host.getBoundingClientRect().left;
+            left = Math.max(6 - hl, Math.min(document.documentElement.clientWidth - 6 - hl - tw, left));
+            tip.style.left = `${left}px`;
+            tip.style.top = `${top}px`;
+        }
+
+        // Line chart over one SGT day. lines: [{label, short, color, values, lo, hi, dash, n}]
         function lineChart(host, opts) {
             const { lines, binM, height, compact, labels } = opts;
             const { yMin, yMax, step: yStep } = opts.scale;
             host.textContent = '';
-            const W = Math.max(260, host.clientWidth);
-            const m = { t: compact ? 8 : 20, r: labels ? 215 : 8, b: 22, l: 34 };
+            const W = Math.max(150, host.clientWidth);
+            // End-of-line labels need 215 px; on a phone the legend above names the lines instead.
+            const endLabels = labels && W >= 640;
+            const m = { t: compact ? 8 : 20, r: endLabels ? 215 : 10, b: 22, l: 34 };
             const H = height;
             const iw = W - m.l - m.r, ih = H - m.t - m.b;
             const nSlots = 1440 / binM;
@@ -446,8 +508,8 @@
                 svgText(svg, m.l - 6, y(v) + 3.5, String(v), { 'text-anchor': 'end' });
             }
             if (!compact) svgText(svg, m.l - 6, m.t - 10, 'min', { 'text-anchor': 'end' });
-            // x ticks every 3 h (6 h when compact)
-            const every = compact ? 6 : 3;
+            // x ticks every 3, 6 or 12 h, whatever fits the width
+            const every = xTickHours(iw);
             for (let h = 0; h <= 24; h += every) {
                 const px = m.l + (h / 24) * iw;
                 el('line', { x1: px, x2: px, y1: m.t + ih, y2: m.t + ih + 4, stroke: 'var(--axis)' }, svg);
@@ -490,7 +552,7 @@
             }
 
             // direct labels at the right end of each solid line, nudged apart
-            if (labels) {
+            if (endLabels) {
                 const ends = [];
                 for (const ln of lines) {
                     if (ln.dash) continue;
@@ -512,7 +574,7 @@
             // hover: crosshair snaps to the nearest slot; one tooltip lists every line
             const cross = el('line', { y1: m.t, y2: m.t + ih, stroke: '#8796ad', 'stroke-width': 1, visibility: 'hidden' }, svg);
             const dots = lines.map((ln) => el('circle', { r: 4, fill: ln.color, stroke: 'var(--surface)', 'stroke-width': 2, visibility: 'hidden' }, svg));
-            const hit = el('rect', { x: m.l, y: m.t, width: iw, height: ih, fill: 'transparent', tabindex: 0 }, svg);
+            const hit = el('rect', { class: 'hit', x: m.l, y: m.t, width: iw, height: ih, fill: 'transparent', tabindex: 0 }, svg);
             const tip = document.createElement('div');
             tip.className = 'tip';
             host.appendChild(tip);
@@ -536,14 +598,11 @@
                     b.textContent = fmtMin(v);
                     const s = document.createElement('span');
                     s.className = 'n';
-                    s.textContent = ln.label + (ln.n && ln.n[j] != null ? ` (${ln.n[j]} d)` : '');
+                    s.textContent = (ln.short || ln.label) + (ln.n && ln.n[j] != null ? ` (${ln.n[j]} d)` : '');
                     r.append(k, b, s);
                     tip.appendChild(r);
                 });
-                tip.style.display = 'block';
-                const px = x(j), tw = tip.offsetWidth;
-                tip.style.left = `${px + 14 + tw > W ? px - tw - 14 : px + 14}px`;
-                tip.style.top = `${m.t + 4}px`;
+                placeTip(tip, host, x(j), m.t + 4, W);
             };
             const hide = () => {
                 tip.style.display = 'none';
@@ -551,13 +610,17 @@
                 dots.forEach((d) => d.setAttribute('visibility', 'hidden'));
             };
             let focusJ = Math.floor(nSlots / 2);
-            hit.addEventListener('pointermove', (ev) => {
+            // pointerdown as well as move, so a tap on a phone shows the slot under the finger (focus follows it).
+            const at = (ev) => {
                 const r = svg.getBoundingClientRect();
                 const px = ((ev.clientX - r.left) / r.width) * W;
                 focusJ = Math.min(nSlots - 1, Math.max(0, Math.floor(((px - m.l) / iw) * nSlots)));
                 show(focusJ);
-            });
-            hit.addEventListener('pointerleave', hide);
+            };
+            hit.addEventListener('pointerdown', at);
+            hit.addEventListener('pointermove', at);
+            // A finger "leaves" as it lifts: keep the tooltip until focus moves (a tap elsewhere).
+            hit.addEventListener('pointerleave', (ev) => { if (ev.pointerType === 'mouse') hide(); });
             hit.addEventListener('focus', () => show(focusJ));
             hit.addEventListener('blur', hide);
             hit.addEventListener('keydown', (ev) => {
@@ -602,20 +665,21 @@
                 let cmp = null;
                 if (compare && s && s.days[compare]) {
                     cmp = resample(s.days[compare], k);
-                    lines.push({ label: `${label} · ${fmtDay(compare)}`, color: e.color, values: cmp, dash: true });
+                    lines.push({ label: `${label} · ${fmtDay(compare)}`, short: `${shortLabel(e)} · ${fmtDay(compare)}`, color: e.color, values: cmp, dash: true });
                 }
                 rows.push({ e, label, agg, cmp });
             }
             const all = lines.flatMap((l) => [...l.values, ...(l.lo || []), ...(l.hi || [])]).filter((v) => v != null);
-            const scale = yScale(all, false);
+            const narrow = host.clientWidth < 640;
+            const scale = yScale(all, narrow);
             const f = $('dayfilter');
             $('avg-sub').textContent = state.data
-                ? `${DIR_LABEL[state.direction]} · ${f.options[f.selectedIndex].text}, ${fmtDay(state.data.from)} – ${fmtDay(state.data.to)} · ${binMin()}-minute slots · line = mean, band = middle half of days`
+                ? `${DIR_LABEL[state.direction]} · ${f.options[f.selectedIndex].text} · ${fmtDay(state.data.from)} – ${fmtDay(state.data.to)} · ${binMin()} min`
                 : '';
             if (!ents.length) { host.innerHTML = '<div class="empty-note">Pick at least one crossing and source.</div>'; }
-            else lineChart(host, { lines, binM: binMin(), scale, height: 340, labels: true, aria: 'Average travel time by time of day' });
+            else lineChart(host, { lines, binM: binMin(), scale, height: narrow ? 260 : 340, labels: true, aria: 'Average travel time by time of day' });
 
-            const items = ents.map((e) => ({ label: fullLabel(e), color: e.color }));
+            const items = ents.map((e) => ({ label: shortLabel(e), color: e.color }));
             if ($('spread').checked) items.push({ label: '25–75% of days', color: '#94a3b8', kind: 'band' });
             if (compare) items.push({ label: fmtDay(compare), color: '#94a3b8', kind: 'dash' });
             legend($('avg-legend'), items);
@@ -633,7 +697,7 @@
             const t = $('summary');
             t.textContent = '';
             const head = t.createTHead().insertRow();
-            const cols = ['Series', 'Source', 'Days with data', 'Mean of day', 'Peak (min)', 'Lowest (min)', 'vs Google: mean |diff| (bias), slots'];
+            const cols = ['Series', 'Days', 'Mean', 'Peak (min)', 'Lowest (min)', 'vs Google'];
             if (compare) cols.push(`${fmtDay(compare)} mean`);
             for (const c of cols) { const th = document.createElement('th'); th.textContent = c; head.appendChild(th); }
             const body = t.createTBody();
@@ -645,17 +709,16 @@
                 const key = document.createElement('span');
                 key.className = 'key';
                 key.style.borderColor = e.color;
-                c0.append(key, document.createTextNode(e.label));
-                tr.insertCell().textContent = providerName(e);
+                c0.append(key, document.createTextNode(shortLabel(e)));
                 const nd = tr.insertCell();
                 nd.textContent = String(agg.nDays);
-                if (!agg.nDays) { nd.className = 'warn'; nd.textContent = '⚠ 0 — no readings in range'; }
+                if (!agg.nDays) { nd.className = 'warn'; nd.textContent = '⚠ 0'; nd.title = 'No readings in range'; }
                 tr.insertCell().textContent = vals.length ? fmtMin(mean(vals)) : '–';
                 tr.insertCell().textContent = peakOf(agg.mean, k, (a, b) => a > b);
                 tr.insertCell().textContent = peakOf(agg.mean, k, (a, b) => a < b);
                 const vg = vsGoogle(e, filteredDays());
                 tr.insertCell().textContent = !vg ? '–'
-                    : vg.n ? `${vg.mae.toFixed(1)} min (${vg.bias >= 0 ? '+' : '−'}${Math.abs(vg.bias).toFixed(1)}), ${vg.n.toLocaleString()}`
+                    : vg.n ? `${vg.mae.toFixed(1)} min (${vg.bias >= 0 ? '+' : '−'}${Math.abs(vg.bias).toFixed(1)}), ${vg.n.toLocaleString()} slots`
                     : 'no shared slots';
                 if (compare) {
                     const cv = cmp ? cmp.filter((v) => v != null) : [];
@@ -674,7 +737,7 @@
                 const these = days.filter((x) => dow(x) === d);
                 const lines = ents.map((e) => {
                     const agg = aggregate(seriesFor(e), these, k);
-                    return { label: fullLabel(e), color: e.color, values: agg.mean, n: agg.n, nDays: agg.nDays };
+                    return { label: fullLabel(e), short: shortLabel(e), color: e.color, values: agg.mean, n: agg.n, nDays: agg.nDays };
                 });
                 return { d, lines };
             });
@@ -694,12 +757,13 @@
                 host.appendChild(box);
                 if (ents.length) lineChart(plot, { lines: p.lines, binM: binMin(), scale, height: 150, compact: true, aria: `Average ${DOW[p.d]} travel time` });
             }
-            legend($('dow-legend'), ents.map((e) => ({ label: fullLabel(e), color: e.color })));
+            legend($('dow-legend'), ents.map((e) => ({ label: shortLabel(e), color: e.color })));
         }
 
         function renderHeatSelect() {
             const sel = $('heat-series');
-            const prev = sel.value;
+            const prev = pending.heat || sel.value;
+            pending.heat = '';
             sel.textContent = '';
             for (const e of selected()) {
                 const o = document.createElement('option');
@@ -710,6 +774,7 @@
             if ([...sel.options].some((o) => o.value === prev)) sel.value = prev;
         }
 
+        let heatOff = null;
         function renderHeat() {
             const host = $('heat');
             host.textContent = '';
@@ -728,7 +793,7 @@
                 return HEAT_RAMP[Math.round(t)];
             };
             const W = Math.max(320, host.clientWidth);
-            const m = { t: 30, r: 8, b: 22, l: 92 };
+            const m = { t: 30, r: 8, b: 22, l: 74 };
             const iw = W - m.l - m.r;
             const rowH = Math.max(4, Math.min(18, Math.floor(560 / days.length)));
             const H = m.t + days.length * rowH + m.b;
@@ -753,7 +818,7 @@
                 }
                 if (r % labelEvery === 0) svgText(svg, m.l - 6, yy + rowH / 2 + 3.5, fmtDay(d), { 'text-anchor': 'end' });
             });
-            for (let h = 0; h <= 24; h += 3) {
+            for (let h = 0, every = xTickHours(iw); h <= 24; h += every) {
                 const px = m.l + (h / 24) * iw;
                 svgText(svg, px, H - 6, h === 24 ? '24:00' : hhmm(h * 60), { 'text-anchor': h === 0 ? 'start' : h === 24 ? 'end' : 'middle' });
             }
@@ -761,11 +826,13 @@
             const tip = document.createElement('div');
             tip.className = 'tip';
             host.appendChild(tip);
-            svg.addEventListener('pointermove', (ev) => {
+            svg.classList.add('hit');
+            const hideTip = () => { tip.style.display = 'none'; outline.setAttribute('visibility', 'hidden'); };
+            const move = (ev) => {
                 const rr = svg.getBoundingClientRect();
                 const px = ((ev.clientX - rr.left) / rr.width) * W, py = ((ev.clientY - rr.top) / rr.height) * H;
                 const j = Math.floor((px - m.l) / cw), r = Math.floor((py - m.t) / rowH);
-                if (j < 0 || j >= nSlots || r < 0 || r >= days.length) { tip.style.display = 'none'; outline.setAttribute('visibility', 'hidden'); return; }
+                if (j < 0 || j >= nSlots || r < 0 || r >= days.length) { hideTip(); return; }
                 const v = grid[r] ? grid[r][j] : null;
                 outline.setAttribute('x', m.l + j * cw); outline.setAttribute('y', m.t + r * rowH);
                 outline.setAttribute('width', cw); outline.setAttribute('height', rowH); outline.setAttribute('visibility', 'visible');
@@ -782,12 +849,15 @@
                 sp.textContent = fullLabel(e);
                 rw.append(b, sp);
                 tip.append(t, rw);
-                tip.style.display = 'block';
-                const cx = m.l + j * cw, tw = tip.offsetWidth;
-                tip.style.left = `${cx + 16 + tw > W ? cx - tw - 10 : cx + 16}px`;
-                tip.style.top = `${Math.max(0, m.t + r * rowH - 50)}px`;
-            });
-            svg.addEventListener('pointerleave', () => { tip.style.display = 'none'; outline.setAttribute('visibility', 'hidden'); });
+                placeTip(tip, host, m.l + j * cw, Math.max(0, m.t + r * rowH - 50), W);
+            };
+            svg.addEventListener('pointerdown', move);
+            svg.addEventListener('pointermove', move);
+            svg.addEventListener('pointerleave', (ev) => { if (ev.pointerType === 'mouse') hideTip(); });
+            // After a tap the tooltip stays until the next tap outside the heatmap.
+            if (heatOff) heatOff.abort();
+            heatOff = new AbortController();
+            document.addEventListener('pointerdown', (ev) => { if (!svg.contains(ev.target)) hideTip(); }, { signal: heatOff.signal });
         }
 
         function renderHealth() {
@@ -806,8 +876,8 @@
                 key.style.borderColor = e.color;
                 const sub = document.createElement('span');
                 sub.className = 'sub-h';
-                sub.textContent = `${providerName(e)} · real · carried · off-route · failed`;
-                th.append(key, document.createTextNode(e.label), sub);
+                sub.textContent = 'real · carried · off-route · failed';
+                th.append(key, document.createTextNode(shortLabel(e)), sub);
                 head.appendChild(th);
             }
             const body = t.createTBody();
@@ -827,7 +897,8 @@
 
         function renderCompareOptions() {
             const sel = $('compare');
-            const prev = sel.value;
+            const prev = pending.overlay || sel.value;
+            pending.overlay = '';
             sel.textContent = '';
             const none = document.createElement('option');
             none.value = '';
@@ -892,12 +963,18 @@
             $('gate-err').textContent = 'Checking…';
             load();
         });
+        $('about-open').addEventListener('click', () => $('about').showModal());
+        $('about-close').addEventListener('click', () => $('about').close());
+        $('about').addEventListener('click', (ev) => { if (ev.target === $('about')) $('about').close(); });
         $('lock').addEventListener('click', () => { lock(); for (const id of ['avg-plot', 'dow', 'heat', 'summary', 'health']) $(id).textContent = ''; });
 
         let inflight = 0;
         async function load() {
             if (!password()) { lock(); return; }
             const from = $('from').value, to = $('to').value;
+            // A preset ("4 wk") stays "the last 4 weeks" on later visits; dates typed by hand stay fixed.
+            const n = state.range.days;
+            const range = n && to === sgtToday() && from === addDays(to, -(n - 1)) ? { days: n } : { from, to };
             const id = ++inflight;
             const status = $('status');
             status.className = 'status';
@@ -930,11 +1007,10 @@
                 const calNote = body.calibrated_available === false
                     ? ' TomTom calibrated: not in BigQuery yet (the calibrated_sec column has not been added), so that series is empty.' : '';
                 status.textContent = `${total.toLocaleString()} real readings, ${fmtDay(body.from)} – ${fmtDay(body.to)}. Generated ${new Date(body.generated_at).toLocaleString('en-SG', { timeZone: 'Asia/Singapore' })} SGT.${calNote}`;
-                const p = new URLSearchParams(location.search);
-                p.set('from', body.from); p.set('to', body.to); p.set('dir', state.direction);
-                history.replaceState(null, '', `${location.pathname}?${p}`);
+                state.range = range;
                 renderCompareOptions();
                 renderAll();
+                saveSettings();
             } catch (err) {
                 if (id !== inflight) return;
                 status.className = 'status err';
@@ -942,6 +1018,87 @@
             } finally {
                 if (id === inflight) document.body.classList.remove('loading');
             }
+        }
+
+        // ── remembered filters ────────────────────────────────────────────────────────
+        // Every filter is written to the address bar (a refresh or a shared link shows the same view) and to
+        // localStorage (the next visit starts where you left off). Not the password: that stays in sessionStorage.
+        const SETTINGS_KEY = 'swiftborder-backend-filters';
+        const SETTING_KEYS = ['dir', 'crossing', 'wsource', 'days', 'bin', 'overlay', 'spread', 'heat', 'range', 'from', 'to'];
+        const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+        const optionValues = (id) => [...$(id).options].map((o) => o.value);
+        const chipValues = (id) => [...$(id).querySelectorAll('button')].map((b) => b.dataset.v);
+        // Missing keys fall back to the defaults; unknown values are ignored.
+        function readSettings(p) {
+            const list = (key, allowed) => (p.has(key) ? p.get(key).split(',').filter((v) => allowed.includes(v)) : allowed);
+            const one = (key, allowed, dflt) => (allowed.includes(p.get(key)) ? p.get(key) : dflt);
+            const today = sgtToday();
+            let range = { days: 28 };
+            const n = Number(p.get('range'));
+            if (Number.isInteger(n) && n >= 1 && n <= 120) range = { days: n };
+            else if (ISO_DAY.test(p.get('to') || '') || ISO_DAY.test(p.get('from') || '')) {
+                const to = ISO_DAY.test(p.get('to') || '') && p.get('to') <= today ? p.get('to') : today;
+                const from = ISO_DAY.test(p.get('from') || '') && p.get('from') <= to ? p.get('from') : addDays(to, -27);
+                range = { from, to };
+            }
+            return {
+                dir: one('dir', ['SG_TO_MY', 'MY_TO_SG'], 'SG_TO_MY'),
+                crossing: list('crossing', chipValues('crossings')),
+                wsource: list('wsource', chipValues('wsource')),
+                days: one('days', optionValues('dayfilter'), 'all'),
+                bin: one('bin', optionValues('bin'), '20'),
+                overlay: ISO_DAY.test(p.get('overlay') || '') ? p.get('overlay') : '',
+                spread: p.get('spread') !== '0',
+                heat: ENTITIES.some((e) => e.id === p.get('heat')) ? p.get('heat') : '',
+                range,
+            };
+        }
+        // The overlay day and heatmap series only have options once data is loaded, so they wait here.
+        const pending = { overlay: '', heat: '' };
+        function applySettings(s) {
+            state.direction = s.dir;
+            for (const x of $('directions').querySelectorAll('button')) x.setAttribute('aria-pressed', String(x.dataset.v === state.direction));
+            for (const [groupId, set, values] of [['crossings', state.crossings, s.crossing], ['wsource', state.wsources, s.wsource]]) {
+                set.clear();
+                for (const v of values) set.add(v);
+                for (const b of $(groupId).querySelectorAll('button')) b.setAttribute('aria-pressed', String(set.has(b.dataset.v)));
+            }
+            $('dayfilter').value = s.days;
+            $('bin').value = s.bin;
+            $('spread').checked = s.spread;
+            pending.overlay = s.overlay;
+            pending.heat = s.heat;
+            // Cleared here; renderCompareOptions and renderHeatSelect pick the pending values up.
+            $('compare').value = '';
+            $('heat-series').value = '';
+            state.range = s.range;
+            showRange();
+        }
+        function showRange() {
+            const r = state.range;
+            $('to').value = r.days ? sgtToday() : r.to;
+            $('from').value = r.days ? addDays(sgtToday(), -(r.days - 1)) : r.from;
+        }
+        function saveSettings() {
+            const s = new URLSearchParams();
+            s.set('dir', state.direction);
+            s.set('crossing', [...state.crossings].join(','));
+            s.set('wsource', [...state.wsources].join(','));
+            s.set('days', $('dayfilter').value);
+            s.set('bin', $('bin').value);
+            const overlay = pending.overlay || $('compare').value;
+            if (overlay) s.set('overlay', overlay);
+            if (!$('spread').checked) s.set('spread', '0');
+            const heat = pending.heat || $('heat-series').value;
+            if (heat) s.set('heat', heat);
+            if (state.range.days) s.set('range', String(state.range.days));
+            else { s.set('from', state.range.from); s.set('to', state.range.to); }
+            try { localStorage.setItem(SETTINGS_KEY, s.toString()); } catch { /* storage blocked: the address bar still has it */ }
+            // Keep anything else in the address (?api= for a local forecast-api).
+            const url = new URLSearchParams(location.search);
+            for (const k of SETTING_KEYS) url.delete(k);
+            for (const [k, v] of s) url.set(k, v);
+            history.replaceState(null, '', `${location.pathname}?${url}`);
         }
 
         // ── controls ──────────────────────────────────────────────────────────────────
@@ -953,6 +1110,7 @@
                 if (set.has(v)) set.delete(v); else set.add(v);
                 b.setAttribute('aria-pressed', String(set.has(v)));
                 renderAll();
+                saveSettings();
             });
         }
         toggleChips('crossings', state.crossings);
@@ -961,30 +1119,40 @@
             if (!b || b.dataset.v === state.direction) return;
             state.direction = b.dataset.v;
             for (const x of $('directions').querySelectorAll('button')) x.setAttribute('aria-pressed', String(x.dataset.v === state.direction));
-            const p = new URLSearchParams(location.search);
-            p.set('dir', state.direction);
-            history.replaceState(null, '', `${location.pathname}?${p}`);
             renderAll();
+            saveSettings();
         });
-        for (const x of $('directions').querySelectorAll('button')) x.setAttribute('aria-pressed', String(x.dataset.v === state.direction));
         toggleChips('wsource', state.wsources);
-        for (const id of ['dayfilter', 'bin', 'compare', 'spread']) $(id).addEventListener('change', () => (id === 'compare' || id === 'spread' ? renderAverage() : renderAll()));
-        $('heat-series').addEventListener('change', renderHeat);
+        for (const id of ['dayfilter', 'bin', 'compare', 'spread']) {
+            $(id).addEventListener('change', () => {
+                if (id === 'compare' || id === 'spread') renderAverage(); else renderAll();
+                saveSettings();
+            });
+        }
+        $('heat-series').addEventListener('change', () => { renderHeat(); saveSettings(); });
         $('presets').addEventListener('click', (ev) => {
             const b = ev.target.closest('button');
             if (!b) return;
-            $('to').value = sgtToday();
-            $('from').value = addDays(sgtToday(), -(Number(b.dataset.days) - 1));
+            state.range = { days: Number(b.dataset.days) };
+            showRange();
+            load();
+        });
+        $('reset').addEventListener('click', () => {
+            applySettings(readSettings(new URLSearchParams()));
+            saveSettings();
+            if (state.data) { renderCompareOptions(); renderAll(); }
             load();
         });
         $('load').addEventListener('click', load);
         let resizeTimer;
         window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(renderAll, 150); });
 
-        const today = sgtToday();
-        for (const id of ['from', 'to']) $(id).max = today;
-        $('to').value = params.get('to') || today;
-        $('from').value = params.get('from') || addDays($('to').value, -27);
+        for (const id of ['from', 'to']) $(id).max = sgtToday();
+        // A link with filters in it wins; otherwise this browser's last filters; otherwise the defaults.
+        let stored = new URLSearchParams();
+        try { stored = new URLSearchParams(localStorage.getItem(SETTINGS_KEY) || ''); } catch { /* storage blocked */ }
+        applySettings(readSettings(SETTING_KEYS.some((k) => params.has(k)) ? params : stored));
+        saveSettings();
         load();
     })();
     </script>
