@@ -36,7 +36,8 @@ function bigTime(min) {
 // The answer people open the app for: both crossings, their direction, the minutes now. Each crossing has its level
 // and queue on one line under the minutes; trend and the gap to usual are left out, as from a reading every 20
 // minutes they are more often wrong than helpful. "Updated" is the older of the two readings, so neither is
-// fresher than it says. The direction chip is the switch (ui.js dirSwitch); each crossing opens the live map on it,
+// fresher than it says. The direction chip is the switch (ui.js dirSwitch), at the right as on every page, in
+// reach of a thumb; each crossing opens the live map on it,
 // where its time splits into the two clearances and their queues.
 function heroHtml(w, t, dirKey, st) {
     const times = [w.at, t.at].filter(Boolean);
@@ -52,8 +53,8 @@ function heroHtml(w, t, dirKey, st) {
     };
     return `<section class="hero" aria-live="polite">
         <div class="hero-top">
-            <p class="hero-what">${dirSwitch(dirKey)}</p>
             <p class="hero-upd">${at ? `Updated ${clock(at)}` : ''}<button type="button" class="info" data-info aria-label="How these numbers work">${icon('info')}</button></p>
+            <p class="hero-what">${dirSwitch(dirKey)}</p>
         </div>
         <div class="hero-duo">${col(w)}${col(t)}</div>
     </section>`;

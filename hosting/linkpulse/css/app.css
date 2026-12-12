@@ -293,8 +293,10 @@ html[data-dir="MY_TO_SG"] .dir-switch .dir-swap { transform: rotate(180deg); }
 .seg button[aria-pressed="true"] { background: #fff; color: var(--ink); box-shadow: 0 2px 8px -3px rgba(15, 23, 42, .3); }
 .page-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 4px 0; }
 .page-head .page-title, .page-head .page-sub { padding: 0; margin: 0; }
-/* A second head row under a title that needs the full width (Forecast): direction and day, then the crossing. */
+/* A second head row under a title that needs the full width (Forecast): the crossing, then the direction. */
 .page-head.page-row { flex-wrap: wrap; gap: 8px 12px; padding-top: 0; margin-top: -8px; }
+/* The direction switch sits at the right of every page head and the hero, in reach of a thumb. */
+.page-head .dir-switch { margin-left: auto; }
 /* Section heads sit on the photo: white text, the direction chip filled, the crossing switch in white glass. */
 .page-head :is(.page-title, .page-sub) { color: #fff; text-shadow: 0 1px 2px rgba(6, 14, 30, .35), 0 2px 14px rgba(6, 14, 30, .45); }
 .page-head .page-title { white-space: nowrap; }
@@ -302,7 +304,6 @@ html[data-dir="MY_TO_SG"] .dir-switch .dir-swap { transform: rotate(180deg); }
 .page-head .seg { background: rgba(255, 255, 255, .18); border: 1px solid rgba(255, 255, 255, .35); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
 .page-head .seg button { color: rgba(255, 255, 255, .92); }
 .page-head .seg button[aria-pressed="true"] { color: var(--ink); }
-@media (max-width: 400px) { .page-head .page-day { display: none; } }
 
 /* ── Cards ──────────────────────────────────────────────────────────────── */
 .card {
@@ -351,7 +352,7 @@ html[data-dir="MY_TO_SG"] .dir-switch .dir-swap { transform: rotate(180deg); }
    with its minutes and, on one line under them, its level and queue. */
 .hero { position: relative; display: flex; flex-direction: column; justify-content: flex-start; padding: 2px 4px 6px; color: #fff; text-shadow: 0 1px 2px rgba(6, 14, 30, .35), 0 2px 14px rgba(6, 14, 30, .45); }
 .hero-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 10px; }
-.hero-what { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; color: rgba(255, 255, 255, .9); letter-spacing: .01em; }
+.hero-what { margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; color: rgba(255, 255, 255, .9); letter-spacing: .01em; }
 .hero-upd { display: flex; align-items: center; gap: 0; font-size: 13px; font-weight: 600; white-space: nowrap; }
 .hero-upd .info { width: 28px; height: 28px; margin: -6px -4px -6px 0; color: rgba(255, 255, 255, .85); }
 .hero-duo { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 12px; }
@@ -467,7 +468,6 @@ html[data-dir="MY_TO_SG"] .dir-switch .dir-swap { transform: rotate(180deg); }
 .app[data-tab="map"] .scroller { height: 100%; min-height: 0; padding-bottom: calc(var(--safe-b) + 16px); }
 .app[data-tab="map"] .views { min-height: 0; }
 .view-map { flex: 1; min-height: 0; }
-.map-head .dir-switch { margin-left: auto; }
 .map-shell {
     position: relative;
     flex: 1;
@@ -483,14 +483,15 @@ html.map-full, html.map-full body { overflow: hidden; }
 html.map-full .map-shell { position: fixed; inset: 0; z-index: 36; border-radius: 0; border: 0; min-height: 0; }
 .map-wrap { position: absolute; inset: 0; overflow: hidden; }
 #map { position: absolute; inset: 0; }
-/* Top of the map: the direction switch (full screen only) at the left, the full-screen button at the right. */
-.map-top { position: absolute; top: 10px; left: 10px; right: 10px; z-index: 4; display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; pointer-events: none; }
+/* Top of the map, at the right: the direction switch (full screen only, where the page's head is covered), then the
+   full-screen button. */
+.map-top { position: absolute; top: 10px; left: 10px; right: 10px; z-index: 4; display: flex; align-items: center; justify-content: flex-end; gap: 8px; pointer-events: none; }
 .map-top > * { pointer-events: auto; }
 .map-top-dir { display: none; }
 html.map-full .map-top { top: calc(env(safe-area-inset-top, 0px) + 12px); left: max(12px, calc((100% - var(--col)) / 2 + 12px)); right: max(12px, calc((100% - var(--col)) / 2 + 12px)); }
 html.map-full .map-top-dir { display: block; }
 .map-expand {
-    margin-left: auto;
+    flex: none;
     width: 40px;
     height: 40px;
     display: grid;

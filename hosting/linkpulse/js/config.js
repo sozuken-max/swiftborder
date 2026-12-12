@@ -84,8 +84,11 @@ export const CROSSINGS = {
         // Series colour wherever both crossings share a chart: blue and plum, clear of the speed and congestion colours
         // and checked for colour blindness (with direct labels as the second cue).
         color: '#257de0',
-        // The places at each end, for the map panel's land bands.
+        // The places at each end, beside the countries' names on the map panel.
         shores: { SG: 'Woodlands', MY: 'Johor Bahru' },
+        // forecast-api models this crossing (?curve=forecast): Forecast waits for it and says when it is loading.
+        // A crossing without it shows what it has, with no forecast line and no notice.
+        forecast: true,
         routes: { SG_TO_MY: 'mandai_to_shell_jb', MY_TO_SG: 'jb_to_woodlands' },
         hero: '2701',
         cameras: {

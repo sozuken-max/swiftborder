@@ -89,7 +89,8 @@ export function render(root, ctx) {
     ctxRef = ctx;
     rootRef = root;
     if (!root.querySelector('#map')) {
-        // The direction chip twice: in the page's head, and over the map when it is full screen (css shows one).
+        // The direction chip twice, at the right: in the page's head, and over the map when it is full screen (css
+        // shows one).
         root.innerHTML = `
             <div class="page-head map-head"><h2 class="page-title">Live map</h2><span data-dir-slot></span></div>
             <div class="map-shell" id="map-shell">
