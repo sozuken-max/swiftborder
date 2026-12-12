@@ -5,7 +5,7 @@
 import { DIRS, CROSSINGS, TUNING, PHOTO } from './config.js';
 import { refreshAll, onData, dataStatus, feedTime, crossing } from './data.js';
 import { $, $$, esc, store, clock, ago } from './util.js';
-import { initSheets, openSheet, icon } from './ui.js';
+import { initSheets, openSheet, icon, toast } from './ui.js';
 import * as overview from './overview.js';
 import * as forecast from './forecast.js';
 import * as mapView from './map.js';
@@ -74,9 +74,13 @@ function syncHeader() {
     document.documentElement.dataset.dir = state.dir;
     $('#theme-color').content = DIRS[state.dir].theme;
     framePhoto(PHOTO[DIRS[state.dir].photo]);
-    $('#dir-switch').hidden = NO_SWITCH.has(state.tab);
-    $$('#dir-switch [data-dir]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.dir === state.dir)));
+    const btn = $('#dir-btn'), other = DIRS[otherDir()];
+    btn.hidden = NO_SWITCH.has(state.tab);
+    btn.setAttribute('aria-label', `Direction: ${DIRS[state.dir].label}. Switch to ${other.label}`);
+    btn.title = `Switch to ${other.label}`;
 }
+
+const otherDir = () => (state.dir === 'SG_TO_MY' ? 'MY_TO_SG' : 'SG_TO_MY');
 
 // The hero photo's framing from config.js PHOTO, as css variables on the page (css .scene).
 function framePhoto(p) {
@@ -100,9 +104,9 @@ function setMenu(open) {
 }
 
 function initHeader() {
-    $('#dir-switch').addEventListener('click', (e) => {
-        const b = e.target.closest('button[data-dir]');
-        if (b && b.dataset.dir !== state.dir) ctx.set({ dir: b.dataset.dir });
+    $('#dir-btn').addEventListener('click', () => {
+        ctx.set({ dir: otherDir() });
+        toast(DIRS[state.dir].label);
     });
     $('#menu-btn').addEventListener('click', (e) => { e.stopPropagation(); setMenu($('#menu').hidden); });
     $('#menu').addEventListener('click', (e) => {

@@ -66,11 +66,8 @@
                     <span class="brand-name">LinkPulse</span>
                 </a>
                 <div class="top-actions">
-                    <!-- Both directions, the one picked filled in its colour; hidden where it changes nothing (Cameras). -->
-                    <div class="dir-switch" id="dir-switch" role="group" aria-label="Direction">
-                        <button type="button" data-dir="SG_TO_MY" aria-pressed="true" aria-label="To Johor"><svg class="flag flag-my" aria-hidden="true"><use href="#f-my" /></svg>To JB</button>
-                        <button type="button" data-dir="MY_TO_SG" aria-pressed="false" aria-label="To Singapore"><svg class="flag flag-sg" aria-hidden="true"><use href="#f-sg" /></svg>To SG</button>
-                    </div>
+                    <!-- Swaps the direction, filled in its colour; hidden where it changes nothing (Cameras). main.js sets its label. -->
+                    <button type="button" class="icon-btn dir-btn" id="dir-btn" aria-label="Direction"><svg class="ic" aria-hidden="true"><use href="#i-swap" /></svg></button>
                     <div class="menu-wrap">
                         <button type="button" class="icon-btn" id="menu-btn" aria-label="Menu" aria-haspopup="menu" aria-expanded="false" aria-controls="menu"><svg class="ic"><use href="#i-menu" /></svg></button>
                         <div class="menu" id="menu" role="menu" aria-label="Sections" hidden>

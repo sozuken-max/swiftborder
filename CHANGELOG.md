@@ -2,11 +2,13 @@
 
 Repo and deploy changes that are not worth repeating in long-lived READMEs. For what is live in GCP, query project `swiftborder` and refresh [docs/inventory.md](docs/inventory.md).
 
-## 2026-12-12 (LinkPulse: the photo on every section)
+## 2026-12-12 (LinkPulse: the photo on every section, both crossings in the hero)
 
+- `hosting/linkpulse`: the overview's hero shows both crossings side by side instead of one with a Woodlands | Tuas switch: the direction chip and "Updated" (the older of the two readings) on top, then each crossing's minutes (44 px) with its level and queue on one line under them. Layout chosen in the hero photo cropper artifact, which also gave new framings for both photos (`js/config.js` `PHOTO`).
+- The header's To JB | To SG switch is now one round button with a swap icon on the direction's colour, beside the menu button; a tap switches direction, turns the arrows half a turn and says the new direction in a toast. The flags and words leave the header (the colour, the photo and the direction chips say which way), which leaves room for more icon buttons; the narrow-width rules that squeezed the old switch are gone.
 - `hosting/linkpulse`: the destination's photo now sits behind the top of Forecast and history, Cameras and Your crossings as well as the overview, so every section shows which way the app is set (the full-screen map keeps its glass header). Section titles are white over the photo, the direction chip is filled in its colour and the crossing switch is white glass; the header stays clear until the page scrolls. Cameras takes the direction's photo and colour too; it still has no switch, as the direction changes nothing there.
 - Forecast and history: the title has its own row so it no longer wraps beside the Woodlands | Tuas switch; the direction chip, the day and the switch sit on the row under it (the day is hidden below 400 px wide).
-- Checked in Chromium at 320, 360, 393 and 1280 px wide on every section in both directions: no sideways scroll, the title on one line, no page errors.
+- Checked in Chromium at 320, 360, 393 and 1280 px wide on every section in both directions: no sideways scroll, the Forecast title on one line, the direction button switching and labelled, no page errors.
 
 ## 2026-12-12 (LinkPulse: which way, at a glance)
 

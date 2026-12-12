@@ -69,8 +69,8 @@ export const DIRS = {
 //   fade    where the photo starts fading into the page, % of its height
 //   wide    x, y in px for the 640 px desktop column, where the photo is drawn larger
 export const PHOTO = {
-    my: { size: 100, x: 0, y: -27.4, height: 480, shade: 0.5, fade: 47, wide: { x: 0, y: -260 } },
-    sg: { size: 183.25, x: -53.1, y: -10.18, height: 440, shade: 0.4, fade: 80, wide: { x: -380, y: -60 } },
+    my: { size: 103.81, x: -3.81, y: -32.47, height: 480, shade: 0.5, fade: 47, wide: { x: 0, y: -260 } },
+    sg: { size: 216.59, x: -87.67, y: -25.74, height: 440, shade: 0.4, fade: 80, wide: { x: -380, y: -60 } },
 };
 
 // Crossings. `routes` maps a direction to its route id in the route feed. Woodlands minutes
