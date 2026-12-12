@@ -57,6 +57,12 @@ supports.
 - Prefer polished GCP-icon architecture diagrams over Mermaid screenshots for deck assets.
 - Diagrams and prose must match a fresh query of project `swiftborder`. Draw that system twice: high-level, then detailed. Do not keep an as-is / to-be pair. Unused feature views are dashed callouts, not arrows into training. Unfinished scope goes in `docs/findings.md`. After the query, refresh `docs/inventory.md` so the snapshot matches the project.
 
+## Working habits (agent sessions)
+
+- **Assume no GCP access.** Agent sessions usually have no working `gcloud`, `bq` or `gsutil` login. Work from the repo: ship what runs from checked-in files (bundled models, schema JSON, SQL), and hand the user the exact commands for anything that must change in project `swiftborder` (schema updates, uploads, deploys). The project is still the source of truth: never state a GCP fact from memory, and say when a step could not be checked.
+- **Check whether the PR is already merged before adding to it.** PRs are often merged by hand between requests. Before committing to a branch that has a PR, check its state (`gh api repos/{owner}/{repo}/pulls/{n} --jq '{state, merged}'`). If it is merged, start the new work from the latest `main` and open a new PR; do not push follow-ups to the merged PR's branch or edit the merged PR's description to describe them.
+- **Never rewrite pushed history.** Force-pushes, resets of a pushed branch and other destructive git actions are blocked in agent sessions, so do not plan around them. To move work off a merged branch, branch from `main` and cherry-pick, or merge the old branch in so the push is a fast-forward.
+
 ## Ownership hints
 
 Evaluation & Risk owns [docs/evaluation.md](docs/evaluation.md), [docs/findings.md](docs/findings.md), and the harness that fills the result tables.
