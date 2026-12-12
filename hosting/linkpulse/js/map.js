@@ -2,9 +2,9 @@
 // by live road speed, as on the classic route map. Only that direction is drawn: a driver going one way has no use
 // for the other, and one set of lines reads at a glance. The line sits on the left of its travel, half a line width
 // off the road's centre (traffic keeps left), with chevrons the way it goes once zoomed in. A banner per crossing
-// gives its minutes; a tap on a banner, a line or a chip opens that crossing's panel: a straight north-up diagram,
-// Malaysia at the top and Singapore at the bottom, the strait between, and each clearance's queue and minutes beside
-// its checkpoint. Switching direction redraws the lines, banners and panel; it never moves the map.
+// gives its minutes; a tap on a banner, a line or a chip opens that crossing's panel: a straight diagram that runs
+// left to right the way the trip goes (the country it starts in on the left), with each clearance's minutes and
+// queue under its checkpoint. Switching direction redraws the lines, banners and panel; it never moves the map.
 //
 // The map sits in a card under the page's title, like every other section, and pans and zooms there; a button in
 // its corner opens it full screen (Escape, or the same button, brings it back).
@@ -166,6 +166,12 @@ function makeMap(root) {
     far = map.getZoom() < MAP.detailZoom;
     map.getContainer().parentElement.classList.toggle('far', far);
     map.on('dragstart', () => { if (loc.follow) { loc.follow = false; renderLoc(); } });
+    // The panel's diagram is drawn to its width.
+    let panelW = 0;
+    map.on('resize', () => {
+        const w = rootRef?.querySelector('#map-panel')?.clientWidth || 0;
+        if (sel && w && w !== panelW) { panelW = w; renderPanel(); }
+    });
     // A tap on a line opens its crossing with that direction highlighted; a tap off the lines closes the panel.
     // A few pixels' slack for fingers.
     map.on('click', (e) => {
@@ -479,15 +485,16 @@ function renderChips(root) {
     box.querySelectorAll('[data-fly]').forEach((b) => b.addEventListener('click', () => select(b.dataset.fly, { zoom: true })));
 }
 
-// ── The crossing panel: a straight, north-up diagram ─────────────────────────
-// Positions on the diagram run from 0 (the south end, in Singapore) to 1 (the north end, in Malaysia). Each
-// route's checkpoints land on the same marks whatever their real distances, so both carriageways line up: the
-// Singapore checkpoint at SG, the Malaysian one at MY, the bridge and the border between. Between two marks the
-// line keeps its real proportions. Three arrows per carriageway, one in each stretch between the marks (`arrows`),
-// the middle one off the border line.
-const MARK = { sg: [0.22, 0.35], my: [0.65, 0.78], border: 0.5, arrows: [0.11, 0.42, 0.89] };
+// ── The crossing panel: a straight diagram, left to right ────────────────────
+// Positions on the diagram run from 0 (where the route starts, on the left) to 1 (where it ends, on the right), the
+// way the trip goes, so it reads as it is driven whichever the direction: To Johor starts in Singapore, To Singapore
+// in Malaysia. Each route's two checkpoints land on the same marks whatever their real distances, the border between
+// them; between two marks the line keeps its real proportions. The first checkpoint sits far enough in to show the
+// queue into it. Three chevrons, off the checkpoints and the border.
+const MARK = { cp: [[0.18, 0.30], [0.58, 0.70]], border: 0.44, arrows: [0.09, 0.51, 0.85] };
+// lane: the line's thickness; plat: a checkpoint platform's height; top: the countries' row above the line;
 // none: a stretch without a reading.
-const DIAGRAM = { h: 244, pad: 16, lane: 14, none: '#d1d5db' };
+const DIAGRAM = { lane: 14, plat: 24, top: 18, none: '#d1d5db' };
 
 // A clearance's queue, always in the same form ("Queue 0.0 km" when there is none).
 const queueText = (l, known) => (!known ? 'Queue not in reading' : `Queue ${(l.queueM / 1000).toFixed(1)} km`);
@@ -497,33 +504,33 @@ const tailText = (l, b) => (b.known && l.back ? `Tailback to ${b.legs[0].country
 // A clearance's minutes take the trip's colours against half its thresholds (a trip has two clearances).
 const legLevel = (l) => level(l.min * 2).key;
 
-// One direction on the diagram: its speed runs as [north0, north1, colour], and its breakdown.
+// One direction on the diagram: its speed runs as [from, to, colour] along the trip (0 to 1), and its breakdown.
 function lane(c, d) {
     const g = routeGeometry(c, d), b = breakdown(c, d);
     if (!g || !b) return { b, runs: [] };
     const zs = [...g.zones].sort((x, y) => x.from - y.from);
-    const up = d === 'SG_TO_MY';
-    // The route's shares at its start, checkpoints and end, and where each lands from south (0) to north (1).
-    let xs = [0, 1], ys = up ? [0, 1] : [1, 0];
+    // The route's shares at its start, checkpoints and end, and where each lands on the diagram.
+    let xs = [0, 1], ys = [0, 1];
     if (zs.length >= 2) {
         xs = [0, zs[0].from, zs[0].to, zs[1].from, zs[1].to, 1];
-        ys = up ? [0, ...MARK.sg, ...MARK.my, 1] : [1, MARK.my[1], MARK.my[0], MARK.sg[1], MARK.sg[0], 0];
+        ys = [0, ...MARK.cp[0], ...MARK.cp[1], 1];
     }
-    const north = (s) => {
+    const at = (s) => {
         let i = 1;
         while (i < xs.length - 1 && xs[i] < s) i++;
         const span = xs[i] - xs[i - 1] || 1e-9;
         return ys[i - 1] + ((ys[i] - ys[i - 1]) * (s - xs[i - 1])) / span;
     };
-    return { b, runs: lineRuns(g.latest, g.zones).map(([a, z, kmh]) => [north(a), north(z), speedColor(kmh)]) };
+    return { b, runs: lineRuns(g.latest, g.zones).map(([a, z, kmh]) => [at(a), at(z), speedColor(kmh)]) };
 }
 
 function panelClick(e) {
     if (sel && e.target.closest('[data-close]')) select(null);
 }
 
-// The open crossing in the page's direction: its name and reading time, the direction's minutes (on the left, in
-// the direction's colour, whichever way it goes), then the diagram. The direction chip at the top switches it.
+// The open crossing in the page's direction: one head row (its name, then the direction in its colour and the
+// reading's time; its minutes and the close button at the right), the diagram, and the speed key. Everything sits on
+// the panel itself, with no boxes inside it. The direction chip at the top of the page switches it.
 function renderPanel() {
     const p = rootRef?.querySelector('#map-panel');
     if (!p) return;
@@ -532,36 +539,35 @@ function renderPanel() {
     const c = sel.crossing, C = CROSSINGS[c], d = dirNow();
     const ln = lane(c, d), b = ln.b;
     p.hidden = false;
+    // The diagram is drawn to the panel's inner width (it has fixed-size chevrons and points, so it is not scaled).
+    const cs = getComputedStyle(p);
+    const width = Math.max(240, p.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)) || 330;
     p.setAttribute('aria-label', `${C.name}, ${DIRS[d].label}`);
     p.innerHTML = `
         <div class="mp-top">
-            <div><h2>${esc(C.name)}</h2><p>${b?.at ? `Road reading ${esc(clock(b.at))}` : 'No live reading'}</p></div>
+            <div class="mp-what"><h2>${esc(C.name)}</h2>
+                <p><span class="mp-dir-to">${arrow(d)}${esc(DIRS[d].label)}</span><span class="mp-at">· ${b?.at ? esc(clock(b.at)) : 'No live reading'}</span></p></div>
+            <b class="mp-min lv-${level(b?.min).key}">${minText(b)}</b>
             <button type="button" class="mp-close" data-close aria-label="Close">${icon('x')}</button>
         </div>
-        <div class="mp-dir">
-            <span class="mp-dir-to">${arrow(d)}${esc(DIRS[d].label)}<span class="mp-dir-sub">${esc(DIRS[d].short)}</span></span>
-            <b class="mp-dir-min lv-${level(b?.min).key}">${minText(b)}</b>
-        </div>
-        ${diagram(c, d, ln)}
+        ${diagram(c, d, ln, width)}
         <div class="mp-foot"><span class="map-legend mp-legend" aria-label="Colour is road speed">${legendHtml()}</span></div>`;
     // The panel's height changes the map's free area: keep the attribution above it.
     rootRef.style.setProperty('--panel-h', `${mapWide() ? 0 : p.offsetHeight}px`);
 }
 
-// The diagram: the two countries' bands with the border between, the page's direction as one carriageway in
-// road-speed colours with a point at its end and cut-out chevrons, a platform under it at each checkpoint, and its
-// two clearances beside their checkpoints, on the left whichever way it goes.
-function diagram(c, d, ln) {
-    const { h, pad, lane: lw } = DIAGRAM;
-    const C = CROSSINGS[c];
-    const W = lw + 36;                    // the carriageway's strip
-    const y = (n) => pad + (1 - n) * (h - 2 * pad);
-    const x = (W - lw) / 2, x1 = x + lw, cx = x + lw / 2, up = d === 'SG_TO_MY';
+// The diagram, `width` px wide: the countries above the line (each name at the start of its side of the dashed
+// border), the line in road-speed colours with cut-out chevrons and a plain point at its end, a white platform under
+// it at each checkpoint, and under each platform its clearance, left-aligned with the platform's left edge: what it
+// is, its minutes, its queue and the checkpoint's name.
+function diagram(c, d, ln, width) {
+    const { lane: lw, plat, top } = DIAGRAM;
+    const C = CROSSINGS[c], up = d === 'SG_TO_MY';
+    const pad = 2, x = (t) => pad + t * (width - 2 * pad);
+    const yL = top + 6 + plat / 2, H = yL + plat / 2 + 2;
     const f = (v) => v.toFixed(1);
-    // A checkpoint: a white platform under the carriageway, a little wider than it, with a hairline edge.
-    const plaza = (m) => `<rect class="lin-plaza" x="5" y="${f(y(m[1]) - 4)}" width="${W - 10}" height="${f(y(m[0]) - y(m[1]) + 8)}" rx="6"/>`;
-    // The colours as one vertical gradient with hard stops (no seams between stretches); a stretch without a
-    // reading is grey.
+    const x0 = x(0), x1 = x(1), lt = yL - lw / 2, lb = yL + lw / 2;
+    // The colours as one gradient with hard stops (no seams between stretches); a stretch without a reading is grey.
     const runs = ln.runs.map(([a, b, c0]) => [Math.min(a, b), Math.max(a, b), c0]).sort((p, q) => p[0] - q[0]);
     const segs = [];
     let at = 0;
@@ -572,43 +578,51 @@ function diagram(c, d, ln) {
     }
     if (at < 0.998) segs.push([at, 1, DIAGRAM.none]);
     const stops = segs.map(([lo, hi, c0]) => `<stop offset="${lo.toFixed(4)}" stop-color="${c0}"/><stop offset="${hi.toFixed(4)}" stop-color="${c0}"/>`).join('');
-    // Arrows the way it goes, cut out of the line (a mask), so the background shows through and their ends stop
+    // Chevrons pointing right, cut out of the line (a mask), so the background shows through and their ends stop
     // exactly at the line's edges.
-    const rise = CHEV_SLOPE * (lw / 2 + 1), k = up ? 1 : -1;
-    const chevs = MARK.arrows.map((n) => `<path d="M${x - 1} ${f(y(n) + (k * rise) / 2)}L${cx} ${f(y(n) - (k * rise) / 2)}L${x1 + 1} ${f(y(n) + (k * rise) / 2)}"/>`).join('');
-    // The carriageway as one shape: a softly rounded tail and a plain point at its end, no wider than the line, at
-    // the chevrons' slope (a one-way arrow with no barbs).
-    const r = 3, th = CHEV_SLOPE * (lw / 2);
-    const tail = up ? y(0) : y(1), base = up ? y(1) : y(0), s = up ? -1 : 1;   // s: the way it goes on screen
-    const shape = `M${x} ${f(base)}V${f(tail + s * -r)}Q${x} ${f(tail)} ${x + r} ${f(tail)}H${x1 - r}Q${x1} ${f(tail)} ${x1} ${f(tail + s * -r)}V${f(base)}L${cx} ${f(base + s * th)}Z`;
-    const svg = `<defs><linearGradient id="lin-g" gradientUnits="userSpaceOnUse" x1="0" y1="${f(y(0))}" x2="0" y2="${f(y(1))}">${stops}</linearGradient>
-        <mask id="lin-m" maskUnits="userSpaceOnUse" x="0" y="0" width="${W}" height="${h}"><rect width="${W}" height="${h}" fill="#fff"/><g fill="none" stroke="#000" stroke-width="2.6" stroke-linejoin="miter">${chevs}</g></mask></defs>
-        ${plaza(MARK.sg)}${plaza(MARK.my)}<path d="${shape}" fill="url(#lin-g)" mask="url(#lin-m)" stroke-linejoin="round"/>`;
-    // Each clearance beside its checkpoint, in the order driven.
+    const rise = CHEV_SLOPE * (lw / 2 + 1);
+    const chevs = MARK.arrows.map((t) => `<path d="M${f(x(t) - rise / 2)} ${lt - 1}L${f(x(t) + rise / 2)} ${yL}L${f(x(t) - rise / 2)} ${lb + 1}"/>`).join('');
+    // The line as one shape: a softly rounded tail at the left and a plain point at the right, no wider than the line,
+    // at the chevrons' slope (a one-way arrow with no barbs).
+    const r = 3, th = CHEV_SLOPE * (lw / 2), xb = x1 - th;
+    const shape = `M${f(x0 + r)} ${lt}H${f(xb)}L${f(x1)} ${yL}L${f(xb)} ${lb}H${f(x0 + r)}Q${f(x0)} ${lb} ${f(x0)} ${lb - r}V${lt + r}Q${f(x0)} ${lt} ${f(x0 + r)} ${lt}Z`;
+    const plaza = ([a, z]) => `<rect class="lin-plaza" x="${f(x(a) - 4)}" y="${yL - plat / 2}" width="${f(x(z) - x(a) + 8)}" height="${plat}" rx="6"/>`;
+    const xB = x(MARK.border);
+    const svg = `<defs><linearGradient id="lin-g" gradientUnits="userSpaceOnUse" x1="${f(x0)}" y1="0" x2="${f(x1)}" y2="0">${stops}</linearGradient>
+        <mask id="lin-m" maskUnits="userSpaceOnUse" x="0" y="0" width="${width}" height="${H}"><rect width="${width}" height="${H}" fill="#fff"/><g fill="none" stroke="#000" stroke-width="2.6" stroke-linejoin="miter">${chevs}</g></mask></defs>
+        <line class="lin-border" x1="${f(xB)}" x2="${f(xB)}" y1="0" y2="${H}"/>
+        ${plaza(MARK.cp[0])}${plaza(MARK.cp[1])}<path d="${shape}" fill="url(#lin-g)" mask="url(#lin-m)"/>`;
+    // The countries, the one the trip starts in first. The shore's name goes when the first side is too narrow for it.
+    const [from, to] = up ? ['SG', 'MY'] : ['MY', 'SG'];
+    const NAME = { SG: 'Singapore', MY: 'Malaysia' };
+    const roomy = xB - x0 >= 132;
+    const country = (k, left, w) => `<span class="lin-country" style="left:${f(left)}px;max-width:${f(w)}px"><b>${NAME[k]}</b>${roomy ? ` ${esc(C.shores[k])}` : ''}</span>`;
+    // The clearances, each from its platform's left edge to the next one's.
     const b = ln.b;
-    const labels = !b ? `<div class="lin-lab" style="top:${f(y(0.5))}px"><span>No live reading</span></div>`
-        : b.legs.filter((l) => l.checkpoint).map((l) => {
-            const m = l.country === 'MY' ? MARK.my : MARK.sg;
-            return `<div class="lin-lab" style="top:${f(y((m[0] + m[1]) / 2))}px">
-                    <span class="lin-cp">${esc(l.checkpoint)}</span>
-                    <b>${esc(l.country)} clearance <em class="lv-${legLevel(l)}">${l.min} min</em></b>
-                    <span>${esc(queueText(l, b.known))}</span>${tailText(l, b) ? `<span class="lin-tail">${esc(tailText(l, b))}</span>` : ''}</div>`;
-        }).join('');
-    const band = (top, bottom) => `top:${f(top)}px;height:${f(bottom - top)}px`;
+    const l0 = x(MARK.cp[0][0]) - 4, l1 = x(MARK.cp[1][0]) - 4;
+    const lab = (l) => `<div class="lin-lab">
+            <span class="lin-k">${esc(l.country)} clearance</span>
+            <b class="lin-v lv-${legLevel(l)}">${l.min} min</b>
+            <span class="lin-q">${esc(queueText(l, b.known))}</span>
+            ${tailText(l, b) ? `<span class="lin-tail">${esc(tailText(l, b))}</span>` : ''}
+            <span class="lin-cp">${esc(l.checkpoint)}</span></div>`;
+    const legs = b ? b.legs.filter((l) => l.checkpoint) : [];
+    const labels = !b ? `<div class="lin-labs" style="padding-left:${f(l0)}px"><div class="lin-lab"><span class="lin-q">No live reading</span></div></div>`
+        : `<div class="lin-labs" style="padding-left:${f(l0)}px">${legs.map((l, i) => (i === 0 && legs.length > 1 ? `<div style="width:${f(l1 - l0)}px;flex:none">${lab(l)}</div>` : lab(l))).join('')}</div>`;
     return `
-        <div class="lin" style="height:${h}px;--strip:${W}px" role="img" aria-label="${esc(linSummary(c, d, b))}">
-            <div class="lin-band my" style="${band(0, y(MARK.border))}"><span><b>Malaysia</b> ${esc(C.shores.MY)}</span></div>
-            <div class="lin-band sg" style="${band(y(MARK.border), h)}"><span><b>Singapore</b> ${esc(C.shores.SG)}</span></div>
-            <div class="lin-border" style="top:${f(y(MARK.border))}px"><span>Border</span><i></i></div>
-            <svg class="lin-strip" width="${W}" height="${h}" viewBox="0 0 ${W} ${h}" aria-hidden="true">${svg}</svg>
+        <div class="lin" role="img" aria-label="${esc(linSummary(c, d, b))}">
+            <div class="lin-line" style="height:${H}px">
+                ${country(from, x0, xB - x0 - 8)}${country(to, xB + 8, x1 - xB - 8)}
+                <svg class="lin-svg" width="${width}" height="${H}" viewBox="0 0 ${width} ${H}" aria-hidden="true">${svg}</svg>
+            </div>
             ${labels}
         </div>`;
 }
 
 function linSummary(c, d, b) {
-    const head = `${CROSSINGS[c].name}, Malaysia at the top, Singapore at the bottom.`;
-    if (!b) return `${head} ${DIRS[d].label}: no live reading.`;
-    return `${head} ${DIRS[d].label}, ${fmtDur(b.min)}: ${b.legs.filter((l) => l.checkpoint).map((l) => `${l.country} clearance ${l.min} min, ${queueText(l, b.known).toLowerCase()}${tailText(l, b) ? `, ${tailText(l, b).replace('Tailback', 'tailback')}` : ''}`).join('; ')}.`;
+    const head = `${CROSSINGS[c].name}, ${DIRS[d].label}, left to right from ${d === 'SG_TO_MY' ? 'Singapore to Malaysia' : 'Malaysia to Singapore'}.`;
+    if (!b) return `${head} No live reading.`;
+    return `${head} ${fmtDur(b.min)}: ${b.legs.filter((l) => l.checkpoint).map((l) => `${l.country} clearance ${l.min} min, ${queueText(l, b.known).toLowerCase()}${tailText(l, b) ? `, ${tailText(l, b).replace('Tailback', 'tailback')}` : ''}`).join('; ')}.`;
 }
 
 // ── Your location ─────────────────────────────────────────────────────────────

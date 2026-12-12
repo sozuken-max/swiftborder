@@ -1,7 +1,7 @@
 // Overview: how long each crossing takes now, Woodlands and Tuas side by side over the destination's photo, each
 // with its level and queue (a tap opens the live map on that crossing). Below, a still map of both crossings in this
-// direction that opens the live map, and one chart of both crossings' last three hours and the next three that
-// opens the detailed forecast.
+// direction that opens the live map, and "Forecast and history": one chart of both crossings' last three hours and
+// the next three, its title a link to that section.
 import { DIRS, CROSSINGS } from './config.js';
 import { crossing, dataStatus } from './data.js';
 import { esc, fmtDur, clock, level } from './util.js';
@@ -79,7 +79,7 @@ function trendHtml(w, t, st, width, dirKey) {
     const next = hasFc ? w.forecast.reduce((a, b) => (Math.abs(b.t - (now + HOUR)) < Math.abs(a.t - (now + HOUR)) ? b : a)) : null;
     return `<section class="card">
         <div class="card-head" style="margin-bottom:6px">
-            <div class="card-title">Both crossings <small>3 h back · 3 h ahead</small></div>
+            <a class="card-title card-link" href="#/forecast" aria-label="Forecast and history: best time to go, today against a typical day, the past 7 days">Forecast and history${icon('chev-right')}<small>3 h back · 3 h ahead</small></a>
             ${dirTag(dirKey)}
         </div>
         <div class="legend" style="margin:0 0 4px">
@@ -89,7 +89,6 @@ function trendHtml(w, t, st, width, dirKey) {
         </div>
         ${chart}
         ${next ? `<p class="card-note" style="margin-top:8px">Woodlands in an hour: <b class="lv-${level(next.min).key} lv-text">${fmtDur(next.min)}</b> at ${clock(next.t)}</p>` : ''}
-        <a class="card-more" href="#/forecast">${icon('forecast')}<span>Forecast and history<small>Best time to go, today against a typical day, the past 7 days</small></span>${icon('chev-right')}</a>
     </section>`;
 }
 
