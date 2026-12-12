@@ -196,7 +196,7 @@ const PROVIDERS = [
     // keeps TomTom's reply as sent.
     calibrate: true,
     routeMapObject: ROUTE_MAP_OBJECT,
-    // Added in 1.6.0 (raw reply) and 1.13.0 (calibrated_sec, calibration_id): left out of carried-forward copies,
+    // Added in 1.6.0 (raw reply) and 1.14.0 (calibrated_sec, calibration_id): left out of carried-forward copies,
     // and dropped (with a warning) if the table lacks them.
     rawColumns: [...RAW_COLUMNS, ...CALIBRATION_COLUMNS],
   },

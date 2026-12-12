@@ -3,7 +3,7 @@
     "name": "calibrated_sec",
     "type": "INTEGER",
     "mode": "NULLABLE",
-    "description": "gmapfetcher 1.13.0+: the TomTom -> Google model's estimate of Google Maps' travel time for this reading, seconds (calibration.js). Real Woodlands readings only; null on Tuas, carried-forward copies, failed calls and off-grid readings. duration_in_traffic_sec stays TomTom's own"
+    "description": "gmapfetcher 1.14.0+: the TomTom -> Google model's estimate of Google Maps' travel time for this reading, seconds (calibration.js). Real Woodlands readings only; null on Tuas, carried-forward copies, failed calls and off-grid readings. duration_in_traffic_sec stays TomTom's own"
   },
   {
     "name": "calibration_id",

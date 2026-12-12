@@ -5,9 +5,9 @@ only) and ``causeway.travel_times_tomtom`` (TomTom, Woodlands and Tuas) and retu
 provider, one array of 144 ten-minute means per SGT day, plus each day's row counts by kind.
 
 Providers: ``gmaps`` (Google), ``tomtom`` (TomTom's own time, ``duration_in_traffic_sec``) and, for Woodlands,
-``tomtom_cal``: the TomTom -> Google model's estimate that gmapfetcher 1.13.0+ stores beside each real reading
+``tomtom_cal``: the TomTom -> Google model's estimate that gmapfetcher 1.14.0+ stores beside each real reading
 (``calibrated_sec``), so the page can lay raw TomTom, calibrated TomTom and Google over each other. For
-``tomtom_cal`` "real" counts readings with an estimate; readings before 1.13.0 have none. If the table does not
+``tomtom_cal`` "real" counts readings with an estimate; readings before 1.14.0 have none. If the table does not
 have the column yet, the series is empty and ``calibrated_available`` is false.
 
 Only real readings go into the means: ``status = 'OK'`` and not a carried-forward copy
@@ -183,7 +183,7 @@ def utc_bounds(start, end):
 
 
 # The calibrated series: the same rows, with the model's estimate in place of TomTom's time. Real readings
-# without an estimate (before gmapfetcher 1.13.0, Tuas) are not averaged and not counted as real.
+# without an estimate (before gmapfetcher 1.14.0, Tuas) are not averaged and not counted as real.
 CALIBRATED_SQL = """
   UNION ALL
   SELECT 'tomtom_cal' AS provider, route_id, observed_at,
@@ -270,6 +270,6 @@ def build(rows, start, end, generated_at, calibrated_available=True):
         "calibrated_available": bool(calibrated_available),
         "note": "Mean of real readings (status OK, carried-forward copies excluded) per 10-minute SGT slot. "
         "Google rows cover Woodlands only; Tuas is TomTom only. tomtom_cal is the TomTom -> Google model's estimate "
-        "stored with each reading (gmapfetcher 1.13.0+), Woodlands only. A data view, not a forecast or an error metric.",
+        "stored with each reading (gmapfetcher 1.14.0+), Woodlands only. A data view, not a forecast or an error metric.",
         "series": list(series.values()),
     }
