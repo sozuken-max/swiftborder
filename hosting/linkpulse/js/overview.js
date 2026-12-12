@@ -2,10 +2,10 @@
 // with its level and queue (a tap opens the live map on that crossing). Below, a still map of both crossings in this
 // direction that opens the live map, and "Forecast and history": one chart of both crossings' last three hours and
 // the next three, its title a link to that section.
-import { DIRS, CROSSINGS } from './config.js';
+import { DIRS, CROSSINGS, LINE } from './config.js';
 import { crossing, dataStatus } from './data.js';
 import { esc, fmtDur, clock, level } from './util.js';
-import { trendChart, chartWidth, bindCharts } from './charts.js';
+import { trendChart, chartWidth, bindCharts, lineKey } from './charts.js';
 import { icon, openSheet, dirTag, dirSwitch } from './ui.js';
 import * as thumb from './mapthumb.js';
 
@@ -62,31 +62,32 @@ function heroHtml(w, t, dirKey, st) {
 
 const queueText = (c) => (c.queueM >= 100 ? `${(c.queueM / 1000).toFixed(1)} km queue` : 'No queue');
 
-// Both crossings on one minutes axis: the last 3 hours solid, Woodlands' forecast dashed ahead of now (Tuas has
-// none yet). Each line is named at its latest reading; the crosshair reads any point.
+// Both crossings on one minutes axis, in the line code every chart uses (config.js LINE): each crossing in its colour,
+// the last 3 hours solid, Woodlands' forecast dashed ahead of now (Tuas has none yet). Each line is named at its
+// latest reading; the crosshair reads any point.
 function trendHtml(w, t, st, width, dirKey) {
     const now = Math.max(w.at || 0, t.at || 0) || Date.now();
     const t0 = now - 3 * HOUR, t1 = now + 3 * HOUR;
     const cw = CROSSINGS.woodlands.color, ct = CROSSINGS.tuas.color;
     const series = [
-        { points: t.history, color: ct, kind: 'solid', width: 2.25, name: 'Tuas' },
-        { points: w.history, color: cw, kind: 'solid', width: 2.25, name: 'Woodlands' },
+        { points: t.history, color: ct, kind: LINE.today.kind, width: LINE.today.width, name: 'Tuas' },
+        { points: w.history, color: cw, kind: LINE.today.kind, width: LINE.today.width, name: 'Woodlands' },
     ];
     const hasFc = w.forecast.length && w.now != null;
-    if (hasFc) series.push({ points: [{ t: w.at, min: w.now }, ...w.forecast], color: cw, kind: 'dash', width: 2.25, name: 'Woodlands forecast' });
+    if (hasFc) series.push({ points: [{ t: w.at, min: w.now }, ...w.forecast], color: cw, kind: LINE.forecast.kind, width: LINE.forecast.width, name: 'Woodlands forecast' });
     const marks = [w, t].filter((c) => c.now != null).map((c) => ({ t: c.at, min: c.now, color: CROSSINGS[c.key].color, label: `${c.short} ${fmtDur(c.now, { compact: true })}` }));
     const note = hasFc ? '' : st.curve === 'warming' || st.curve === 'loading' ? 'Forecast loading…' : 'Forecast unavailable';
     const chart = trendChart({ t0, t1, series, now: { t: now }, marks, futureNote: note, width, height: 190, bubble: false });
     const next = hasFc ? w.forecast.reduce((a, b) => (Math.abs(b.t - (now + HOUR)) < Math.abs(a.t - (now + HOUR)) ? b : a)) : null;
     return `<section class="card">
         <div class="card-head" style="margin-bottom:6px">
-            <a class="card-title card-link" href="#/forecast" aria-label="Forecast and history: best time to go, today against a typical day, the past 7 days">Forecast and history${icon('chev-right')}<small>3 h back · 3 h ahead</small></a>
+            <a class="card-title card-link" href="#/forecast" aria-label="Forecast and history: today from 3am against a past day, and the past 7 days, for both crossings">Forecast and history${icon('chev-right')}<small>3 h back · 3 h ahead</small></a>
             ${dirTag(dirKey)}
         </div>
         <div class="legend" style="margin:0 0 4px">
-            <span><i style="--c:${cw}"></i>Woodlands</span>
-            <span><i style="--c:${ct}"></i>Tuas</span>
-            <span><i class="dash" style="--c:${cw}"></i>Forecast</span>
+            <span>${lineKey('solid', cw)}Woodlands</span>
+            <span>${lineKey('solid', ct)}Tuas</span>
+            <span>${lineKey(LINE.forecast.kind, '#334155')}${LINE.forecast.label}</span>
         </div>
         ${chart}
         ${next ? `<p class="card-note" style="margin-top:8px">Woodlands in an hour: <b class="lv-${level(next.min).key} lv-text">${fmtDur(next.min)}</b> at ${clock(next.t)}</p>` : ''}
@@ -112,7 +113,7 @@ function infoSheet(w, t) {
         html: `
             ${[w, t].map((c) => `<div class="sheet-sec"><h3>${icon('car')}${esc(c.name)}</h3><p>${src(c)}${c.at ? ` Latest: ${clock(c.at)}.` : ''}</p></div>`).join('')}
             <div class="sheet-sec"><h3>${icon('flat')}Trend</h3><p>The last 30 minutes against the hour before: 10% lower reads "Clearing", 10% higher "Building up".</p></div>
-            <div class="sheet-sec"><h3>${icon('clock')}Usual</h3><p>Woodlands compares with the typical-day profile for this day and time. Tuas compares with the usual time for the route at this hour.</p></div>
+            <div class="sheet-sec"><h3>${icon('forecast')}Reading the charts</h3><p>Every chart uses the same lines. Colour is the crossing: Woodlands blue, Tuas purple. Solid is today, dashed is the forecast, dotted is a past day to compare with (on Forecast and history: yesterday, the same day last week, or the typical day for this weekday). The thin grey lines mark busy (30 min) and heavy (50 min). A day runs from 3am to 3am.</p></div>
             <div class="sheet-sec"><h3>${icon('map')}Live map</h3><p>Colour is speed along the road, drawn for the direction you have picked, with arrows the way it goes. Tap a crossing to see it as a straight line, Malaysia at the top and Singapore at the bottom: its time splits into the Singapore and Malaysia clearances, with the queue into each. The map can show your location; it stays on this device.</p></div>
             <div class="sheet-sec"><h3>${icon('info')}Not door to door</h3><p>Both are times for each crossing's road stretch, including the queue and checks the road data can see. The two crossings are measured a little differently, so compare them as a guide.</p></div>`,
     });

@@ -1,9 +1,9 @@
 // Data layer: fetches the public feeds (read-only) and turns them into one model per
 // crossing and direction. Nothing here writes anywhere.
-import { API, CROSSINGS, DIRS, TUNING, QUEUE_RULE, CHECKPOINT_COUNTRY, CAMERA_HEADING } from './config.js';
+import { API, CROSSINGS, DIRS, TUNING, QUEUE_RULE, CHECKPOINT_COUNTRY, CAMERA_HEADING, DAY_START_HOUR, SGT } from './config.js';
 import { parseSgt, fetchJson, mean, polyMeasure, sgtParam, pool } from './util.js';
 
-const raw = { traffic: null, routes: null, approaches: null, approachShapes: null, curve: null, baseline: null, cameras: null };
+const raw = { traffic: null, routes: null, approaches: null, approachShapes: null, curve: null, days: null, cameras: null };
 const status = { loading: true, curve: 'idle', errors: {}, fetchedAt: 0 };
 const listeners = new Set();
 
@@ -21,7 +21,7 @@ async function grab(key, url, timeout) {
     }
 }
 
-// Travel times, routes, the typical day and the cameras together; the forecast curve on
+// Travel times, routes, the day history and the cameras together; the forecast curve on
 // its own, because a cold forecast-api can take a minute and a half to answer.
 export async function refreshAll() {
     status.loading = true;
@@ -30,7 +30,7 @@ export async function refreshAll() {
         grab('routes', API.routes),
         grab('approaches', API.approaches),
         raw.approachShapes ? null : grab('approachShapes', API.approachShapes),
-        grab('baseline', `${API.forecast}?baseline=profile&hours=24`, 60000),
+        grab('days', API.dayHistory),
         grab('cameras', API.cameras),
     ]);
     status.loading = false;
@@ -102,12 +102,6 @@ function curveFor(dirKey) {
         .filter((p) => !Number.isNaN(p.t) && p.min != null);
 }
 
-function baselineFor(dirKey) {
-    const d = raw.baseline?.directions?.[dirKey];
-    if (!Array.isArray(d)) return [];
-    return d.map((b) => ({ t: Date.parse(b.bin_start), min: b.forecast_min })).filter((b) => !Number.isNaN(b.t) && b.min != null);
-}
-
 function trendOf(series, at) {
     const R = TUNING.trendRecentMin * 60000, P = TUNING.trendPriorMin * 60000;
     const recent = series.filter((p) => p.t > at - R).map((p) => p.min);
@@ -139,19 +133,13 @@ export function crossing(cKey, dirKey, now = Date.now()) {
     const c = CROSSINGS[cKey];
     const route = routeFeed(c.routes[dirKey]);
     const latest = route?.readings.at(-1) || null;
-    let history, usual = null, forecast = [], typicalAhead = [], typicalPast = [];
+    let history, forecast = [];
 
     if (cKey === 'woodlands') {
         history = gmapsSeries(dirKey);
         forecast = curveFor(dirKey);
-        typicalAhead = baselineFor(dirKey);
-        const b = typicalAhead.find((x) => Math.abs(x.t - now) <= 15 * 60000) || null;
-        const f = forecast[0];
-        usual = b ? { min: b.min, label: 'typical' } : f?.base != null ? { min: f.base, label: 'typical' } : null;
     } else {
         history = route ? route.readings.map((r) => ({ t: r.t, min: r.min })) : [];
-        typicalPast = route ? route.readings.filter((r) => r.typical != null).map((r) => ({ t: r.t, min: r.typical })) : [];
-        usual = latest?.typical != null ? { min: latest.typical, label: 'typical' } : null;
     }
 
     const last = history.at(-1) || null;
@@ -166,9 +154,6 @@ export function crossing(cKey, dirKey, now = Date.now()) {
         stale,
         history,
         forecast,
-        typicalAhead,
-        typicalPast,
-        usual,
         trend: last ? trendOf(history, last.t) : { key: 'flat', text: 'Steady' },
         everyMin: cadenceMin(history),
         queueM: queueMetres(latest, route?.zones),
@@ -186,6 +171,65 @@ export function recommend(dirKey, now = Date.now()) {
     const [best, other] = w.now <= t.now ? [w, t] : [t, w];
     const diff = other.now - best.now;
     return { best, other, w, t, diff, same: diff < TUNING.sameWithinMin };
+}
+
+// ── Day history (day-history.json) ──────────────────────────────────────────
+// A day runs from 3am SGT to 3am (the file's day_start_hour), named by the date it starts. Points in the file are
+// [minute of the day, sec]; here every past day is laid on today's axis by its minute of the day, so 6pm yesterday
+// sits over 6pm today.
+const HOUR_MS = 3600000, DAY_MS = 24 * HOUR_MS, SGT_MS = 8 * HOUR_MS;
+const dayHistory = () => (raw.days?.version === 1 && raw.days.crossings ? raw.days : null);
+const startHour = () => (Number.isInteger(dayHistory()?.day_start_hour) ? dayHistory().day_start_hour : DAY_START_HOUR);
+
+// The start (epoch ms) of the day `t` falls in.
+export function dayStartOf(t = Date.now()) {
+    const off = SGT_MS - startHour() * HOUR_MS;
+    return Math.floor((t + off) / DAY_MS) * DAY_MS - off;
+}
+const dateOf = (start) => new Date(start + SGT_MS).toISOString().slice(0, 10);
+
+function dayPoints(list, start) {
+    return (Array.isArray(list) ? list : [])
+        .filter((p) => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]))
+        .map(([m, sec, days]) => ({ t: start + m * 60000, min: sec / 60, ...(days ? { days } : {}) }));
+}
+
+// Today for one crossing and direction, from 3am to 3am, with the past days to set beside it:
+//   { start, end, weekday, today, past: { yesterday, last_week, typical }, weeks, hours }
+// `today` joins the file's readings since 3am with any newer live reading (`live`, e.g. crossing().history). A past
+// day with no readings is []. Right after 3am, until the fetcher's next run, the file still names the day before as
+// today: its readings are then yesterday's, and last week and the typical day wait for the next run.
+// `hours`: the 7 days before the file's today, hour by hour from 3am: [{ start, min: [24 values or null] }].
+export function dayView(cKey, dirKey, live = [], now = Date.now()) {
+    const start = dayStartOf(now), end = start + DAY_MS;
+    const f = dayHistory();
+    const d = f?.crossings?.[cKey]?.directions?.[dirKey] || null;
+    const fresh = !!d && f.today === dateOf(start);
+    const behind = !!d && f.today === dateOf(start - DAY_MS);
+    const byMin = new Map();
+    for (const p of fresh ? dayPoints(d.today?.points, start) : []) byMin.set(Math.round(p.t / 60000), p);
+    for (const p of live) if (p.t >= start && p.t < end) byMin.set(Math.round(p.t / 60000), { t: p.t, min: p.min });
+    const today = [...byMin.values()].sort((a, b) => a.t - b.t);
+    const past = {
+        yesterday: fresh ? dayPoints(d.yesterday?.points, start) : behind ? dayPoints(d.today?.points, start) : [],
+        last_week: fresh ? dayPoints(d.last_week?.points, start) : [],
+        typical: fresh ? dayPoints(d.typical?.points, start) : [],
+    };
+    const fileStart = fresh ? start : behind ? start - DAY_MS : null;
+    const hours = fileStart != null && Array.isArray(d.hours)
+        ? d.hours.map((h) => ({ start: Date.parse(`${h.date}T00:00:00+08:00`) + startHour() * HOUR_MS, min: (h.sec || []).map((v) => (Number.isFinite(v) ? v / 60 : null)) }))
+            .filter((h) => Number.isFinite(h.start) && h.start < (fileStart ?? 0))
+        : [];
+    return {
+        start,
+        end,
+        startHour: startHour(),
+        weekday: new Date(start).toLocaleDateString('en-US', { weekday: 'long', timeZone: SGT }),
+        today,
+        past,
+        weeks: Number.isInteger(f?.typical?.weeks) ? f.typical.weeks : null,
+        hours,
+    };
 }
 
 // Forecast metadata for the Forecast tab's footnote.

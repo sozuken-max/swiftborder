@@ -12,6 +12,7 @@ expects every 20, set by `FETCH_INTERVAL_MIN`):
    non-`OK` `status`), plus the carried-forward rows below.
 3. Rebuilds the last-24 h snapshot `gs://swiftborder-public/traffic-24h.json` that `hosting/` reads.
    A snapshot failure does not fail the run.
+4. With `HISTORY_ENABLED`, rewrites LinkPulse's day history `day-history.json` (Day history, below).
 
 If `TOMTOM_ENABLED` is on, the same run does steps 1-3 a second time with TomTom (below), into its own
 table and snapshot. TomTom also logs the two **Tuas** (Second Link) routes; Google does not.
@@ -517,10 +518,34 @@ Hosting serves what a deploy uploads, not files that change every few minutes.
 The step never fails the run and runs beside the providers. A feed answer that fails leaves its frame out; a run that
 finds nothing at all writes nothing, so the site keeps the last manifest.
 
+## Day history for LinkPulse (1.17.0)
+
+LinkPulse's Forecast and history section draws today against a past day and colours the past week by hour. Past days
+are only in BigQuery, so with `HISTORY_ENABLED` each run (after the providers have written their rows) writes
+`gs://swiftborder-public/day-history.json` (`HISTORY_OBJECT`) from [`dayhistory.js`](dayhistory.js):
+
+- **A day runs from 3am to 3am** (`DAY_START_HOUR`, SGT), named by the date it starts, so the late-night queue stays
+  on its day and the chart never cuts through the evening peak's tail. At 1am on Sunday, today is still Saturday.
+- **Per crossing and direction:** `today` (every reading since today's 3am), `yesterday`, `last_week` (the same
+  weekday a week ago), `typical` and `hours`. A point is `[minute of the day (0 = 3am), sec]`.
+- **`typical`:** the same weekday over the last `HISTORY_TYPICAL_WEEKS` weeks (4; 1-8), on a 20-minute grid. Each
+  day's readings in a bin are averaged first, so a day read every 5 minutes counts once like one read every 20, then
+  the days; a bin needs half the weeks (rounded up) or it is left out. Points add the number of days averaged.
+- **`hours`:** the 7 days before today, hour by hour from 3am (the mean of the hour's readings, `null` with none),
+  for the heat map.
+- **Which numbers:** the provider the site shows. Woodlands is Google (`travel_times`), Tuas TomTom
+  (`travel_times_tomtom`) through `calibration.js` (no model covers Tuas, so TomTom's own time). Real readings only:
+  `OK`, not carried forward, never interpolated.
+
+One query per table from the start of the oldest typical day (29 days with 4 weeks), small columns only
+(`t`, `route_id`, `sec`, `distance_m`). Never fails the run; a failure is logged under `[history]` and the site keeps
+the last file. The run's JSON reports `history` (`readings`, `today`, `weeks`, or `error`). Same bucket and cache header
+as the snapshots.
+
 ## Configuration
 
 The switches are set by the deploy, from [`cloudbuild.yaml`](cloudbuild.yaml) (`--update-env-vars` in the Deploy
-step): `GMAPS_ENABLED`, `TOMTOM_ENABLED`, `APPROACHES_ENABLED`, `CAMERAS_ENABLED`, `CAMERA_COPY`, `FETCH_INTERVAL_MIN` and `CALIBRATION_MODEL_URI`. To change one, change that
+step): `GMAPS_ENABLED`, `TOMTOM_ENABLED`, `APPROACHES_ENABLED`, `CAMERAS_ENABLED`, `CAMERA_COPY`, `HISTORY_ENABLED`, `HISTORY_TYPICAL_WEEKS`, `FETCH_INTERVAL_MIN` and `CALIBRATION_MODEL_URI`. To change one, change that
 line and merge; the next build sets it. A value set by hand on the service is overwritten at the next deploy, so
 do not. Keys live in Secret Manager and on the service, never in the repo. Everything else keeps its default below
 or the value on the service (`--update-env-vars` leaves variables it does not name alone).
@@ -540,6 +565,9 @@ or the value on the service (`--update-env-vars` leaves variables it does not na
 | `CAMERA_OBJECT` | `camera-history.json` (must differ from the other objects, outside `cameras/`) |
 | `CAMERA_IDS` | the 11 LinkPulse cameras: `2701`-`2706`, `4703`, `4712`-`4714`, `4716` |
 | `CAMERA_WINDOW_MIN` / `CAMERA_PROBE_MIN` | `60` (10-180) / `4` (1-4: must stay under LTA's shortest gap, 280 s) |
+| `HISTORY_ENABLED` | `false`; writes LinkPulse's day history (Day history, above) |
+| `HISTORY_OBJECT` | `day-history.json` (must differ from the other objects, outside `cameras/`) |
+| `HISTORY_TYPICAL_WEEKS` | `4` (1-8): how many past same weekdays the typical line averages |
 | `BQ_DATASET` / `BQ_TABLE` | `causeway` / `travel_times` |
 | `BQ_LOCATION` | `US` |
 | `CALIBRATION_MODEL_URI` | `bundled` (`models/tomtom-to-google.json`); `gs://bucket/object` for a retrained model, falling back to the bundled one; `off` shows TomTom's own times. `cloudbuild.yaml` sets `gs://swiftborder-public/models/tomtom-to-google/latest.json` |

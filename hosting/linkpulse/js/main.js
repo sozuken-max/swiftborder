@@ -3,7 +3,7 @@
 //
 // Sections are #/overview, #/forecast, #/map, #/cameras and #/trips: Live map and Forecast from the header's
 // shortcuts, all of them from the menu. #/map/woodlands and #/map/tuas open the map zoomed to that crossing.
-import { DIRS, CROSSINGS, TUNING, PHOTO } from './config.js';
+import { DIRS, CROSSINGS, TUNING, PHOTO, COMPARE } from './config.js';
 import { refreshAll, onData, dataStatus, feedTime, crossing } from './data.js';
 import { $, $$, esc, store, clock, ago } from './util.js';
 import { initSheets, openSheet, icon, toast } from './ui.js';
@@ -23,6 +23,8 @@ const state = {
     // The crossing the person uses: the overview's headline, and Forecast and Cameras open on it. Most drivers keep
     // to one, so it is saved.
     crossing: CROSSINGS[saved.crossing] ? saved.crossing : 'woodlands',
+    // The past day Forecast sets beside today (config.js COMPARE), saved like the rest.
+    compare: COMPARE[saved.compare] ? saved.compare : 'typical',
     mapFocus: null,           // crossing the map zooms to when it next draws (#/map/<crossing>)
 };
 
@@ -30,7 +32,7 @@ const ctx = {
     state,
     set(patch, rerender = true) {
         Object.assign(state, patch);
-        store.set(PREFS_KEY, { dir: state.dir, crossing: state.crossing });
+        store.set(PREFS_KEY, { dir: state.dir, crossing: state.crossing, compare: state.compare });
         if (rerender) renderCurrent();
     },
     go(tab) { location.hash = `#/${tab}`; },
@@ -135,7 +137,8 @@ function aboutSheet() {
             ${row('Woodlands travel times', 'traffic', `Both directions${(() => { const m = crossing('woodlands', 'SG_TO_MY').everyMin; return m ? `, every ${m} minutes` : ''; })()}. Real readings only.`)}
             ${row('Road speeds and queues', 'routes', 'Woodlands and Tuas: live time, speeds along the road and queues.')}
             ${row('Approach roads', 'approaches', 'Road speeds toward Woodlands on the BKE, the last few km of the KJE, SLE and Mandai Rd, Woodlands Rd, Woodlands Centre Rd and Turf Club Ave, To Johor only.')}
-            ${row('Forecast and typical day', 'baseline', 'Exploratory model for Woodlands and the typical-day profile.')}
+            ${row('Forecast', 'curve', 'Exploratory model for Woodlands, up to 5 hours ahead.')}
+            ${row('Past days', 'days', 'Both crossings: today from 3am, yesterday, the same day last week, the typical day for this weekday, and the past 7 days by hour.')}
             ${row('LTA traffic cameras', 'cameras', 'data.gov.sg, refreshed every minute on Cameras.')}
             <div class="sheet-sec"><h3>${icon('map')}Maps</h3><p>Map data © OpenStreetMap contributors, tiles by OpenFreeMap, drawn with MapLibre. Your location, if you turn it on in the map, stays on this device.</p></div>
             <div class="sheet-sec"><h3>${icon('info')}Sample parts</h3><p>Trip tracking is simulated and trip history is sample data.</p></div>

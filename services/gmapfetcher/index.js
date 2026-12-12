@@ -5,7 +5,7 @@ import { Storage } from '@google-cloud/storage';
 import { fillCalibrated, fillMidpoints } from './snapshot.js';
 import { CARRY_TAG, carryForward, ensureColumns, insertWithFallback, parseFlag, parseInterval, toSgtParts } from './carry.js';
 import { RAW_COLUMNS, applyTomTomResponse, flagOffRoute, tomtomDestination, tomtomRawColumns, tomtomUrl } from './tomtom.js';
-import { routesFor } from './routes.js';
+import { ROUTES, routesFor } from './routes.js';
 import { buildRouteMap, parseHours } from './routemap.js';
 import { CALIBRATION_COLUMNS, annotateRows, calibrationInfo, calibratePoint, makeCalibrator } from './calibration.js';
 import { makeModelLoader, parseModel } from './modelsource.js';
@@ -13,6 +13,7 @@ import { readFileSync } from 'node:fs';
 import { APPROACH_TILES, approachSpeeds, buildApproaches, decodeTile, flowTileUrl } from './flowtiles.js';
 import { parseIds, parseMinutes } from './cameras.js';
 import { runCameraHistory } from './camerarun.js';
+import { buildDayHistory, historySources, parseWeeks, windowStart } from './dayhistory.js';
 
 const MAPS_KEY = process.env.GOOGLE_MAPS_API_KEY;
 const TOMTOM_KEY = process.env.TOMTOM_API_KEY;
@@ -55,6 +56,12 @@ const CAMERA_IDS = parseIds(process.env.CAMERA_IDS);
 const CAMERA_WINDOW_MIN = parseMinutes('CAMERA_WINDOW_MIN', process.env.CAMERA_WINDOW_MIN, 60, 10, 180);
 // Must stay below the shortest gap between LTA's frames (280 s on 2026-12-12), or a frame can fall between asks.
 const CAMERA_PROBE_MIN = parseMinutes('CAMERA_PROBE_MIN', process.env.CAMERA_PROBE_MIN, 4, 1, 4);
+// LinkPulse's day history (dayhistory.js): today from 3am, yesterday, the same day last week and the same weekday over
+// the last HISTORY_TYPICAL_WEEKS weeks, plus the past 7 days by hour, as HISTORY_OBJECT in the public bucket. Off unless
+// set. Reads both tables; writes nothing to BigQuery.
+const HISTORY_ENABLED = parseFlag('HISTORY_ENABLED', process.env.HISTORY_ENABLED, false);
+const HISTORY_OBJECT = process.env.HISTORY_OBJECT || 'day-history.json';
+const HISTORY_TYPICAL_WEEKS = parseWeeks(process.env.HISTORY_TYPICAL_WEEKS);
 // Must match the Cloud Scheduler `Gmap-Woodlands` cadence.
 const FETCH_INTERVAL_MIN = parseInterval(process.env.FETCH_INTERVAL_MIN);
 
@@ -69,6 +76,9 @@ if ([SNAPSHOT_OBJECT, TOMTOM_SNAPSHOT_OBJECT, ROUTE_MAP_OBJECT].includes(APPROAC
 }
 if ([SNAPSHOT_OBJECT, TOMTOM_SNAPSHOT_OBJECT, ROUTE_MAP_OBJECT, APPROACHES_OBJECT].includes(CAMERA_OBJECT) || CAMERA_OBJECT.startsWith('cameras/')) {
   throw new Error(`CAMERA_OBJECT must differ from the other objects and sit outside cameras/ (${CAMERA_OBJECT})`);
+}
+if ([SNAPSHOT_OBJECT, TOMTOM_SNAPSHOT_OBJECT, ROUTE_MAP_OBJECT, APPROACHES_OBJECT, CAMERA_OBJECT].includes(HISTORY_OBJECT) || HISTORY_OBJECT.startsWith('cameras/')) {
+  throw new Error(`HISTORY_OBJECT must differ from the other objects and sit outside cameras/ (${HISTORY_OBJECT})`);
 }
 if (TOMTOM_SNAPSHOT_OBJECT === SNAPSHOT_OBJECT) {
   throw new Error(`TOMTOM_SNAPSHOT_OBJECT must differ from SNAPSHOT_OBJECT (${SNAPSHOT_OBJECT})`);
@@ -504,6 +514,61 @@ async function runApproaches(observedAt) {
   }
 }
 
+// LinkPulse's day history (dayhistory.js), after the providers have written this run's rows. One query per table, from
+// the start of the typical line's oldest day; small columns only. TomTom times go through calibration.js (the same
+// model the run uses), so the history agrees with the live numbers. Never throws: a failure is logged and the site
+// keeps the last file.
+async function runDayHistory(observedAt) {
+  try {
+    const sources = historySources(ROUTES);
+    const now = toSgtParts(observedAt).datetime.slice(0, 16);
+    const from = new Date(windowStart(now, HISTORY_TYPICAL_WEEKS) - 8 * 3600 * 1000);
+    const query = (table, routeIds) => bigquery.query({
+      query: `
+        SELECT
+          FORMAT_DATETIME('%Y-%m-%dT%H:%M', observed_at_sgt) AS t,
+          route_id,
+          duration_in_traffic_sec AS sec,
+          distance_m
+        FROM \`${BQ_DATASET}.${table}\`
+        WHERE observed_date_sgt >= DATE_SUB(DATE(@from, 'Asia/Singapore'), INTERVAL 1 DAY)
+          AND observed_at >= @from
+          AND status = 'OK'
+          AND duration_in_traffic_sec IS NOT NULL
+          AND NOT STARTS_WITH(IFNULL(error_message, ''), '${CARRY_TAG}')
+          AND route_id IN UNNEST(@routes)
+        ORDER BY observed_at
+      `,
+      location: BQ_LOCATION,
+      params: { from: bigquery.timestamp(from), routes: routeIds },
+    }).then(([rows]) => rows);
+    const ids = (provider) => sources.filter((s) => s.provider === provider).map((s) => s.route_id);
+    const [gmaps, tomtom, model] = await Promise.all([
+      ids('gmaps').length ? query(BQ_TABLE, ids('gmaps')) : [],
+      ids('tomtom').length ? query(TOMTOM_BQ_TABLE, ids('tomtom')) : [],
+      loadCalibrationModel().then((m) => m.doc, () => null),
+    ]);
+    const cal = makeCalibrator(model, tomtom);
+    const rows = [
+      ...gmaps,
+      ...tomtom.map((r) => ({ ...r, sec: calibratePoint(r.route_id, [r.t, r.sec, null], cal)[1] })),
+    ];
+    const payload = buildDayHistory({ rows, sources, now, updatedAtSgt: toSgtParts(observedAt).datetime, weeks: HISTORY_TYPICAL_WEEKS });
+    await storage
+      .bucket(SNAPSHOT_BUCKET)
+      .file(HISTORY_OBJECT)
+      .save(JSON.stringify(payload), {
+        contentType: 'application/json',
+        metadata: { cacheControl: 'public, max-age=300' },
+      });
+    return { readings: rows.length, today: payload.today, weeks: HISTORY_TYPICAL_WEEKS };
+  } catch (err) {
+    const error = String(err?.message || err).slice(0, 500);
+    console.error('[history] write failed:', error);
+    return { error };
+  }
+}
+
 // LinkPulse's camera history (camerarun.js); never throws.
 const runCameras = (observedAt) => runCameraHistory({
   bucket: storage.bucket(SNAPSHOT_BUCKET),
@@ -526,6 +591,9 @@ http('fetchTravelTimes', async (req, res) => {
     CAMERAS_ENABLED ? runCameras(observedAt) : Promise.resolve(null),
   ]);
 
+  // After the providers, so today's line ends at this run's reading.
+  const history = HISTORY_ENABLED ? await runDayHistory(observedAt) : null;
+
   const providers = {};
   enabled.forEach((p, i) => {
     providers[p.name] = results[i];
@@ -537,7 +605,7 @@ http('fetchTravelTimes', async (req, res) => {
     const { rows, ...rest } = r;
     summary[name] = rest;
   }
-  console.log(JSON.stringify({ observed_at: observedAt.toISOString(), providers: summary, ...(approaches ? { approaches } : {}), ...(cameras ? { cameras } : {}) }));
+  console.log(JSON.stringify({ observed_at: observedAt.toISOString(), providers: summary, ...(approaches ? { approaches } : {}), ...(cameras ? { cameras } : {}), ...(history ? { history } : {}) }));
 
   // 500 if any enabled provider failed to write; the others have still written their rows.
   const failed = results.some((r) => r.error);
@@ -546,5 +614,6 @@ http('fetchTravelTimes', async (req, res) => {
     providers,
     ...(approaches ? { approaches } : {}),
     ...(cameras ? { cameras } : {}),
+    ...(history ? { history } : {}),
   });
 });
