@@ -2,6 +2,16 @@
 
 Repo and deploy changes that are not worth repeating in long-lived READMEs. For what is live in GCP, query project `swiftborder` and refresh [docs/inventory.md](docs/inventory.md).
 
+## 2026-12-13 (gmapfetcher 1.19.0: each provider on its own cadence, ready for TomTom every 10 minutes)
+
+- `services/gmapfetcher` 1.19.0 prepares for Cloud Scheduler `Gmap-Woodlands` going from every 20 minutes to every 10, with Google kept at 20 (Distance Matrix free tier: 2 routes, about 4,500 of 5,000 a month) and TomTom at 10 (4 routes, about 17,900 of 20,000). With the scheduler still at 20 nothing changes: both providers read every run and keep their +10 carried copy.
+- Per-provider cadence: `GMAPS_EVERY_MIN` (20) and `TOMTOM_EVERY_MIN` (10), set in `cloudbuild.yaml`. A run calls a provider only when its SGT 10-minute slot is on that provider's grid (`carry.js` `slotMinute`, `isDue`); a skipped provider is listed as `not_due` in the run log and response, not as an error. The approach-road flow tiles follow TomTom's cadence (their own 200,000-a-month allowance: about 8,900 at 10 minutes).
+- Carried-forward copies follow each provider's reading interval (`readingInterval`), not the scheduler's tick, so Google keeps its +10 copy for `v_bins_10min` and forecast-api when the scheduler ticks every 10. The snapshot fills gaps up to 20 minutes for every provider, so the 24 hours of 20-minute history still get their 5-minute points after the switch.
+- Calibration (`calibration.js` `gridBin`) covers every 10-minute bin, not only :00, :20 and :40: a :10 reading uses its own history 20, 40 ... 160 minutes back, with the same trees; training stays on Google's 20-minute grid. On the 14 Dec export with lags hidden to mimic the first 160 minutes after the switch, JB to SG MAE vs Google was 5.9 / 5.4 / 5.1 min with 0 / 1 / all lags (raw 6.9); SG to JB 7.4 / 6.1 / 6.0 (raw 7.2). The :10 estimates have no Google label, so they cannot be scored.
+- `services/tomtomcal/make_gbm_fixture.py`: the live case "off the 20-minute grid: no estimate" is now a :30 case that reads only its own phase (Python `predict_one` and Node agree); the model in the fixture is unchanged.
+- Tests: carry (`parseEvery`, `slotMinute`, `isDue`, `readingInterval`), gbm (`gridBin` on every bin, a :50 estimate from its own phase only, a first :50 reading with no history); `node --test` 122 pass. Not deployed or run against GCP from this session.
+- Switchover, when wanted: `Gmap-Woodlands` to `*/10 * * * *` (aligned to :00), then `FETCH_INTERVAL_MIN=10` in `cloudbuild.yaml` (until then TomTom also writes a redundant +10 copy, which its readers drop).
+
 ## 2026-12-13 (LinkPulse: new hero photos)
 
 - `hosting/linkpulse`: new destination photos behind the top of each section, both portrait (a highway through Johor's hills; Marina Bay Sands and the skyline), framed in the hero photo cropper artifact and set in `js/config.js` `PHOTO` (whole width; lighter shade on Johor, 0.26). They are `img/hero-my.webp` and `img/hero-sg.webp` (1000 × 1778, WebP), new names so no phone pairs a cached old photo with the new framing; `img/dir-*.webp` are removed. The desktop column's offsets are the phone framing scaled to its 640 px width. The Singapore file's name says it was generated with Gemini; the photos' source and licence are not otherwise recorded.

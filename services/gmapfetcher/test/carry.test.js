@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CARRY_TAG, carryForward, parseInterval, insertWithFallback, ensureColumns } from '../carry.js';
+import {
+  CARRY_TAG, carryForward, ensureColumns, insertWithFallback, isDue, parseEvery, parseInterval, readingInterval, slotMinute,
+} from '../carry.js';
 import { readFileSync } from 'node:fs';
 
 const ok = {
@@ -47,6 +49,41 @@ test('interval defaults to 20 and must be a multiple of 10', () => {
   assert.equal(parseInterval(undefined), 20);
   assert.equal(parseInterval('10'), 10);
   for (const bad of ['5', '15', '0', 'x']) assert.throws(() => parseInterval(bad));
+});
+
+test('parseEvery: a provider cadence is a multiple of 10 that divides the day, with a default', () => {
+  assert.equal(parseEvery('GMAPS_EVERY_MIN', undefined, 20), 20);
+  assert.equal(parseEvery('GMAPS_EVERY_MIN', '', 20), 20);
+  assert.equal(parseEvery('TOMTOM_EVERY_MIN', '10', 20), 10);
+  assert.equal(parseEvery('X', '60', 20), 60);
+  for (const bad of ['5', '15', '0', '70', 'x', '-10']) assert.throws(() => parseEvery('X', bad, 20), /X must be/);
+});
+
+test('slotMinute and isDue: the SGT 10-minute slot a run is in, and whether a provider reads on it', () => {
+  assert.equal(slotMinute(new Date('2026-12-13T16:00:01Z')), 0); // 00:00 SGT
+  assert.equal(slotMinute(new Date('2026-12-13T16:19:59Z')), 10);
+  assert.equal(slotMinute(new Date('2026-12-13T15:59:30Z')), 1430); // 23:50 SGT
+  // Scheduler every 20 min (:00, :20, :40): both providers read every run, as before 1.19.0.
+  for (const t of ['16:00:02', '16:20:03', '16:40:01', '17:00:00']) {
+    const at = new Date(`2026-12-13T${t}Z`);
+    assert.ok(isDue(at, 20) && isDue(at, 10), t);
+  }
+  // Scheduler every 10 min: Google on :00, :20, :40 only, TomTom every run.
+  for (const t of ['16:10:02', '16:30:03', '16:50:01']) {
+    const at = new Date(`2026-12-13T${t}Z`);
+    assert.ok(!isDue(at, 20) && isDue(at, 10), t);
+  }
+});
+
+test('readingInterval: how far apart a provider\'s readings land for a cadence and a scheduler tick', () => {
+  assert.equal(readingInterval(20, 20), 20); // today: both providers, scheduler every 20
+  assert.equal(readingInterval(10, 20), 20); // TomTom set to 10 before the scheduler changes: still every 20
+  assert.equal(readingInterval(20, 10), 20); // Google after the scheduler goes to 10
+  assert.equal(readingInterval(10, 10), 10); // TomTom after
+  assert.equal(readingInterval(30, 20), 60);
+  // The carried copies that follow: one for a 20-minute reading, none for a 10-minute one.
+  assert.equal(carryForward([ok], readingInterval(20, 10)).length, 1);
+  assert.equal(carryForward([ok], readingInterval(10, 10)).length, 0);
 });
 
 test('carried copies leave out the columns they are told to drop', () => {

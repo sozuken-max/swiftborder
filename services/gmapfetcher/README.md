@@ -3,8 +3,9 @@
 Source of the Cloud Run service `gmap-woodlands-fetcher` (`asia-southeast1`), copied from the
 console **Source** tab on 2026-10-13. Node.js 22, function entry point `fetchTravelTimes`.
 
-Every run (Cloud Scheduler `Gmap-Woodlands`; every 5 minutes until 2026-10-13, then every 10; this code
-expects every 20, set by `FETCH_INTERVAL_MIN`):
+Every run (Cloud Scheduler `Gmap-Woodlands`; every 5 minutes until 2026-10-13, then every 10, then every 20; this
+code takes a tick of 10 or 20 minutes, set by `FETCH_INTERVAL_MIN`, and from 1.19.0 calls Google only on :00, :20
+and :40 and TomTom on every 10-minute tick: see "Per-provider cadence" below):
 
 1. Calls the Google Maps Distance Matrix API (`traffic_model: best_guess`) for two Woodlands routes:
    `mandai_to_shell_jb` (`SG_TO_MY`) and `jb_to_woodlands` (`MY_TO_SG`).
@@ -33,9 +34,10 @@ sits on the right carriageway, not a TomTom or Google reading.
 - **Why Google stays on Woodlands only:** the Woodlands rows are the forecast's label, and 2 routes every
   20 minutes (about 4,400 elements a month) already sits just under the Distance Matrix Advanced free tier
   (5,000 a month). Tuas on Google would add about the same again, roughly USD 37 a month.
-- **TomTom budget:** 4 calls a run. Every 20 minutes that is 288 a day, about 8,900 in a 31-day month,
-  under half of a 20,000-a-month quota. Every 10 minutes would be about 17,900 (89%); keep TomTom at 20.
-  Manual test calls count against the same quota. The approach roads (1.10.0, below) add 2 flow-tile calls a
+- **TomTom budget:** 4 calls a reading. Every 20 minutes that is 288 a day, about 8,900 in a 31-day month,
+  under half of a 20,000-a-month quota. Every 10 minutes (`TOMTOM_EVERY_MIN=10` with the scheduler every 10) it is
+  576 a day, about 17,900 (89%), which leaves about 2,100 a month (some 68 a day) for manual test calls, which count
+  against the same quota. The approach roads (1.10.0, below) add 2 flow-tile calls a
   run, which TomTom counts against its own allowance, not this one.
 - **Woodlands Checkpoint car lanes (1.7.1):** TomTom's lines through the Woodlands Checkpoint ran 35 m
   (`mandai_to_shell_jb`) and 16 m (`jb_to_woodlands`) from the car lanes, through lanes cars cannot use (bus
@@ -164,10 +166,11 @@ fails does not stop the other; the run then returns 500.
     (`calibration.error`). [`gbm.js`](gbm.js) walks the trees. It refuses any file whose check rows (sklearn's own
     predictions) it cannot reproduce.
   - **History comes from the snapshot query.** The same 24 hours of real TomTom rows build the snapshot, the
-    calibrator (bins floored to 10 minutes as in `v_provider_compare`, only :00/:20/:40, readings over 12 km
-    missing) and the 3-hour route map, so no extra BigQuery query is made.
-  - **TomTom's own time** is shown with `CALIBRATION_MODEL_URI=off`, on Tuas (no Google labels), for a reading off
-    the 20-minute grid, and if the snapshot query fails.
+    calibrator (bins floored to 10 minutes as in `v_provider_compare`, each with its lags 20, 40 ... minutes
+    back, readings over 12 km missing) and the 3-hour route map, so no extra BigQuery query is made.
+  - **TomTom's own time** is shown with `CALIBRATION_MODEL_URI=off`, on Tuas (no Google labels), and if the
+    snapshot query fails. Until 1.19.0 also for a reading off the 20-minute grid; since then :10, :30 and :50
+    readings are calibrated too (Per-provider cadence, below).
   - The estimate is used as it is. It can be under TomTom's time, and then every stretch gets faster by one factor.
     It is not smoothed: the model's "Do NOT" list found smoothing made it worse.
   - The 1.8.x model (TomTom + k x delay over free flow, per time band) is gone. It was off from 1.8.1 (findings 14).
@@ -338,7 +341,8 @@ storage stays well inside the 10 GB free tier for years. Check the real size wit
 Each real Woodlands row also gets `calibrated_sec` (the TomTom -> Google model's estimate, whole seconds) and
 `calibration_id` (the model's id, for example `tt2g-20261212T1111`), so `/backend` and SQL can show how the model
 did over time. `duration_in_traffic_sec` stays TomTom's own time. Both are `NULL` on Tuas, failed, `OFF_ROUTE` and
-carried-forward rows, readings over the model's 12 km, off the 20-minute grid, and with `CALIBRATION_MODEL_URI=off`.
+carried-forward rows, readings over the model's 12 km, and with `CALIBRATION_MODEL_URI=off` (and, before 1.19.0,
+off the 20-minute grid).
 The model's 3-hour lags come from one extra query per run (`queryRecentReadings`, the last 200 minutes of real rows
 of the same table, partition-filtered); missing lags are allowed, as in training. If the query fails, the rows are
 written without the estimate and the run goes on.
@@ -383,14 +387,15 @@ serving. The Cloud Build deploy (`services update --image`) leaves env vars and 
 
 ## 20-minute fetch, 10-minute bins, 5-minute snapshot
 
-The fetcher runs every `FETCH_INTERVAL_MIN` minutes (default 20, a multiple of 10) to stay within the
-Distance Matrix free tier. Everything downstream still expects **one row per route in every 10-minute
+The fetcher runs every `FETCH_INTERVAL_MIN` minutes (default 20, a multiple of 10); Google reads every 20 to stay
+within the Distance Matrix free tier. Everything downstream still expects **one row per route in every 10-minute
 bin**: `v_bins_10min`, the positional `LAG`/`LEAD` in `v_training_set`, and the time-based lags and
 labels in `forecast-api` (`y_30` is three bins ahead, so with 20-minute rows only it would always land on
 an empty bin and no 30-minute model could be fitted).
 
-So each run at T also writes, for every `OK` route, a **carried-forward** copy of the same reading at
-T+10 (T+10 and T+20 at 30 minutes; none at 10). It is a normal `status = 'OK'` row with
+So each reading at T also gets, for every `OK` route, a **carried-forward** copy of the same reading at
+T+10 (T+10 and T+20 at 30 minutes; none at 10). The spacing is the provider's, not the scheduler's
+(`readingInterval` in `carry.js`): Google, every 20, gets its +10 copy whether the scheduler ticks every 10 or 20. It is a normal `status = 'OK'` row with
 `error_message = 'carried_forward from <T>'`. It uses only the reading at T, so no bin ever holds a later
 observation, and it is in BigQuery before its bin opens. A failed call is not carried, so a failed run
 leaves its bins empty, as before. To drop carried rows from a query:
@@ -401,7 +406,7 @@ copies of the previous bin. Persistence is exactly right on those bins, so MAE m
 the switch is not comparable with the 5/10-minute period unless carried rows are filtered out.
 
 The JSON snapshot skips carried rows and keeps the website's 5-minute grid: between two real points
-whose gap is within 1 minute of 10, 15 or 20 minutes (up to `FETCH_INTERVAL_MIN`), `snapshot.js` adds
+whose gap is within 1 minute of 10, 15 or 20 minutes (up to 20, or the provider's reading interval if longer), `snapshot.js` adds
 straight-line points every 5 minutes (duration rounded to whole seconds, speed to 2 dp). Each point is
 `[datetime_sgt, duration_in_traffic_sec, speed_kmh, interpolated]`; the newest point is always real.
 5-minute history and longer gaps are left as they are.
@@ -411,6 +416,32 @@ Interpolated points are deliberately **not** written to BigQuery: a 12:05 point 
 `forecast-api` had already read it.
 
 Tests: `npm test` (Node's built-in runner, no install needed for `test/`).
+
+### Per-provider cadence (1.19.0)
+
+Each provider reads on its own grid of SGT times: `GMAPS_EVERY_MIN` (20: :00, :20, :40) and `TOMTOM_EVERY_MIN`
+(10). A run works out its 10-minute slot (`slotMinute`, so a run a few seconds late still counts as on time) and
+calls a provider only if the slot is on that provider's grid (`isDue`). A provider cannot read faster than the
+scheduler ticks, so:
+
+| Scheduler `Gmap-Woodlands` | `FETCH_INTERVAL_MIN` | Google | TomTom (and the approach-road tiles) |
+| --- | --- | --- | --- |
+| every 20 (`*/20`, as now) | 20 | every run, +10 copy | every run, +10 copy (as before 1.19.0) |
+| every 10 (`*/10`) | 10 | :00, :20, :40, +10 copy; skipped on :10, :30, :50 (`not_due` in the run log) | every run, no copy |
+| every 10, variable not yet changed | 20 | same | every run, plus a redundant +10 copy that every TomTom reader drops |
+
+Day history and camera history run on every tick. The cron must keep ticks on 10-minute slots from :00 (`*/10`
+or `*/20`, not `5-55/10`): a run at :05 is in the :00 slot, so it would call Google twice in that slot. A manual
+run off the grid (at :10, say) calls TomTom only.
+
+Calibration at :10, :30 and :50 (`calibration.js` `gridBin`): the model was trained on Google's 20-minute grid,
+and training stays there (`tomtom_to_google.clean` keeps :00, :20 and :40 rows, where Google has a label). A :10
+reading is calibrated with its own history, 20, 40 ... 160 minutes back (:50, :30, :10 ...), and the hour of day
+is a smooth input, so the same trees apply. For the first 160 minutes after TomTom goes to 10, a :10 reading has
+only part of that history (the trees handle missing lags): on the 14 Dec export, hiding lags the same way, JB to
+SG MAE vs Google was 5.9 min with only the current reading, 5.4 with 20 minutes of history and 5.1 with all of it
+(raw TomTom 6.9); SG to JB 7.4, 6.1 and 6.0 (raw 7.2). There is no Google label at :10, so the :10 estimates
+themselves cannot be scored.
 
 ## Approach roads for LinkPulse (1.10.0)
 
@@ -548,7 +579,7 @@ as the snapshots.
 ## Configuration
 
 The switches are set by the deploy, from [`cloudbuild.yaml`](cloudbuild.yaml) (`--update-env-vars` in the Deploy
-step): `GMAPS_ENABLED`, `TOMTOM_ENABLED`, `APPROACHES_ENABLED`, `CAMERAS_ENABLED`, `CAMERA_COPY`, `HISTORY_ENABLED`, `HISTORY_TYPICAL_WEEKS`, `FETCH_INTERVAL_MIN` and `CALIBRATION_MODEL_URI`. To change one, change that
+step): `GMAPS_ENABLED`, `TOMTOM_ENABLED`, `APPROACHES_ENABLED`, `CAMERAS_ENABLED`, `CAMERA_COPY`, `HISTORY_ENABLED`, `HISTORY_TYPICAL_WEEKS`, `FETCH_INTERVAL_MIN`, `GMAPS_EVERY_MIN`, `TOMTOM_EVERY_MIN` and `CALIBRATION_MODEL_URI`. To change one, change that
 line and merge; the next build sets it. A value set by hand on the service is overwritten at the next deploy, so
 do not. Keys live in Secret Manager and on the service, never in the repo. Everything else keeps its default below
 or the value on the service (`--update-env-vars` leaves variables it does not name alone).
@@ -560,7 +591,8 @@ or the value on the service (`--update-env-vars` leaves variables it does not na
 | `GMAPS_ENABLED` / `TOMTOM_ENABLED` | `true` / `false` (`true/false`, `1/0`, `yes/no`, `on/off`) |
 | `TOMTOM_BQ_TABLE` | `travel_times_tomtom` (must differ from `BQ_TABLE`) |
 | `TOMTOM_SNAPSHOT_OBJECT` | `traffic-24h-tomtom.json` (must differ from `SNAPSHOT_OBJECT`) |
-| `FETCH_INTERVAL_MIN` | `20` (must match the scheduler) |
+| `FETCH_INTERVAL_MIN` | `20` (should match the scheduler's tick, 10 or 20) |
+| `GMAPS_EVERY_MIN` / `TOMTOM_EVERY_MIN` | `20` / `10`: each provider's cadence in minutes, a multiple of 10 that divides a day; never faster than the tick (Per-provider cadence, above) |
 | `APPROACHES_ENABLED` | `false`; with `TOMTOM_ENABLED`, fetches the approach roads' flow tiles (2 calls a run) |
 | `APPROACHES_OBJECT` | `approaches-tomtom.json` (must differ from the other objects) |
 | `CAMERAS_ENABLED` | `false`; keeps the last hour of LTA camera frames for LinkPulse (Camera history, above) |

@@ -68,12 +68,36 @@ test('featureRow: hour on a 24 h circle, dow 0 = Monday, missing lags as NaN', (
   assert.equal(featureRow(Array(9).fill(1), '2026-12-14T00:00')[11], 0); // Monday
 });
 
-test('gridBin: floored to 10 minutes, only :00, :20 and :40', () => {
+test('gridBin: floored to 10 minutes, every 10-minute bin (1.19.0), or only a coarser grid when asked', () => {
   assert.equal(gridBin('2026-12-09T18:40'), '2026-12-09T18:40');
   assert.equal(gridBin('2026-12-09T18:49'), '2026-12-09T18:40');
-  assert.equal(gridBin('2026-12-09T18:31'), null);
-  assert.equal(gridBin('2026-12-09T18:50'), null);
+  assert.equal(gridBin('2026-12-09T18:31'), '2026-12-09T18:30');
+  assert.equal(gridBin('2026-12-09T18:50'), '2026-12-09T18:50');
+  assert.equal(gridBin('2026-12-09T18:50', 20), null);
   assert.equal(gridBin('nope'), null);
+});
+
+const shift = (t, min) => new Date(Date.parse(`${t}:00Z`) + min * 60000).toISOString().slice(0, 16);
+
+test('makeCalibrator: a :10, :30 or :50 reading is estimated from its own history, 20, 40 ... minutes back', () => {
+  const c = MODEL.live_cases[0]; // full 3-hour window on :00/:20/:40, newest at 18:40
+  // TomTom every 10 minutes: the same readings, plus readings 10 minutes later that are 5 minutes longer.
+  const late = c.rows.map((r) => ({ ...r, t: shift(r.t, 10), sec: r.sec + 300 }));
+  const both = [...c.rows, ...late].sort((a, b) => a.t.localeCompare(b.t));
+  const t50 = shift(c.t, 10);
+  const cal = makeCalibrator(MODEL, both);
+  // The :00/:20/:40 estimate is the one it always was: the readings between do not leak into its lags.
+  assert.equal(cal.sec(c.route_id, c.t), c.expected_sec);
+  // The :50 estimate reads only :50, :30, :10 ...: the same as a calibrator that never saw the other phase.
+  const own = makeCalibrator(MODEL, late).sec(c.route_id, t50);
+  assert.equal(cal.sec(c.route_id, t50), own);
+  const lags = Array.from({ length: 9 }, (_, k) => late.find((r) => r.t === shift(t50, -20 * k)).sec / 60);
+  const expect = predictRoute(MODEL.routes[c.route_id], featureRow(lags, t50, MODEL.hod, 20));
+  assert.equal(own, Math.round(Math.round(expect * 10) * 6));
+  assert.notEqual(own, c.expected_sec, 'a different reading, a different estimate');
+  // The first :50 reading after TomTom goes to 10 minutes: no history in its phase yet, still an estimate.
+  const first = makeCalibrator(MODEL, [...c.rows, late[late.length - 1]]).sec(c.route_id, t50);
+  assert.ok(Number.isInteger(first) && first > 0, String(first));
 });
 
 test('makeCalibrator matches tomtom_to_google.predict_one on every live case', () => {
@@ -94,7 +118,7 @@ test('calibratedSec: the model where it has an estimate, TomTom\'s own otherwise
   assert.equal(calibratedSec(c.route_id, tomtom, c.t, cal), c.expected_sec);
   assert.equal(calibratedSec(c.route_id, tomtom, c.t, null), tomtom); // no model loaded
   assert.equal(calibratedSec('tuas_sg_to_my', 700, c.t, cal), 700); // no model for the route
-  assert.equal(calibratedSec(c.route_id, 700, '2026-12-09T18:30', cal), 700); // off the grid
+  assert.equal(calibratedSec(c.route_id, 700, '2026-12-09T18:30', cal), 700); // no TomTom reading in that bin
   assert.equal(calibratedSec(c.route_id, null, c.t, cal), null);
   assert.equal(makeCalibrator(null, c.rows), null);
 });

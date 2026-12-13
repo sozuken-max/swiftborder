@@ -45,8 +45,10 @@ steps:
       - --region=$_DEPLOY_REGION
       - --image=$_AR_HOSTNAME/$_AR_PROJECT_ID/$_AR_REPOSITORY/$REPO_NAME/$_SERVICE_NAME:$COMMIT_SHA
       - --labels=managed-by=gcp-cloud-build-deploy-cloud-run,commit-sha=$COMMIT_SHA,gcb-build-id=$BUILD_ID,gcb-trigger-id=$_TRIGGER_ID
-      # The switches. FETCH_INTERVAL_MIN must match the Cloud Scheduler job Gmap-Woodlands (every 20 min: the
-      # public feeds read 20 minutes apart on 2026-12-12). APPROACHES_ENABLED: LinkPulse's approach roads, 2
+      # The switches. FETCH_INTERVAL_MIN: the Cloud Scheduler job Gmap-Woodlands's tick (every 20 min: the public
+      # feeds read 20 minutes apart on 2026-12-12); set it to 10 when the job goes to */10. GMAPS_EVERY_MIN and
+      # TOMTOM_EVERY_MIN: each provider's own cadence (Google 20 for its free tier, TomTom 10), on :00-aligned
+      # slots, never faster than the tick (README, "Per-provider cadence"). APPROACHES_ENABLED: LinkPulse's approach roads, 2
       # TomTom flow-tile calls a run (README, "Approach roads"). CALIBRATION_MODEL_URI: the TomTom -> Google model this
       # service only reads. A retrained latest.json in the public bucket if one has been uploaded (services/tomtomcal,
       # optional, by hand), else the model bundled in models/. "bundled" skips the bucket; "off" shows TomTom's own.
@@ -54,7 +56,7 @@ steps:
       # copy of each frame under cameras/ in the public bucket (README, "Camera history"). HISTORY_ENABLED: LinkPulse's
       # day history (day-history.json); HISTORY_TYPICAL_WEEKS: how many past same weekdays its typical line averages
       # (README, "Day history").
-      - --update-env-vars=GMAPS_ENABLED=true,TOMTOM_ENABLED=true,APPROACHES_ENABLED=true,CAMERAS_ENABLED=true,CAMERA_COPY=true,HISTORY_ENABLED=true,HISTORY_TYPICAL_WEEKS=4,FETCH_INTERVAL_MIN=20,CALIBRATION_MODEL_URI=gs://swiftborder-public/models/tomtom-to-google/latest.json
+      - --update-env-vars=GMAPS_ENABLED=true,TOMTOM_ENABLED=true,APPROACHES_ENABLED=true,CAMERAS_ENABLED=true,CAMERA_COPY=true,HISTORY_ENABLED=true,HISTORY_TYPICAL_WEEKS=4,FETCH_INTERVAL_MIN=20,GMAPS_EVERY_MIN=20,TOMTOM_EVERY_MIN=10,CALIBRATION_MODEL_URI=gs://swiftborder-public/models/tomtom-to-google/latest.json
       - --quiet
 
 substitutions:

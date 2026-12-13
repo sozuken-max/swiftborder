@@ -21,6 +21,41 @@ export function parseInterval(value, fallback = 20) {
   return n;
 }
 
+// Minutes between one provider's own readings (GMAPS_EVERY_MIN, TOMTOM_EVERY_MIN): a multiple of 10 that divides a
+// day, so its grid of SGT times (:00, :20, :40 for 20) is the same every day. Anything else throws.
+export function parseEvery(name, value, fallback) {
+  const n = value == null || value === '' ? fallback : Number(value);
+  if (!Number.isInteger(n) || n < BIN_MIN || n % BIN_MIN !== 0 || DAY_MIN % n !== 0) {
+    throw new Error(`${name} must be a multiple of ${BIN_MIN} that divides 1440, got ${value}`);
+  }
+  return n;
+}
+
+const DAY_MIN = 24 * 60;
+
+// The 10-minute SGT slot a run belongs to, as minutes since SGT midnight (a run that starts a few seconds late
+// stays in its slot).
+export function slotMinute(date) {
+  const sgtMin = Math.floor((date.getTime() + 8 * 3600 * 1000) / MINUTE_MS);
+  return (Math.floor(sgtMin / BIN_MIN) * BIN_MIN) % DAY_MIN;
+}
+
+// Whether a provider that reads every `everyMin` minutes is due on the run at `date`: its slot is on the
+// provider's grid. Every scheduled run is on a 10-minute slot, so with the scheduler at 20 minutes (:00, :20, :40)
+// a 10- or 20-minute provider is due on every run, and at 10 minutes a 20-minute provider on every other one.
+export function isDue(date, everyMin) {
+  return slotMinute(date) % everyMin === 0;
+}
+
+const gcd = (a, b) => (b ? gcd(b, a % b) : a);
+
+// Minutes from one of a provider's readings to its next: the next scheduler run (every `tickMin`) that is also on
+// the provider's grid (every `everyMin`). It sets how many carried-forward copies a reading gets and the gap the
+// snapshot fills. A 10-minute provider on a 20-minute scheduler still reads every 20.
+export function readingInterval(everyMin, tickMin) {
+  return (everyMin / gcd(everyMin, tickMin)) * tickMin;
+}
+
 // On/off switch from an env var: true/false, 1/0, yes/no, on/off (any case); unset or empty = fallback.
 // Anything else throws, so a typo fails the revision at startup instead of silently stopping a provider.
 export function parseFlag(name, value, fallback) {

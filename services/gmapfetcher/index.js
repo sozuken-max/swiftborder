@@ -3,7 +3,7 @@ import { Client } from '@googlemaps/google-maps-services-js';
 import { BigQuery } from '@google-cloud/bigquery';
 import { Storage } from '@google-cloud/storage';
 import { fillCalibrated, fillMidpoints } from './snapshot.js';
-import { CARRY_TAG, carryForward, ensureColumns, insertWithFallback, parseFlag, parseInterval, toSgtParts } from './carry.js';
+import { CARRY_TAG, carryForward, ensureColumns, insertWithFallback, isDue, parseEvery, parseFlag, parseInterval, readingInterval, toSgtParts } from './carry.js';
 import { RAW_COLUMNS, applyTomTomResponse, flagOffRoute, tomtomDestination, tomtomRawColumns, tomtomUrl } from './tomtom.js';
 import { ROUTES, routesFor } from './routes.js';
 import { buildRouteMap, parseHours } from './routemap.js';
@@ -62,8 +62,14 @@ const CAMERA_PROBE_MIN = parseMinutes('CAMERA_PROBE_MIN', process.env.CAMERA_PRO
 const HISTORY_ENABLED = parseFlag('HISTORY_ENABLED', process.env.HISTORY_ENABLED, false);
 const HISTORY_OBJECT = process.env.HISTORY_OBJECT || 'day-history.json';
 const HISTORY_TYPICAL_WEEKS = parseWeeks(process.env.HISTORY_TYPICAL_WEEKS);
-// Must match the Cloud Scheduler `Gmap-Woodlands` cadence.
+// How often Cloud Scheduler `Gmap-Woodlands` calls this service (its tick). Should match the job's cadence.
 const FETCH_INTERVAL_MIN = parseInterval(process.env.FETCH_INTERVAL_MIN);
+// How often each provider reads, on its own grid of SGT times: a run calls a provider only when its 10-minute slot
+// is on that grid (carry.js isDue). Google stays at 20 for the Distance Matrix free tier (2 routes, about 4,500 a
+// month); TomTom can read every 10 (4 routes, about 17,900 a month of its 20,000) once the scheduler ticks every
+// 10. With the scheduler at 20 both read every run, as before 1.19.0. Neither can read faster than the tick.
+const GMAPS_EVERY_MIN = parseEvery('GMAPS_EVERY_MIN', process.env.GMAPS_EVERY_MIN, 20);
+const TOMTOM_EVERY_MIN = parseEvery('TOMTOM_EVERY_MIN', process.env.TOMTOM_EVERY_MIN, 10);
 
 if (TOMTOM_BQ_TABLE === BQ_TABLE) {
   throw new Error(`TOMTOM_BQ_TABLE must differ from BQ_TABLE (${BQ_TABLE})`);
@@ -205,6 +211,7 @@ const PROVIDERS = [
   {
     name: 'gmaps',
     enabled: GMAPS_ENABLED,
+    everyMin: GMAPS_EVERY_MIN,
     key: MAPS_KEY,
     keyVar: 'GOOGLE_MAPS_API_KEY',
     fetchRoute,
@@ -215,6 +222,7 @@ const PROVIDERS = [
   {
     name: 'tomtom',
     enabled: TOMTOM_ENABLED,
+    everyMin: TOMTOM_EVERY_MIN,
     key: TOMTOM_KEY,
     keyVar: 'TOMTOM_API_KEY',
     fetchRoute: fetchTomTomRoute,
@@ -237,7 +245,7 @@ const PROVIDERS = [
 // calibration.js, the filled points are drawn between calibrated readings, and TomTom's own time is kept as a
 // fifth column; BigQuery is only read, never rewritten. Returns the row count and the run's calibrator (built
 // from these rows: 24 hours is the 3-hour history every route-map reading needs), or null without a model.
-async function writeSnapshot(observedAt, routes, table, snapshotObject, calibrate = false, model = null) {
+async function writeSnapshot(observedAt, routes, table, snapshotObject, calibrate = false, model = null, gapMin = FETCH_INTERVAL_MIN) {
   const query = `
     SELECT
       FORMAT_DATETIME('%Y-%m-%dT%H:%M', observed_at_sgt) AS t,
@@ -265,7 +273,7 @@ async function writeSnapshot(observedAt, routes, table, snapshotObject, calibrat
     series[row.route_id].points.push([row.t, row.sec, row.speed_kmh]);
   }
   for (const [id, s] of Object.entries(series)) {
-    const fill = { gapMin: FETCH_INTERVAL_MIN };
+    const fill = { gapMin };
     s.points = calibrate
       ? fillCalibrated(s.points, s.points.map((pt) => calibratePoint(id, pt, calibrator)), fill)
       : fillMidpoints(s.points, fill);
@@ -406,7 +414,9 @@ async function runProvider(p, observedAt) {
     }
     rows = annotateRows(rows, history, rowModel);
   }
-  const carried = carryForward(rows, FETCH_INTERVAL_MIN, p.rawColumns);
+  // Copies fill the 10-minute bins until this provider's next reading: Google (every 20) gets one at +10 whether the
+  // scheduler ticks every 10 or 20, so the forecast's 10-minute views see the same rows either way.
+  const carried = carryForward(rows, readingInterval(p.everyMin, FETCH_INTERVAL_MIN), p.rawColumns);
 
   const table = bigquery.dataset(BQ_DATASET).table(p.table);
   const addedColumns = await ensureTableColumns(p, table);
@@ -428,7 +438,10 @@ async function runProvider(p, observedAt) {
   let snapshotError = null;
   let calibrator = null;
   try {
-    ({ points: snapshotPoints, calibrator } = await writeSnapshot(observedAt, p.routes, p.table, p.snapshotObject, p.calibrate, model));
+    // Gaps up to 20 minutes are filled even when this provider reads every 10: the 24 hours the snapshot shows
+    // still hold 20-minute readings for a day after the switch, and a missed reading is bridged as before.
+    const gapMin = Math.max(20, readingInterval(p.everyMin, FETCH_INTERVAL_MIN));
+    ({ points: snapshotPoints, calibrator } = await writeSnapshot(observedAt, p.routes, p.table, p.snapshotObject, p.calibrate, model, gapMin));
   } catch (err) {
     snapshotError = String(err?.message || err).slice(0, 500);
     console.error(`[${p.name}] Snapshot write failed:`, snapshotError);
@@ -583,8 +596,11 @@ const runCameras = (observedAt) => runCameraHistory({
 
 http('fetchTravelTimes', async (req, res) => {
   const observedAt = new Date();
-  const enabled = PROVIDERS.filter((p) => p.enabled);
-  const approachesOn = APPROACHES_ENABLED && TOMTOM_ENABLED && Boolean(TOMTOM_KEY);
+  // A provider not due on this run (Google on a :10, :30 or :50 tick) is skipped, not failed.
+  const enabled = PROVIDERS.filter((p) => p.enabled && isDue(observedAt, p.everyMin));
+  const notDue = PROVIDERS.filter((p) => p.enabled && !isDue(observedAt, p.everyMin)).map((p) => p.name);
+  // The approach roads are TomTom flow tiles: they follow TomTom's cadence.
+  const approachesOn = APPROACHES_ENABLED && TOMTOM_ENABLED && Boolean(TOMTOM_KEY) && isDue(observedAt, TOMTOM_EVERY_MIN);
   const [results, approaches, cameras] = await Promise.all([
     Promise.all(enabled.map((p) => runProvider(p, observedAt))),
     approachesOn ? runApproaches(observedAt) : Promise.resolve(null),
@@ -598,20 +614,21 @@ http('fetchTravelTimes', async (req, res) => {
   enabled.forEach((p, i) => {
     providers[p.name] = results[i];
   });
-  if (enabled.length === 0) console.warn('No provider enabled (GMAPS_ENABLED and TOMTOM_ENABLED are both off)');
+  if (!enabled.length && !notDue.length) console.warn('No provider enabled (GMAPS_ENABLED and TOMTOM_ENABLED are both off)');
 
   const summary = {};
   for (const [name, r] of Object.entries(providers)) {
     const { rows, ...rest } = r;
     summary[name] = rest;
   }
-  console.log(JSON.stringify({ observed_at: observedAt.toISOString(), providers: summary, ...(approaches ? { approaches } : {}), ...(cameras ? { cameras } : {}), ...(history ? { history } : {}) }));
+  console.log(JSON.stringify({ observed_at: observedAt.toISOString(), providers: summary, ...(notDue.length ? { not_due: notDue } : {}), ...(approaches ? { approaches } : {}), ...(cameras ? { cameras } : {}), ...(history ? { history } : {}) }));
 
   // 500 if any enabled provider failed to write; the others have still written their rows.
   const failed = results.some((r) => r.error);
   res.status(failed ? 500 : 200).json({
     observed_at_sgt: toSgtParts(observedAt).datetime,
     providers,
+    ...(notDue.length ? { not_due: notDue } : {}),
     ...(approaches ? { approaches } : {}),
     ...(cameras ? { cameras } : {}),
     ...(history ? { history } : {}),

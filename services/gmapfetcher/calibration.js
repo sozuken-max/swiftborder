@@ -9,8 +9,9 @@
 //
 // Training is not here, and is optional: the service ships with a trained model (models/tomtom-to-google.json), and a
 // retrain by hand (services/tomtomcal) can upload a newer latest.json that modelsource.js prefers. gbm.js walks the
-// trees. With calibration off, a route without a model (Tuas), a bin off the 20-minute grid, or an off-route reading,
-// the time is TomTom's own.
+// trees. With calibration off, a route without a model (Tuas), or an off-route reading, the time is TomTom's own.
+// Since 1.19.0 every 10-minute bin is calibrated (see gridBin): TomTom can read every 10 minutes while Google, the
+// training label, stays on 20.
 // The 1.8.x model (TomTom + k x delay, k per time band) is gone; see docs/findings.md 14 for why it was off.
 //
 // Rules for every caller:
@@ -51,9 +52,13 @@ export function calibrationInfo(cal) {
   };
 }
 
-// The 20-minute bin a reading falls in: its SGT minute floored to 10 minutes, as v_provider_compare bins, and
-// only bins on :00, :20 and :40 (the training grid). Null when off the grid or unreadable.
-export function gridBin(t, stepMin = 20) {
+// The bin a reading falls in: its SGT minute floored to 10 minutes, as v_provider_compare bins. Null when
+// unreadable, or off a `stepMin` grid if one is given. Since 1.19.0 every 10-minute bin is calibrated, not only
+// :00, :20 and :40: the model was trained on that 20-minute grid (Google's), but a reading at :10 has its own
+// history 20, 40 ... 160 minutes back once TomTom reads every 10 minutes, and the hour of day is a smooth input.
+// A :10 reading with no such history yet is estimated from what it has (the trees handle missing lags), and
+// gets its full window 160 minutes after TomTom starts reading every 10.
+export function gridBin(t, stepMin = 10) {
   const ms = parseMinute(t);
   if (!Number.isFinite(ms)) return null;
   const bin = Math.floor(ms / 600000) * 600000;
@@ -64,7 +69,7 @@ export function gridBin(t, stepMin = 20) {
 // read from BigQuery, oldest first: { route_id, t (SGT minute), sec, distance_m }. Only real readings (status OK,
 // not carried forward). Readings in the same 10-minute bin are averaged, as in v_provider_compare; a reading
 // longer than the model's off_route_m is missing. Returns null without a model.
-//   cal.sec(routeId, t) -> the model's estimate in whole seconds, or null (no model for the route, off the grid,
+//   cal.sec(routeId, t) -> the model's estimate in whole seconds, or null (no model for the route, unreadable t,
 //                          or no TomTom reading at t)
 export function makeCalibrator(model, rows) {
   if (!model) return null;
@@ -86,7 +91,7 @@ export function makeCalibrator(model, rows) {
   const memo = new Map();
   const sec = (routeId, t) => {
     const route = model.routes[routeId];
-    const bin = route ? gridBin(t, model.step_min ?? 20) : null;
+    const bin = route ? gridBin(t) : null;
     if (!bin) return null;
     const key = `${routeId}|${bin}`;
     if (memo.has(key)) return memo.get(key);
