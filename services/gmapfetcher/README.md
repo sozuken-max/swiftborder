@@ -606,7 +606,7 @@ or the value on the service (`--update-env-vars` leaves variables it does not na
 | `GMAPS_ENABLED` / `TOMTOM_ENABLED` | `true` / `false` (`true/false`, `1/0`, `yes/no`, `on/off`) |
 | `TOMTOM_BQ_TABLE` | `travel_times_tomtom` (must differ from `BQ_TABLE`) |
 | `TOMTOM_SNAPSHOT_OBJECT` | `traffic-24h-tomtom.json` (must differ from `SNAPSHOT_OBJECT`) |
-| `FETCH_INTERVAL_MIN` | `20` (should match the scheduler's tick, 10 or 20) |
+| `FETCH_INTERVAL_MIN` | `20` (should match the scheduler's tick, 10 or 20); `cloudbuild.yaml` sets `10` from 1.19.0 |
 | `GMAPS_EVERY_MIN` / `TOMTOM_EVERY_MIN` | `20` / `10`: each provider's cadence in minutes, a multiple of 10 that divides a day; never faster than the tick (Per-provider cadence, above) |
 | `APPROACHES_ENABLED` | `false`; with `TOMTOM_ENABLED`, fetches the approach roads' flow tiles (2 calls a run) |
 | `APPROACHES_OBJECT` | `approaches-tomtom.json` (must differ from the other objects) |
