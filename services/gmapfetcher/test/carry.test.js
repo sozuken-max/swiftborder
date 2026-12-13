@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  CARRY_TAG, carryForward, ensureColumns, insertWithFallback, isDue, parseEvery, parseInterval, readingInterval, slotMinute,
+  CARRY_TAG, carryForward, checkCadence, ensureColumns, insertWithFallback, isDue, parseEvery, parseInterval, readingInterval, slotMinute,
 } from '../carry.js';
 import { readFileSync } from 'node:fs';
 
@@ -66,12 +66,38 @@ test('slotMinute and isDue: the SGT 10-minute slot a run is in, and whether a pr
   // Scheduler every 20 min (:00, :20, :40): both providers read every run, as before 1.19.0.
   for (const t of ['16:00:02', '16:20:03', '16:40:01', '17:00:00']) {
     const at = new Date(`2026-12-13T${t}Z`);
-    assert.ok(isDue(at, 20) && isDue(at, 10), t);
+    assert.ok(isDue(at, 20, 20) && isDue(at, 10, 20), t);
   }
   // Scheduler every 10 min: Google on :00, :20, :40 only, TomTom every run.
   for (const t of ['16:10:02', '16:30:03', '16:50:01']) {
     const at = new Date(`2026-12-13T${t}Z`);
-    assert.ok(!isDue(at, 20) && isDue(at, 10), t);
+    assert.ok(!isDue(at, 20, 10) && isDue(at, 10, 10), t);
+  }
+  for (const t of ['16:00:02', '16:20:03', '16:40:01']) assert.ok(isDue(new Date(`2026-12-13T${t}Z`), 20, 10), t);
+  assert.equal(isDue(new Date('2026-12-13T16:10:02Z'), 20), false, 'the tick defaults to 10');
+});
+
+test('isDue: a 20-minute scheduler calls Google on every run, whichever minutes it lands on (late and hand-made runs too)', () => {
+  // Ticks on :10, :30, :50 SGT (a 10-50/20 schedule, or a time zone half an hour off): Google is not starved.
+  for (const t of ['16:10:02', '16:30:03', '16:50:01', '16:15:00', '16:10:30']) {
+    assert.ok(isDue(new Date(`2026-12-13T${t}Z`), 20, 20), t);
+  }
+  // Scheduler every 10 on 5-55/10: one Google run in each 20 minutes, at :05, :25, :45.
+  const at = (m) => new Date(Date.UTC(2026, 11, 13, 16, m, 2));
+  assert.deepEqual([5, 15, 25, 35, 45, 55].filter((m) => isDue(at(m), 20, 10)), [5, 25, 45]);
+  // An hourly provider on a 20-minute scheduler: one run an hour, in either phase.
+  assert.deepEqual([0, 20, 40, 60, 80, 100].filter((m) => isDue(at(m), 60, 20)), [0, 60]);
+  assert.deepEqual([10, 30, 50, 70, 90, 110].filter((m) => isDue(at(m), 60, 20)), [10, 70]);
+  // Trusts the tick: scheduler every 10 with FETCH_INTERVAL_MIN still 20 calls Google every run.
+  assert.ok(isDue(at(10), 20, 20) && isDue(at(20), 20, 20));
+});
+
+test('checkCadence: a cadence and the tick must divide one another', () => {
+  for (const [every, tick] of [[20, 10], [20, 20], [10, 20], [10, 10], [60, 20], [10, 30]]) {
+    assert.equal(checkCadence('GMAPS_EVERY_MIN', every, tick), every);
+  }
+  for (const [every, tick] of [[20, 30], [30, 20], [40, 30]]) {
+    assert.throws(() => checkCadence('GMAPS_EVERY_MIN', every, tick), /GMAPS_EVERY_MIN \(\d+\) and FETCH_INTERVAL_MIN/);
   }
 });
 

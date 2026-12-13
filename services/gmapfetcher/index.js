@@ -3,7 +3,7 @@ import { Client } from '@googlemaps/google-maps-services-js';
 import { BigQuery } from '@google-cloud/bigquery';
 import { Storage } from '@google-cloud/storage';
 import { fillCalibrated, fillMidpoints } from './snapshot.js';
-import { CARRY_TAG, carryForward, ensureColumns, insertWithFallback, isDue, parseEvery, parseFlag, parseInterval, readingInterval, toSgtParts } from './carry.js';
+import { CARRY_TAG, carryForward, checkCadence, ensureColumns, insertWithFallback, isDue, parseEvery, parseFlag, parseInterval, readingInterval, toSgtParts } from './carry.js';
 import { RAW_COLUMNS, applyTomTomResponse, flagOffRoute, tomtomDestination, tomtomRawColumns, tomtomUrl } from './tomtom.js';
 import { ROUTES, routesFor } from './routes.js';
 import { buildRouteMap, parseHours } from './routemap.js';
@@ -64,12 +64,14 @@ const HISTORY_OBJECT = process.env.HISTORY_OBJECT || 'day-history.json';
 const HISTORY_TYPICAL_WEEKS = parseWeeks(process.env.HISTORY_TYPICAL_WEEKS);
 // How often Cloud Scheduler `Gmap-Woodlands` calls this service (its tick). Should match the job's cadence.
 const FETCH_INTERVAL_MIN = parseInterval(process.env.FETCH_INTERVAL_MIN);
-// How often each provider reads, on its own grid of SGT times: a run calls a provider only when its 10-minute slot
-// is on that grid (carry.js isDue). Google stays at 20 for the Distance Matrix free tier (2 routes, about 4,500 a
+// How often each provider reads. Google stays at 20 for the Distance Matrix free tier (2 routes, about 4,500 a
 // month); TomTom can read every 10 (4 routes, about 17,900 a month of its 20,000) once the scheduler ticks every
-// 10. With the scheduler at 20 both read every run, as before 1.19.0. Neither can read faster than the tick.
-const GMAPS_EVERY_MIN = parseEvery('GMAPS_EVERY_MIN', process.env.GMAPS_EVERY_MIN, 20);
-const TOMTOM_EVERY_MIN = parseEvery('TOMTOM_EVERY_MIN', process.env.TOMTOM_EVERY_MIN, 10);
+// 10. A run calls a provider on the first tick of each of its windows (carry.js isDue), so with the scheduler at
+// 20 both read every run, as before 1.19.0, whichever minutes the ticks fall on. Neither reads faster than the
+// tick. The decision trusts FETCH_INTERVAL_MIN: set it to 10 before the scheduler goes to every 10 minutes, or
+// Google is called on every run until it is.
+const GMAPS_EVERY_MIN = checkCadence('GMAPS_EVERY_MIN', parseEvery('GMAPS_EVERY_MIN', process.env.GMAPS_EVERY_MIN, 20), FETCH_INTERVAL_MIN);
+const TOMTOM_EVERY_MIN = checkCadence('TOMTOM_EVERY_MIN', parseEvery('TOMTOM_EVERY_MIN', process.env.TOMTOM_EVERY_MIN, 10), FETCH_INTERVAL_MIN);
 
 if (TOMTOM_BQ_TABLE === BQ_TABLE) {
   throw new Error(`TOMTOM_BQ_TABLE must differ from BQ_TABLE (${BQ_TABLE})`);
@@ -596,11 +598,12 @@ const runCameras = (observedAt) => runCameraHistory({
 
 http('fetchTravelTimes', async (req, res) => {
   const observedAt = new Date();
-  // A provider not due on this run (Google on a :10, :30 or :50 tick) is skipped, not failed.
-  const enabled = PROVIDERS.filter((p) => p.enabled && isDue(observedAt, p.everyMin));
-  const notDue = PROVIDERS.filter((p) => p.enabled && !isDue(observedAt, p.everyMin)).map((p) => p.name);
+  // A provider not due on this run (Google on the second tick of its 20 minutes) is skipped, not failed.
+  const due = (everyMin) => isDue(observedAt, everyMin, FETCH_INTERVAL_MIN);
+  const enabled = PROVIDERS.filter((p) => p.enabled && due(p.everyMin));
+  const notDue = PROVIDERS.filter((p) => p.enabled && !due(p.everyMin)).map((p) => p.name);
   // The approach roads are TomTom flow tiles: they follow TomTom's cadence.
-  const approachesOn = APPROACHES_ENABLED && TOMTOM_ENABLED && Boolean(TOMTOM_KEY) && isDue(observedAt, TOMTOM_EVERY_MIN);
+  const approachesOn = APPROACHES_ENABLED && TOMTOM_ENABLED && Boolean(TOMTOM_KEY) && due(TOMTOM_EVERY_MIN);
   const [results, approaches, cameras] = await Promise.all([
     Promise.all(enabled.map((p) => runProvider(p, observedAt))),
     approachesOn ? runApproaches(observedAt) : Promise.resolve(null),

@@ -4,8 +4,8 @@ Source of the Cloud Run service `gmap-woodlands-fetcher` (`asia-southeast1`), co
 console **Source** tab on 2026-10-13. Node.js 22, function entry point `fetchTravelTimes`.
 
 Every run (Cloud Scheduler `Gmap-Woodlands`; every 5 minutes until 2026-10-13, then every 10, then every 20; this
-code takes a tick of 10 or 20 minutes, set by `FETCH_INTERVAL_MIN`, and from 1.19.0 calls Google only on :00, :20
-and :40 and TomTom on every 10-minute tick: see "Per-provider cadence" below):
+code takes a tick of 10 or 20 minutes, set by `FETCH_INTERVAL_MIN`; from 1.19.0 each provider has its own cadence,
+Google every 20 minutes and TomTom every 10 once the scheduler ticks every 10: see "Per-provider cadence" below):
 
 1. Calls the Google Maps Distance Matrix API (`traffic_model: best_guess`) for two Woodlands routes:
    `mandai_to_shell_jb` (`SG_TO_MY`) and `jb_to_woodlands` (`MY_TO_SG`).
@@ -419,20 +419,33 @@ Tests: `npm test` (Node's built-in runner, no install needed for `test/`).
 
 ### Per-provider cadence (1.19.0)
 
-Each provider reads on its own grid of SGT times: `GMAPS_EVERY_MIN` (20: :00, :20, :40) and `TOMTOM_EVERY_MIN`
-(10). A run works out its 10-minute slot (`slotMinute`, so a run a few seconds late still counts as on time) and
-calls a provider only if the slot is on that provider's grid (`isDue`). A provider cannot read faster than the
-scheduler ticks, so:
+Each provider has its own cadence: `GMAPS_EVERY_MIN` (20) and `TOMTOM_EVERY_MIN` (10). The scheduler's tick is
+`FETCH_INTERVAL_MIN`: the service cannot see the Cloud Scheduler job, so this variable is how it knows. A run calls
+a provider when it is the first tick in one of that provider's windows (`isDue`: its 10-minute SGT slot, modulo
+the cadence, is under the tick). So:
+
+- tick at least as long as the cadence (scheduler 20, Google 20 or TomTom 10): the provider is called on every
+  run, whichever minutes the ticks fall on (:00, :20, :40 or :10, :30, :50), and on a late or hand-made run;
+- shorter tick (scheduler 10, Google 20): one run in each 20 minutes, the first (:00, :20, :40 on `*/10`; :05,
+  :25, :45 on `5-55/10`). A provider is never called faster than the tick.
+
+A cadence and the tick must divide one another (20 and 10, 10 and 20, 60 and 20); otherwise the service refuses
+to start (`checkCadence`), as a 20-minute Google on a 30-minute tick would read unevenly.
 
 | Scheduler `Gmap-Woodlands` | `FETCH_INTERVAL_MIN` | Google | TomTom (and the approach-road tiles) |
 | --- | --- | --- | --- |
 | every 20 (`*/20`, as now) | 20 | every run, +10 copy | every run, +10 copy (as before 1.19.0) |
+| every 20 | 10 (step 1 of the switch) | every run on :00, :20, :40, +10 copy | every run, no copy |
 | every 10 (`*/10`) | 10 | :00, :20, :40, +10 copy; skipped on :10, :30, :50 (`not_due` in the run log) | every run, no copy |
-| every 10, variable not yet changed | 20 | same | every run, plus a redundant +10 copy that every TomTom reader drops |
+| every 10 | 20 (**wrong order**) | **every run: double the Distance Matrix calls, over the free tier** | every run, plus a +10 copy every TomTom reader drops |
 
-Day history and camera history run on every tick. The cron must keep ticks on 10-minute slots from :00 (`*/10`
-or `*/20`, not `5-55/10`): a run at :05 is in the :00 slot, so it would call Google twice in that slot. A manual
-run off the grid (at :10, say) calls TomTom only.
+**Switching to every 10 minutes:** first set `FETCH_INTERVAL_MIN=10` in `cloudbuild.yaml`, merge and let the
+deploy finish; then change the scheduler (`*/10 * * * *`), at a quiet hour such as 2am so the calibration's
+warm-up (below) falls in light traffic. Going back: scheduler to `*/20` first, then the variable to 20. The
+variable must say the truth; the minutes the ticks fall on do not matter.
+
+Each tick must call the service once: two calls in one tick (a `*/5` schedule with the variable at 10, or a
+second job) call Google twice in that window. Day history and camera history run on every tick.
 
 Calibration at :10, :30 and :50 (`calibration.js` `gridBin`): the model was trained on Google's 20-minute grid,
 and training stays there (`tomtom_to_google.clean` keeps :00, :20 and :40 rows, where Google has a label). A :10
@@ -441,7 +454,9 @@ is a smooth input, so the same trees apply. For the first 160 minutes after TomT
 only part of that history (the trees handle missing lags): on the 14 Dec export, hiding lags the same way, JB to
 SG MAE vs Google was 5.9 min with only the current reading, 5.4 with 20 minutes of history and 5.1 with all of it
 (raw TomTom 6.9); SG to JB 7.4, 6.1 and 6.0 (raw 7.2). There is no Google label at :10, so the :10 estimates
-themselves cannot be scored.
+themselves cannot be scored. During that warm-up a :10 estimate differs from the one it settles to by 1.5 to 3.4
+minutes on average (up to about 9; 12-14 Dec readings, bundled model), about as much as the time itself moves in
+20 minutes, so the calibrated line zig-zags for up to 160 minutes after the switch.
 
 ## Approach roads for LinkPulse (1.10.0)
 

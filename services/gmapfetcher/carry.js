@@ -40,11 +40,26 @@ export function slotMinute(date) {
   return (Math.floor(sgtMin / BIN_MIN) * BIN_MIN) % DAY_MIN;
 }
 
-// Whether a provider that reads every `everyMin` minutes is due on the run at `date`: its slot is on the
-// provider's grid. Every scheduled run is on a 10-minute slot, so with the scheduler at 20 minutes (:00, :20, :40)
-// a 10- or 20-minute provider is due on every run, and at 10 minutes a 20-minute provider on every other one.
-export function isDue(date, everyMin) {
-  return slotMinute(date) % everyMin === 0;
+// Whether a provider that reads every `everyMin` minutes is due on the run at `date`, when the scheduler calls every
+// `tickMin` minutes (FETCH_INTERVAL_MIN): the run is the first tick in one of the provider's windows of `everyMin`
+// minutes from SGT midnight. Which minutes the ticks fall on does not matter:
+// - a tick at least as long as the cadence (scheduler 20, Google 20 or TomTom 10): every run, whether the ticks land
+//   on :00, :20, :40 or on :10, :30, :50, and a late or hand-made run too;
+// - a shorter tick (scheduler 10, Google 20): one run in each window, the one in its first 10 minutes (:00, :20, :40
+//   for */10; :05, :25, :45 for 5-55/10).
+// It trusts `tickMin`: with the scheduler at 10 and FETCH_INTERVAL_MIN still 20, Google would be called every run.
+// checkCadence keeps the pair one where this gives evenly spaced readings.
+export function isDue(date, everyMin, tickMin = BIN_MIN) {
+  return slotMinute(date) % everyMin < tickMin;
+}
+
+// A provider's cadence and the scheduler's tick must divide one another (20 and 10, 20 and 20, 10 and 20, 60 and
+// 20), or its readings would come unevenly (every 30 minutes on a 20-minute grid). Throws at startup otherwise.
+export function checkCadence(name, everyMin, tickMin) {
+  if (everyMin % tickMin !== 0 && tickMin % everyMin !== 0) {
+    throw new Error(`${name} (${everyMin}) and FETCH_INTERVAL_MIN (${tickMin}) must divide one another`);
+  }
+  return everyMin;
 }
 
 const gcd = (a, b) => (b ? gcd(b, a % b) : a);
