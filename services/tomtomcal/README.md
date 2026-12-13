@@ -15,12 +15,31 @@ to t-160m), hour of day (sin, cos) and day of week. The label is Google's `durat
 agreed file: `early_stopping=False` is explicit. With sklearn's default (`"auto"`), early stopping would switch on by
 itself past 10,000 rows (about 20 weeks of data) and change the model unasked. Results today are the same.
 
-## First calibration: `tt2g-20261212T1111` (the weights in use)
+## Weekend-evening correction: `tt2g-20261212T1111-adj20261214` (the model in use)
+
+The same trees as the first calibration below, plus one fixed correction ([`adjust.py`](adjust.py)): **JB to SG,
+Saturday and Sunday evenings 20:00 to 01:00, +4.39 min.** In predictions made on weeks the model had not seen
+(walk-forward, 9 Nov to 14 Dec), JB to SG ran under Google on every Saturday evening (-4.6 to -8.5 min) and
+on most Sunday evenings, averaging -4.75 min over those 150 bins; weekday evenings and SG to JB stayed within about
+1-2 min. The correction is that mean, sign flipped and shrunk by n / (n + 12); a route gets one only if it is at
+least 1 min (SG to JB's would be +0.12). gmapfetcher adds it after the trees; every other bin is unchanged.
+
+Checked the same way, each week corrected only from earlier weeks' residuals, on the last 3 weeks to 14 Dec:
+JB to SG weekend evenings 6.71 -> 5.45 min MAE, bias -5.45 -> -1.94; all JB to SG bins 3.72 -> 3.64; SG to JB
+unchanged. 5 of 7 evenings improved; the two light evenings (6 Dec, the tail of 22 Nov) got about 1-3 min worse,
+since the correction is the same whatever the traffic. Changing the model instead (a weekend-evening feature,
+recency weights, squared-error loss) moved that bias by under 1.5 min.
+
+Made with `python job.py --adjust runs/tt2g-20261212T1111 --csv <14 Dec export> --out
+runs/tt2g-20261212T1111-adj20261214`, which refits only the corrections and keeps the trees. A full retrain
+(`python job.py`) fits them too, into `adjust` in `models.json` and `report.json`.
+
+## First calibration: `tt2g-20261212T1111` (the trees in use)
 
 Trained 12 Dec 2026 11:11 SGT from a `causeway.v_provider_compare` export (30 Oct to 12 Dec 00:40 SGT, 3,022
 labelled 20-minute bins per route), with `python job.py --csv <export> --out runs/tt2g-20261212T1111 --no-upload`.
 Files: [`runs/tt2g-20261212T1111/`](runs/tt2g-20261212T1111/) holds `models.joblib`, `models.json` and `report.json`.
-`models.json` is copied to gmapfetcher as its bundled model.
+Its trees are the ones in use; the bundled model is the corrected run above.
 
 Walk-forward check (each week scored by a model trained on everything before it), mean absolute error against
 Google, in minutes:

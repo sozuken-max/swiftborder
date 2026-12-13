@@ -23,7 +23,7 @@
 //     behind each checkpoint, not every road a little slower. Less time than TomTom's makes every stretch faster
 //     by the same factor.
 
-import { FEATURES, featureRow, formatMinute, parseMinute, predictRoute } from './gbm.js';
+import { FEATURES, adjustMinutes, featureRow, formatMinute, parseMinute, predictRoute } from './gbm.js';
 
 export const MODEL_NAME = 'tomtom_to_google';
 
@@ -46,6 +46,7 @@ export function calibrationInfo(cal) {
     trained_at_sgt: m.trained_at_sgt ?? null,
     trained_until: Object.fromEntries(Object.entries(m.routes).map(([id, r]) => [id, r.trained_until ?? null])),
     walk_forward_mae_min: m.evaluation?.mean ?? null,
+    ...(m.adjust?.length ? { adjust: m.adjust.map(({ route, evenings, from, to, add_min }) => ({ route, evenings, from, to, add_min })) } : {}),
     applies_to: 'live time (sec) and the stretch speeds (segs) on routes with a model; free_sec, typical_sec, jams and queues stay raw',
     raw_in,
   };
@@ -98,7 +99,8 @@ export function makeCalibrator(model, rows) {
     }
     let out = null;
     if (!Number.isNaN(lags[0])) {
-      const minutes = predictRoute(route, featureRow(lags, bin, model.hod, model.step_min ?? 20));
+      const minutes = predictRoute(route, featureRow(lags, bin, model.hod, model.step_min ?? 20))
+        + adjustMinutes(model.adjust, routeId, bin);
       // Rounded to 0.1 min, as tomtom_to_google.predict_one returns it.
       out = Number.isFinite(minutes) ? Math.round(Math.round(minutes * 10) * 6) : null;
     }

@@ -6,6 +6,7 @@ reads a newer one from the bucket if one has been uploaded. Nothing schedules th
     python job.py                                     # BigQuery -> train -> gs://swiftborder-public/models/...
     python job.py --csv data.csv --out ./run --no-upload   # offline, from a v_provider_compare export
     python job.py --publish runs/<run id>             # upload a saved run (no training)
+    python job.py --adjust runs/<run id> --csv data.csv --out runs/<run id>-adj<date>   # add corrections only
 
 One run:
   1. Reads every Woodlands bin from BigQuery `causeway.v_provider_compare` (TomTom and Google minutes side by
@@ -13,7 +14,9 @@ One run:
      export the model was validated on: bin_sgt, route_id, gmaps_min, tomtom_min, tomtom_m.
   2. Walk-forward check (tomtom_to_google.evaluate): the last 3 weeks, each scored by a model trained on what
      came before it.
-  3. Fits one model per route on all of it (tomtom_to_google.train).
+  3. Fits one model per route on all of it (tomtom_to_google.train), and the fixed corrections for the hours
+     the trees miss every week (adjust.py: JB to SG on Saturday and Sunday evenings), from 5 weeks of
+     walk-forward residuals. They go in models.json's "adjust" list; gmapfetcher adds them after the trees.
   4. Writes the run to gs://$MODEL_BUCKET/$MODEL_PREFIX/runs/<run id>/ (default
      gs://swiftborder-public/models/tomtom-to-google/, the public bucket the 24-hour JSON is written to):
        models.joblib  the sklearn models (Python: joblib.load, then tomtom_to_google.predict_one/predict_frame)
@@ -39,6 +42,7 @@ from datetime import datetime, timedelta, timezone
 import joblib
 import pandas as pd
 
+import adjust
 import model_json
 import tomtom_to_google as t2g
 
@@ -92,6 +96,7 @@ def run(df: pd.DataFrame, run_id: str, trained_at: str, min_train: int = MIN_TRA
                   "folds": json.loads(ev.to_json(orient="records", date_format="iso")),
                   "mean": json.loads(summary.to_json(orient="index"))}
     doc = model_json.export(models, check_X, id=run_id, trained_at_sgt=trained_at, evaluation=evaluation)
+    doc["adjust"] = fit_adjust(df)
 
     for rid, name in t2g.ROUTES.items():
         m = models.get(rid)
@@ -110,9 +115,40 @@ def run(df: pd.DataFrame, run_id: str, trained_at: str, min_train: int = MIN_TRA
     report = {"id": run_id, "trained_at_sgt": trained_at, "promoted": not reasons, "not_promoted_because": reasons,
               "rows_read": int(len(df)), "routes": {rid: {"n_train": m.n_train_, "trained_until": m.trained_until_}
                                                      for rid, m in models.items()},
-              "evaluation": evaluation, "sklearn": doc["sklearn"],
+              "evaluation": evaluation, "adjust": doc["adjust"], "sklearn": doc["sklearn"],
               "model_params": {k: v for k, v in t2g.MODEL_PARAMS.items()}}
     return {"models": models, "json": doc, "report": report, "promote": not reasons}
+
+
+def fit_adjust(df: pd.DataFrame) -> list[dict]:
+    """adjust.py's corrections for this data; [] when there is too little history for its walk-forward."""
+    try:
+        return adjust.fit(adjust.walk_forward_residuals(df))
+    except ValueError:
+        return []
+
+
+def add_adjust(run_dir: str, df: pd.DataFrame, out_dir: str) -> dict:
+    """A saved run with corrections fitted on df and nothing else changed (same trees, same checks): the quick way
+    to fix a systematic miss without retraining. The new id is <run id>-adj<last bin date>."""
+    with open(os.path.join(run_dir, "models.json")) as f:
+        doc = json.load(f)
+    with open(os.path.join(run_dir, "report.json")) as f:
+        report = json.load(f)
+    last = pd.to_datetime(t2g.clean(df)["ts"]).max()
+    new_id = f"{report['id']}-adj{last:%Y%m%d}"
+    doc["adjust"] = fit_adjust(df)
+    doc["id"] = new_id
+    report.update(id=new_id, adjust=doc["adjust"], adjust_fitted_on=f"walk-forward residuals to {last:%Y-%m-%d %H:%M} SGT",
+                  adjusted_from=report["id"])
+    os.makedirs(out_dir, exist_ok=True)
+    with open(os.path.join(out_dir, "models.json"), "w") as f:
+        json.dump(doc, f, separators=(",", ":"))
+    with open(os.path.join(out_dir, "report.json"), "w") as f:
+        json.dump(report, f, indent=1)
+    with open(os.path.join(run_dir, "models.joblib"), "rb") as a, open(os.path.join(out_dir, "models.joblib"), "wb") as b:
+        b.write(a.read())
+    return {"id": new_id, "adjust": doc["adjust"], "written": [os.path.join(out_dir, n) for n in RUN_FILES]}
 
 
 def _joblib_bytes(models: dict) -> bytes:
@@ -189,8 +225,15 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", help="also write the run's files to this folder")
     ap.add_argument("--no-upload", action="store_true", help="do not write to Cloud Storage")
     ap.add_argument("--publish", metavar="RUN_DIR", help="upload a saved run folder instead of training")
+    ap.add_argument("--adjust", metavar="RUN_DIR", help="refit only the corrections of a saved run (needs --out)")
     args = ap.parse_args(argv)
 
+    if args.adjust:
+        if not args.out:
+            ap.error("--adjust needs --out")
+        df = pd.read_csv(args.csv) if args.csv else load_bigquery()
+        print(json.dumps(add_adjust(args.adjust, df, args.out)))
+        return 0
     if args.publish:
         print(json.dumps({"published": publish(args.publish)}))
         return 0

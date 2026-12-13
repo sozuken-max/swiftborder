@@ -154,8 +154,11 @@ fails does not stop the other; the run then returns 500.
   TomTom at t, t-20m, ..., t-160m, the hour and the weekday. Walk-forward MAE vs Google, 21 Nov - 12 Dec 2026: JB -> SG
   3.6 min (raw TomTom 7.9), SG -> JB 4.2 (8.0). Google's estimate, not a measured crossing.
   - **This service does not train, and needs no training to run.** It ships with the first trained model,
-    [`models/tomtom-to-google.json`](models/tomtom-to-google.json) (run `tt2g-20261212T1111`, trained on 30 Oct to
-    12 Dec). That file is read and checked at startup, and a file that fails its checks stops the deploy.
+    [`models/tomtom-to-google.json`](models/tomtom-to-google.json) (run `tt2g-20261212T1111-adj20261214`: the trees
+    trained on 30 Oct to 12 Dec, plus a fixed correction of +4.39 min for JB -> SG on Saturday and Sunday evenings
+    20:00-01:00, where the trees ran about 5 min under Google (every Saturday, most Sundays); [tomtomcal README](../tomtomcal/README.md)).
+    A model file's `adjust` list is added after the trees (`adjustMinutes` in [`gbm.js`](gbm.js), 1.18.0), and the
+    run JSON's `calibration.adjust` shows it. That file is read and checked at startup, and a file that fails its checks stops the deploy.
     Retraining is separate and optional ([`services/tomtomcal`](../tomtomcal/README.md), run by hand): it uploads
     `latest.json` to `gs://swiftborder-public/models/tomtom-to-google/`. With `CALIBRATION_MODEL_URI` naming that
     object ([`modelsource.js`](modelsource.js)), each run reads its metadata and downloads it only when its generation

@@ -67,7 +67,46 @@ export function checkModel(doc, tolerance = 1e-9) {
     if (bad.length) problems.push(`${id}: ${bad.length} of ${route.checks.length} check rows differ from sklearn`);
   }
   if (!Object.keys(doc.routes || {}).length) problems.push('no routes');
+  problems.push(...adjustProblems(doc));
   return problems;
+}
+
+// Fixed corrections after the trees (tomtomcal/adjust.py): [{route, evenings: [0 = Monday ..], from: "HH:MM",
+// to: "HH:MM", add_min}]. A `to` at or before `from` runs past midnight, and those bins belong to the evening
+// before (Saturday 20:00 to Sunday 01:00 is Saturday's). Optional: a model without the list has none.
+const MAX_ADJUST_MIN = 15;
+const clockMinutes = (s) => {
+  const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(s ?? '');
+  return m ? Number(m[1]) * 60 + Number(m[2]) : NaN;
+};
+function adjustProblems(doc) {
+  if (doc.adjust == null) return [];
+  if (!Array.isArray(doc.adjust)) return ['adjust is not a list'];
+  const bad = doc.adjust.filter((a) => !doc.routes?.[a?.route]
+    || !Array.isArray(a.evenings) || !a.evenings.length || !a.evenings.every((d) => Number.isInteger(d) && d >= 0 && d <= 6)
+    || !Number.isFinite(clockMinutes(a.from)) || !Number.isFinite(clockMinutes(a.to)) || a.from === a.to
+    || !Number.isFinite(a.add_min) || Math.abs(a.add_min) > MAX_ADJUST_MIN);
+  return bad.length ? [`${bad.length} adjust entr${bad.length === 1 ? 'y is' : 'ies are'} unusable`] : [];
+}
+
+// Minutes to add to routeId's estimate at bin t (SGT "YYYY-MM-DDTHH:MM"): the sum of the matching corrections.
+export function adjustMinutes(adjust, routeId, t) {
+  if (!adjust?.length) return 0;
+  const ms = parseMinute(t);
+  if (!Number.isFinite(ms)) return 0;
+  const d = new Date(ms);
+  const mod = d.getUTCHours() * 60 + d.getUTCMinutes();
+  const dow = (d.getUTCDay() + 6) % 7;
+  let add = 0;
+  for (const a of adjust) {
+    if (a.route !== routeId) continue;
+    const lo = clockMinutes(a.from), hi = clockMinutes(a.to);
+    const late = mod >= lo;
+    const hit = hi > lo ? late && mod < hi : late || mod < hi;
+    const evening = hi > lo || late ? dow : (dow + 6) % 7;
+    if (hit && a.evenings.includes(evening)) add += a.add_min;
+  }
+  return add;
 }
 
 // "YYYY-MM-DDTHH:MM" (SGT wall clock; anything after the minute is ignored) <-> epoch ms, NaN if unreadable. The

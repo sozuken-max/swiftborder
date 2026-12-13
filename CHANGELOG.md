@@ -2,6 +2,11 @@
 
 Repo and deploy changes that are not worth repeating in long-lived READMEs. For what is live in GCP, query project `swiftborder` and refresh [docs/inventory.md](docs/inventory.md).
 
+## 2026-12-14 (TomTom calibration: weekend-evening correction for JB to SG)
+
+- Walk-forward residuals on the 14 Dec `v_provider_compare` export (each week predicted by a model trained only on earlier weeks, 9 Nov to 14 Dec) show the calibrated JB → SG time under Google on every Saturday evening and most Sunday evenings, averaging −4.75 min over 20:00-01:00, while weekday evenings and SG → JB stay within about 1-2 min. New `services/tomtomcal/adjust.py` fits a fixed correction per route and window from those residuals (shrunk, and only when it is at least 1 min); `job.py` fits it on every retrain, and `job.py --adjust RUN_DIR` refits only the corrections of a saved run.
+- New run `tt2g-20261212T1111-adj20261214`: the same trees as `tt2g-20261212T1111` plus **+4.39 min for JB → SG, Saturday and Sunday 20:00-01:00**, bundled with `gmapfetcher/` 1.18.0. `gbm.js` checks and applies a model's `adjust` list after the trees; the run JSON shows it in `calibration.adjust`, and BigQuery's `calibration_id` names the new run. Checked with each week corrected only from earlier weeks: JB → SG weekend evenings 6.71 → 5.45 min MAE, bias −5.45 → −1.94, other bins unchanged; Node and Python agree on all 6,330 bins of the export. The live feed was on the bundled model (no `latest.json` in the bucket), so the deploy alone switches it.
+
 ## 2026-12-13 (LinkPulse: new hero photos)
 
 - `hosting/linkpulse`: new destination photos behind the top of each section, both portrait (a highway through Johor's hills; Marina Bay Sands and the skyline), framed in the hero photo cropper artifact and set in `js/config.js` `PHOTO` (whole width; lighter shade on Johor, 0.26). They are `img/hero-my.webp` and `img/hero-sg.webp` (1000 × 1778, WebP), new names so no phone pairs a cached old photo with the new framing; `img/dir-*.webp` are removed. The desktop column's offsets are the phone framing scaled to its 640 px width. The Singapore file's name says it was generated with Gemini; the photos' source and licence are not otherwise recorded.

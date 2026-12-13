@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { FEATURES, FORMAT, checkModel, featureRow, predictRoute } from '../gbm.js';
-import { CALIBRATION_COLUMNS, annotateRows, calibratedSec, gridBin, makeCalibrator } from '../calibration.js';
+import { FEATURES, FORMAT, adjustMinutes, checkModel, featureRow, predictRoute } from '../gbm.js';
+import { CALIBRATION_COLUMNS, annotateRows, calibratedSec, calibrationInfo, gridBin, makeCalibrator } from '../calibration.js';
 
 // Written by services/tomtomcal/make_gbm_fixture.py: a small model in the real export format, sklearn's own
 // predictions for its check rows, and what tomtom_to_google.predict_one returns for TomTom rows as BigQuery gives them.
@@ -119,4 +119,71 @@ test('annotateRows: calibrated_sec and calibration_id on real readings the model
   // No model (calibration off, or no history): the columns are there, null.
   assert.deepEqual(annotateRows(rows, history, null).map((r) => r.calibrated_sec), [null, null, null]);
   assert.deepEqual(CALIBRATION_COLUMNS, ['calibrated_sec', 'calibration_id']);
+});
+
+// The weekend-evening correction (tomtomcal/adjust.py). The same times and answers are in tomtomcal's
+// tests/test_adjust.py, so Python and Node agree on which bins a window covers.
+const WEEKEND_EVENING = { route: 'jb_to_woodlands', evenings: [5, 6], from: '20:00', to: '01:00', add_min: 4.39 };
+const WINDOW_CASES = [
+  ['2026-12-12T19:40', false], // Saturday, before 20:00
+  ['2026-12-12T20:00', true], // Saturday evening
+  ['2026-12-13T00:40', true], // Sunday 00:40: still Saturday's evening
+  ['2026-12-13T01:00', false], // Sunday 01:00: ended
+  ['2026-12-13T23:40', true], // Sunday evening
+  ['2026-12-14T00:40', true], // Monday 00:40: Sunday's evening
+  ['2026-12-14T20:00', false], // Monday evening
+  ['2026-12-11T23:00', false], // Friday evening
+  ['2026-12-12T00:20', false], // Saturday 00:20 belongs to Friday's evening
+];
+
+test('adjustMinutes: Saturday and Sunday evenings 20:00 to 01:00, that route only', () => {
+  for (const [t, inside] of WINDOW_CASES) {
+    assert.equal(adjustMinutes([WEEKEND_EVENING], 'jb_to_woodlands', t), inside ? 4.39 : 0, t);
+    assert.equal(adjustMinutes([WEEKEND_EVENING], 'mandai_to_shell_jb', t), 0, t);
+  }
+  assert.equal(adjustMinutes(undefined, 'jb_to_woodlands', '2026-12-12T20:00'), 0);
+  assert.equal(adjustMinutes([WEEKEND_EVENING], 'jb_to_woodlands', 'nope'), 0);
+  const sameDay = { ...WEEKEND_EVENING, from: '07:00', to: '09:00', evenings: [0] };
+  assert.equal(adjustMinutes([sameDay], 'jb_to_woodlands', '2026-12-14T08:40'), 4.39); // Monday morning
+  assert.equal(adjustMinutes([sameDay], 'jb_to_woodlands', '2026-12-14T09:00'), 0);
+});
+
+test('checkModel refuses unusable corrections, and a model without any is fine', () => {
+  assert.deepEqual(checkModel({ ...MODEL, adjust: [WEEKEND_EVENING] }), []);
+  for (const bad of [{ ...WEEKEND_EVENING, route: 'tuas_sg_to_my' }, { ...WEEKEND_EVENING, evenings: [7] },
+    { ...WEEKEND_EVENING, from: '8pm' }, { ...WEEKEND_EVENING, to: '20:00' }, { ...WEEKEND_EVENING, add_min: 40 },
+    { ...WEEKEND_EVENING, add_min: 'x' }]) {
+    assert.match(checkModel({ ...MODEL, adjust: [bad] }).join(), /adjust/, JSON.stringify(bad));
+  }
+  assert.match(checkModel({ ...MODEL, adjust: {} }).join(), /adjust is not a list/);
+});
+
+test('makeCalibrator adds the correction in the window only, after the trees', () => {
+  const adjusted = { ...MODEL, adjust: [WEEKEND_EVENING] };
+  const rows = [];
+  for (let i = 0; i < 40; i++) {
+    const t = new Date(Date.parse('2026-12-12T16:00:00Z') + i * 20 * 60000).toISOString().slice(0, 16);
+    rows.push({ route_id: 'jb_to_woodlands', t, sec: 1800 + 60 * (i % 5), distance_m: 6600 });
+    rows.push({ route_id: 'mandai_to_shell_jb', t, sec: 1500, distance_m: 7200 });
+  }
+  const plain = makeCalibrator(MODEL, rows), fixed = makeCalibrator(adjusted, rows);
+  let inside = 0;
+  for (const { route_id: id, t } of rows) {
+    const a = plain.sec(id, t), b = fixed.sec(id, t);
+    const add = adjustMinutes(adjusted.adjust, id, t);
+    if (add) inside++;
+    // Both round the minutes to 0.1 before seconds, so the difference is 4.39 min within one rounding step.
+    assert.ok(Math.abs(b - a - add * 60) <= 6, `${id} ${t}: ${a} -> ${b}`);
+    if (!add) assert.equal(b, a, `${id} ${t}`);
+  }
+  assert.ok(inside >= 10);
+  assert.deepEqual(calibrationInfo(fixed).adjust, [WEEKEND_EVENING]);
+  assert.equal(calibrationInfo(plain).adjust, undefined);
+});
+
+test('the bundled model carries the weekend-evening correction for JB to SG', () => {
+  const bundled = JSON.parse(readFileSync(new URL('../models/tomtom-to-google.json', import.meta.url), 'utf8'));
+  assert.deepEqual(checkModel(bundled), []);
+  assert.deepEqual(bundled.adjust.map((a) => [a.route, a.evenings, a.from, a.to]), [['jb_to_woodlands', [5, 6], '20:00', '01:00']]);
+  assert.ok(bundled.adjust[0].add_min > 0 && bundled.adjust[0].add_min < 10);
 });
