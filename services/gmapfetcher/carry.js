@@ -21,6 +21,56 @@ export function parseInterval(value, fallback = 20) {
   return n;
 }
 
+// Minutes between one provider's own readings (GMAPS_EVERY_MIN, TOMTOM_EVERY_MIN): a multiple of 10 that divides a
+// day, so its grid of SGT times (:00, :20, :40 for 20) is the same every day. Anything else throws.
+export function parseEvery(name, value, fallback) {
+  const n = value == null || value === '' ? fallback : Number(value);
+  if (!Number.isInteger(n) || n < BIN_MIN || n % BIN_MIN !== 0 || DAY_MIN % n !== 0) {
+    throw new Error(`${name} must be a multiple of ${BIN_MIN} that divides 1440, got ${value}`);
+  }
+  return n;
+}
+
+const DAY_MIN = 24 * 60;
+
+// The 10-minute SGT slot a run belongs to, as minutes since SGT midnight (a run that starts a few seconds late
+// stays in its slot).
+export function slotMinute(date) {
+  const sgtMin = Math.floor((date.getTime() + 8 * 3600 * 1000) / MINUTE_MS);
+  return (Math.floor(sgtMin / BIN_MIN) * BIN_MIN) % DAY_MIN;
+}
+
+// Whether a provider that reads every `everyMin` minutes is due on the run at `date`, when the scheduler calls every
+// `tickMin` minutes (FETCH_INTERVAL_MIN): the run is the first tick in one of the provider's windows of `everyMin`
+// minutes from SGT midnight. Which minutes the ticks fall on does not matter:
+// - a tick at least as long as the cadence (scheduler 20, Google 20 or TomTom 10): every run, whether the ticks land
+//   on :00, :20, :40 or on :10, :30, :50, and a late or hand-made run too;
+// - a shorter tick (scheduler 10, Google 20): one run in each window, the one in its first 10 minutes (:00, :20, :40
+//   for */10; :05, :25, :45 for 5-55/10).
+// It trusts `tickMin`: with the scheduler at 10 and FETCH_INTERVAL_MIN still 20, Google would be called every run.
+// checkCadence keeps the pair one where this gives evenly spaced readings.
+export function isDue(date, everyMin, tickMin = BIN_MIN) {
+  return slotMinute(date) % everyMin < tickMin;
+}
+
+// A provider's cadence and the scheduler's tick must divide one another (20 and 10, 20 and 20, 10 and 20, 60 and
+// 20), or its readings would come unevenly (every 30 minutes on a 20-minute grid). Throws at startup otherwise.
+export function checkCadence(name, everyMin, tickMin) {
+  if (everyMin % tickMin !== 0 && tickMin % everyMin !== 0) {
+    throw new Error(`${name} (${everyMin}) and FETCH_INTERVAL_MIN (${tickMin}) must divide one another`);
+  }
+  return everyMin;
+}
+
+const gcd = (a, b) => (b ? gcd(b, a % b) : a);
+
+// Minutes from one of a provider's readings to its next: the next scheduler run (every `tickMin`) that is also on
+// the provider's grid (every `everyMin`). It sets how many carried-forward copies a reading gets and the gap the
+// snapshot fills. A 10-minute provider on a 20-minute scheduler still reads every 20.
+export function readingInterval(everyMin, tickMin) {
+  return (everyMin / gcd(everyMin, tickMin)) * tickMin;
+}
+
 // On/off switch from an env var: true/false, 1/0, yes/no, on/off (any case); unset or empty = fallback.
 // Anything else throws, so a typo fails the revision at startup instead of silently stopping a provider.
 export function parseFlag(name, value, fallback) {

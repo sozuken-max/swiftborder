@@ -49,17 +49,16 @@ def live_case(models, name, route_id, rows, t, off_route_m=t2g.OFF_ROUTE_M):
     expected = None
     if route_id in models:
         bin_of = lambda s: pd.Timestamp(s).floor("10min")
-        b = bin_of(t)
-        if b.minute % 20 == 0:
-            by_bin: dict[pd.Timestamp, list[float]] = {}
-            for rt, sec, dist in rows:
-                if dist is not None and dist > off_route_m:
-                    continue
-                by_bin.setdefault(bin_of(rt), []).append(sec / 60)
-            lags = [float(np.mean(by_bin[k])) if (k := b - pd.Timedelta(minutes=20 * i)) in by_bin else None
-                    for i in range(t2g.WINDOW)]
-            minutes = t2g.predict_one(models[route_id], lags, b)
-            expected = None if minutes is None else round(minutes * 60)
+        b = bin_of(t)  # any 10-minute bin (gmapfetcher 1.19.0): lags are 20, 40 ... minutes back from it
+        by_bin: dict[pd.Timestamp, list[float]] = {}
+        for rt, sec, dist in rows:
+            if dist is not None and dist > off_route_m:
+                continue
+            by_bin.setdefault(bin_of(rt), []).append(sec / 60)
+        lags = [float(np.mean(by_bin[k])) if (k := b - pd.Timedelta(minutes=20 * i)) in by_bin else None
+                for i in range(t2g.WINDOW)]
+        minutes = t2g.predict_one(models[route_id], lags, b)
+        expected = None if minutes is None else round(minutes * 60)
     return {"name": name, "route_id": route_id, "t": t,
             "rows": [{"route_id": route_id, "t": rt, "sec": sec, "distance_m": dist} for rt, sec, dist in rows],
             "expected_sec": expected}
@@ -99,8 +98,10 @@ def main() -> None:
         live_case(models, "Sunday just after midnight, history across the date", "mandai_to_shell_jb",
                   [("2026-12-12T22:40", 1300, 7200), ("2026-12-12T23:20", 1250, 7200), ("2026-12-12T23:40", 1200, 7200),
                    ("2026-12-13T00:00", 1180, 7200), ("2026-12-13T00:20", 1170, 7200)], "2026-12-13T00:20"),
-        live_case(models, "off the 20-minute grid: no estimate", "mandai_to_shell_jb",
-                  full + [("2026-12-09T18:31", 2000, 7200)], "2026-12-09T18:31"),
+        live_case(models, "a :30 reading reads only its own history (18:10, 17:50), not 18:20 or 18:00",
+                  "mandai_to_shell_jb",
+                  full + [("2026-12-09T17:50", 1900, 7200), ("2026-12-09T18:10", 1950, 7200),
+                          ("2026-12-09T18:31", 2000, 7200)], "2026-12-09T18:31"),
         live_case(models, "a route with no model: no estimate", "tuas_sg_to_my", full, t_last),
         live_case(models, "no reading at t: no estimate", "mandai_to_shell_jb", full[:-1], t_last),
     ]

@@ -11,7 +11,10 @@ no job, bucket object or schedule is needed for calibration to work. Retrain her
 [`tomtom_to_google.py`](tomtom_to_google.py) is the model we agreed on. Its docstring holds the algorithm, the
 "Do NOT" list and the validation. In short: one `HistGradientBoostingRegressor` (absolute error) per Woodlands
 route (`jb_to_woodlands`, `mandai_to_shell_jb`). Features are the last 9 TomTom readings on the 20-minute grid (t back
-to t-160m), hour of day (sin, cos) and day of week. The label is Google's `duration_in_traffic` at t. One change from the
+to t-160m), hour of day (sin, cos) and day of week. The label is Google's `duration_in_traffic` at t, so training
+keeps the :00, :20 and :40 bins (`clean`). From gmapfetcher 1.19.0 the live service also calibrates TomTom readings at
+:10, :30 and :50 with the same trees, each from its own 20-minute history (gmapfetcher README, "Per-provider
+cadence"); `make_gbm_fixture.py` has a :30 case. One change from the
 agreed file: `early_stopping=False` is explicit. With sklearn's default (`"auto"`), early stopping would switch on by
 itself past 10,000 rows (about 20 weeks of data) and change the model unasked. Results today are the same.
 

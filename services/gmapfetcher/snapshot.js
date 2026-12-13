@@ -11,7 +11,7 @@ function formatMinute(ms) {
   return new Date(ms).toISOString().slice(0, 16);
 }
 
-// Real points arrive every `gapMin` minutes (FETCH_INTERVAL_MIN). Between two real points whose gap is
+// Real points arrive at most `gapMin` minutes apart (index.js: 20, or the provider's reading interval if longer). Between two real points whose gap is
 // within 1 min of a multiple of 5 min, from 10 min up to `gapMin` (a run can slip across a minute
 // boundary), add straight-line points every 5 min after the earlier one so the website keeps its 5-min
 // grid; older 10-min history is filled too when `gapMin` is 20. Points exist only in the JSON, never in
