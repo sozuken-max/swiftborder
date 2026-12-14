@@ -3,7 +3,7 @@
 import { API, CROSSINGS, DIRS, TUNING, QUEUE_RULE, CHECKPOINT_COUNTRY, CAMERA_HEADING, DAY_START_HOUR, SGT } from './config.js';
 import { parseSgt, fetchJson, mean, polyMeasure, sgtParam, pool } from './util.js';
 
-const raw = { traffic: null, routes: null, approaches: null, approachShapes: null, curve: null, days: null, cameras: null };
+const raw = { traffic: null, routes: null, approaches: null, approachShapes: null, approachShapesMy: null, curve: null, days: null, cameras: null };
 const status = { loading: true, curve: 'idle', errors: {}, fetchedAt: 0 };
 const listeners = new Set();
 
@@ -30,6 +30,7 @@ export async function refreshAll() {
         grab('routes', API.routes),
         grab('approaches', API.approaches),
         raw.approachShapes ? null : grab('approachShapes', API.approachShapes),
+        raw.approachShapesMy ? null : grab('approachShapesMy', API.approachShapesMy),
         grab('days', API.dayHistory),
         grab('cameras', API.cameras),
     ]);
@@ -363,25 +364,29 @@ export function routeGeometry(cKey, dirKey) {
     return { ...r, pm: polyMeasure(r.shape), latest: r.readings.at(-1) || null };
 }
 
-// The approach roads to Woodlands, toward the checkpoint only (so only for SG → MY), in two layers:
-//   base:    every section of the network (data/approach-roads.json, the same file the fetcher matches onto), drawn
-//            continuously whatever the traffic data;
+// The roads beside the Woodlands route, in the page's direction, in two layers. To Johor: the approach roads to
+// Woodlands (data/approach-roads.json), toward the checkpoint only. To Singapore: the route's own roads from JB
+// through both checkpoints (data/approach-roads-my.json, the feed's `directions.MY_TO_SG`).
+//   base:    every section of the network (the same file the fetcher matches onto), drawn continuously whatever the
+//            traffic data;
 //   overlay: runs of sections with traffic from approaches-tomtom.json, each run one colour (`bandOf({ share, kmh,
 //            closed })`), joined along their chain so a colour changes only where the traffic does. `share` (of
 //            free flow) where the feed sends `relative`, else null and the colour comes from km/h.
 // No overlay when the speeds are older than TUNING.staleAfterMin or belong to another version of the shapes.
 // Returns { base: [[[lat, lng], ...]], overlay: [{ kmh, share, closed, c }] } with each line in travel order.
 export function approachLayers(dirKey, bandOf, now = Date.now()) {
-    const a = raw.approaches, s = raw.approachShapes;
+    const feed = raw.approaches;
+    const [a, s] = dirKey === 'SG_TO_MY' ? [feed, raw.approachShapes]
+        : dirKey === 'MY_TO_SG' ? [feed?.directions?.MY_TO_SG, raw.approachShapesMy] : [null, null];
     const none = { base: [], overlay: [] };
-    if (dirKey !== 'SG_TO_MY' || !Array.isArray(s?.sections) || !Array.isArray(s?.chains)) return none;
+    if (!Array.isArray(s?.sections) || !Array.isArray(s?.chains)) return none;
     const base = [];
     for (const [first, count] of s.chains) {
         const c = [];
         for (let k = 0; k < count; k++) c.push(...s.sections[first + k][1].slice(k ? 1 : 0));
         base.push(c);
     }
-    const t = parseSgt(a?.updated_at_sgt);
+    const t = parseSgt(feed?.updated_at_sgt);
     if (!Array.isArray(a?.speeds) || a.shapes !== s.version || !t || now - t > TUNING.staleAfterMin * 60000) return { base, overlay: [] };
     const speed = new Map(a.speeds.map(([id, kmh, closed]) => [id, { kmh, share: null, closed: closed === 1 }]));
     if (Array.isArray(a.relative)) {

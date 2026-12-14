@@ -10,7 +10,7 @@ import { buildRouteMap, parseHours, relOf } from './routemap.js';
 import { CALIBRATION_COLUMNS, annotateRows, calibrationInfo, calibratePoint, makeCalibrator } from './calibration.js';
 import { makeModelLoader, parseModel } from './modelsource.js';
 import { readFileSync } from 'node:fs';
-import { APPROACH_TILES, approachSpeeds, buildApproaches, checkRelative, decodeTile, flowTileUrl, relativeLevel } from './flowtiles.js';
+import { APPROACH_TILES, approachSpeeds, buildApproaches, checkRelative, decodeTile, flowTileUrl, networkLevels, relativeLevel } from './flowtiles.js';
 import { parseIds, parseMinutes } from './cameras.js';
 import { runCameraHistory } from './camerarun.js';
 import { buildDayHistory, historySources, parseWeeks, windowStart } from './dayhistory.js';
@@ -36,6 +36,8 @@ const ROUTE_MAP_HOURS = parseHours(process.env.ROUTE_MAP_HOURS);
 const APPROACHES_ENABLED = parseFlag('APPROACHES_ENABLED', process.env.APPROACHES_ENABLED, false);
 const APPROACHES_OBJECT = process.env.APPROACHES_OBJECT || 'approaches-tomtom.json';
 const APPROACH_ROADS = JSON.parse(readFileSync(new URL('./approach-roads.json', import.meta.url), 'utf8'));
+// The To Singapore route's own roads at Woodlands (scripts/build_route_roads.mjs), matched from the same tiles.
+const ROUTE_ROADS_MY = JSON.parse(readFileSync(new URL('./approach-roads-my.json', import.meta.url), 'utf8'));
 // The TomTom -> Google model (calibration.js, modelsource.js): "bundled" (models/tomtom-to-google.json, shipped with
 // the service), "gs://bucket/object" (a retrained model, falling back to the bundled one) or "off". This service only
 // reads models; retraining is services/tomtomcal, run by hand.
@@ -545,8 +547,13 @@ async function runApproaches(observedAt, flowTiles) {
   if (!absolute.ok) return { ...counts, errors };
   try {
     const speeds = approachSpeeds(absolute.features, APPROACH_ROADS);
-    const rel = relative.ok && !relative.refused ? approachSpeeds(relative.features, APPROACH_ROADS, { level: relativeLevel }) : null;
+    const relOk = relative.ok && !relative.refused;
+    const rel = relOk ? approachSpeeds(relative.features, APPROACH_ROADS, { level: relativeLevel }) : null;
+    const my = { checkpointIds: ROUTE_ROADS_MY.checkpoint_sections || [] };
+    const mySpeeds = networkLevels(absolute.features, ROUTE_ROADS_MY, my);
+    const myRel = relOk ? networkLevels(relative.features, ROUTE_ROADS_MY, { ...my, level: relativeLevel }) : null;
     const payload = buildApproaches({
+      directions: { MY_TO_SG: { shapes: ROUTE_ROADS_MY.version, speeds: mySpeeds, ...(myRel ? { relative: myRel } : {}) } },
       speeds,
       relative: rel,
       shapesVersion: APPROACH_ROADS.version,
@@ -562,7 +569,10 @@ async function runApproaches(observedAt, flowTiles) {
         contentType: 'application/json',
         metadata: { cacheControl: 'public, max-age=300' },
       });
-    return { ...counts, sections: speeds.length, relative_sections: rel ? rel.length : 0, of: APPROACH_ROADS.sections.length, errors };
+    return {
+      ...counts, sections: speeds.length, relative_sections: rel ? rel.length : 0, of: APPROACH_ROADS.sections.length,
+      my_sections: mySpeeds.length, my_relative_sections: myRel ? myRel.length : 0, my_of: ROUTE_ROADS_MY.sections.length, errors,
+    };
   } catch (err) {
     const error = String(err?.message || err).slice(0, 500);
     console.error('[approaches] write failed:', error);

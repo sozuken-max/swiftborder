@@ -16,6 +16,8 @@ export const API = {
     // The approach roads' shapes the speeds go on (OpenStreetMap lines, built by scripts/build_approach_roads.mjs).
     // Served with this page; loaded once.
     approachShapes: 'data/approach-roads.json',
+    // To Singapore: the Woodlands route's own roads, JB to the BKE (scripts/build_route_roads.mjs), the same way.
+    approachShapesMy: 'data/approach-roads-my.json',
     // forecast-api: ?curve=forecast (model, Woodlands).
     forecast: 'https://forecast-api-1095552466513.asia-southeast1.run.app/',
     // Today from 3am, yesterday, the same day last week, the same weekday over the last weeks, and the past 7 days by

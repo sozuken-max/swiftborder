@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { APPROACH_TILES, CHECKPOINT_MATCH, approachSpeeds, buildApproaches, checkRelative, decodeTile, flowTileUrl, relativeLevel, routeLevels, routeSections } from '../flowtiles.js';
+import { APPROACH_TILES, CHECKPOINT_MATCH, approachSpeeds, buildApproaches, checkRelative, decodeTile, flowTileUrl, networkLevels, relativeLevel, routeLevels, routeSections } from '../flowtiles.js';
 
 // A minimal vector tile encoder, enough to build test tiles by hand.
 const varint = (n) => { const o = []; while (n >= 128) { o.push((n % 128) | 128); n = Math.floor(n / 128); } o.push(n); return o; };
@@ -169,4 +169,38 @@ test('routeLevels: inside a checkpoint, a second pass reaches the carriageway fu
   assert.equal(CHECKPOINT_MATCH.roadType, 'International road');
   // Outside a zone the second pass changes nothing.
   assert.deepEqual(routeLevels([...outside, feats[1], feats[2]], routeLine, { zones: [{ from: 0.9, to: 0.95 }] }).map((r) => r[2]), [0.1, 0.1]);
+});
+
+test('approach-roads-my.json: the To Singapore route\'s roads, one chain inside the tiles, the same file LinkPulse draws', async () => {
+  const text = await readFile(new URL('../approach-roads-my.json', import.meta.url), 'utf8');
+  assert.equal(text, await readFile(new URL('../../../hosting/linkpulse/data/approach-roads-my.json', import.meta.url), 'utf8'));
+  const s = JSON.parse(text);
+  assert.equal(s.direction, 'MY_TO_SG');
+  assert.deepEqual(s.roads, ['jb_to_woodlands']);
+  assert.deepEqual(s.chains, [[0, s.sections.length]]);
+  assert.deepEqual(s.checkpoints, ['JB CIQ (BSI)', 'Woodlands Checkpoint']);
+  assert.ok(s.checkpoint_sections.length >= 4 && s.checkpoint_sections.every((k) => k > 0 && k < s.sections.length - 1));
+  // About the route's 7.2 km; consecutive sections meet end to start.
+  const R = 6371000, d = ([a, o], [b, p]) => Math.hypot((p - o) * Math.cos(0.0253) * (Math.PI / 180) * R, (b - a) * (Math.PI / 180) * R);
+  const km = s.sections.reduce((n, [, c]) => n + c.slice(1).reduce((m, p, i) => m + d(c[i], p), 0), 0) / 1000;
+  assert.ok(km > 6.8 && km < 7.5, `${km} km`);
+  for (let i = 1; i < s.sections.length; i++) assert.deepEqual(s.sections[i][1][0], s.sections[i - 1][1].at(-1));
+  for (const [, c] of s.sections) for (const [lat, lng] of c) assert.ok(lng > 103.7109 && lng < 103.8867 && lat > 1.4061 && lat < 1.5818);
+});
+
+test('networkLevels: the checkpoint pass fills only the listed sections, from the carriageway', () => {
+  const far = [
+    { props: { traffic_level: 33, road_type: 'International road' }, c: [[1.3995, 103.77045], [1.4035, 103.77045]] }, // ~50 m east
+    { props: { traffic_level: 99, road_type: 'Connecting road' }, c: [[1.3995, 103.76965], [1.4035, 103.76965]] },     // ~39 m west
+  ];
+  assert.deepEqual(approachSpeeds(far, shapes), []);
+  assert.deepEqual(networkLevels(far, shapes, { checkpointIds: [1] }), [[1, 33, 0]]);
+  assert.deepEqual(networkLevels(far, shapes), []);
+});
+
+test('buildApproaches: other directions ride along under `directions`', () => {
+  const p = buildApproaches({ speeds: [], shapesVersion: 'a', updatedAtSgt: 'x', tilesOk: 2, tilesAsked: 2, directions: { MY_TO_SG: { shapes: 'b', speeds: [[0, 5, 0]], relative: [[0, 0.1, 0]] } } });
+  assert.equal(p.direction, 'SG_TO_MY');
+  assert.deepEqual(p.directions.MY_TO_SG, { shapes: 'b', speeds: [[0, 5, 0]], relative: [[0, 0.1, 0]] });
+  assert.equal(buildApproaches({ speeds: [], shapesVersion: 'a', updatedAtSgt: 'x', tilesOk: 2, tilesAsked: 2 }).directions, undefined);
 });

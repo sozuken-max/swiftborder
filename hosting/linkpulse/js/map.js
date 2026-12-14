@@ -304,8 +304,9 @@ export function routeFeatures(dir, open = null) {
         // they meet.
         for (const [from, to, color] of flowRuns(g.latest, g.zones, flowColor)) speed.push(line(slice(g.pm, from, to), { ...props, color }));
     }
-    // The approach roads (toward Woodlands, so To Johor only): the base network, and the traffic colours on the
-    // same scale (closed: the slowest colour). data.js returns none for To Singapore.
+    // The roads beside the Woodlands route in this direction (To Johor: the approach roads to the checkpoint; To
+    // Singapore: the route's own roads from JB through both checkpoints): the base network, and the traffic colours
+    // on the same scale (closed: the slowest colour).
     const layers = approachLayers(dir, flowColor);
     const fc = (features) => ({ type: 'FeatureCollection', features });
     return {

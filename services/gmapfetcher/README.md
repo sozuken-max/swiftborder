@@ -508,6 +508,16 @@ two tiles in TomTom's `relative` style, where `traffic_level` is the speed as a 
   and keeps each older reading's `rel` by minute (`relOf`); a failed read only loses those.
 - Relative tiles whose levels are not shares (any over 1.5) are refused (`checkRelative`, logged): no `relative`,
   no `rel`, and LinkPulse uses km/h as before. A failed relative tile is left out like an absolute one.
+- **To Singapore (Woodlands):** the same tiles are also matched onto
+  [`approach-roads-my.json`](approach-roads-my.json): the roads the `jb_to_woodlands` route drives, from the JB
+  highway through JB CIQ, the Causeway and Woodlands Checkpoint to the BKE, one chain of 72 sections (7.2 km).
+  [`scripts/build_route_roads.mjs`](../../scripts/build_route_roads.mjs) builds it once, offline, by map-matching
+  TomTom's route line onto OpenFreeMap's OpenStreetMap lines (every 10 m, the nearest line heading the route's way,
+  staying on one line unless lines connect; 720 of 721 steps matched, a mean 3.2 m from TomTom's line, all on main
+  roads); `checkpoint_sections` lists the 11 sections inside the two checkpoints, which get the checkpoint pass
+  (`networkLevels`). It goes in `approaches-tomtom.json` as `directions.MY_TO_SG` (`shapes`, `speeds`,
+  `relative`); the top level stays To Johor. No extra tile calls: the route lies in tile 1614/1015. On the 14:30
+  tiles all 72 sections matched in both styles.
 - Tuas (tile 1613/1016) is not fetched: its colours stay on km/h, mapped onto the same four colours.
 
 LinkPulse's thresholds on the share (green at 0.75 and over, orange 0.5, red 0.25, dark red under) are a starting

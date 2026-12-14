@@ -334,7 +334,10 @@ export function approachSpeeds(features, shapes, { maxM = 35, maxDeg = 45, joinM
 // version they belong to; LinkPulse draws them on its copy of that file and shows nothing if the versions differ.
 // `relative` (1.20.0) is the same sections' share of free flow, [[section id, share, closed]], present only when
 // the relative tiles came back; LinkPulse colours by it and falls back to `speeds`.
-export function buildApproaches({ speeds, relative = null, shapesVersion, updatedAtSgt, tilesOk, tilesAsked, relativeOk = 0 }) {
+// `directions` (1.20.0): other networks matched from the same tiles, by direction: { MY_TO_SG: { shapes, speeds,
+// relative } } for approach-roads-my.json (the To Singapore route's own roads). The top level stays To Johor, so an
+// older LinkPulse reads the file as before.
+export function buildApproaches({ speeds, relative = null, shapesVersion, updatedAtSgt, tilesOk, tilesAsked, relativeOk = 0, directions = null }) {
   return {
     updated_at_sgt: updatedAtSgt,
     unit: 'km/h',
@@ -343,6 +346,7 @@ export function buildApproaches({ speeds, relative = null, shapesVersion, update
     shapes: shapesVersion,
     speeds,
     ...(relative ? { relative_unit: 'share of free-flow speed (0-1)', relative } : {}),
+    ...(directions ? { directions } : {}),
   };
 }
 
@@ -404,18 +408,9 @@ export const CHECKPOINT_MATCH = { maxM: 60, roadType: 'International road' };
 export function routeLevels(features, line, { stepM = 50, zones = [], ...opts } = {}) {
   const net = routeSections(line, stepM);
   if (!net.sections.length) return [];
-  const got = new Map();
-  for (const [k, v, closed] of approachSpeeds(features, net, { ...opts, level: relativeLevel })) got.set(k, closed ? 0 : v);
-  const inZone = (k) => {
-    const m = (net.shares[k][0] + net.shares[k][1]) / 2;
-    return zones.some((z) => m >= z.from && m <= z.to);
-  };
-  if (zones.length && net.shares.some((_, k) => !got.has(k) && inZone(k))) {
-    const carriageway = features.filter((f) => f.props.road_type === CHECKPOINT_MATCH.roadType);
-    for (const [k, v, closed] of approachSpeeds(carriageway, net, { ...opts, maxM: CHECKPOINT_MATCH.maxM, level: relativeLevel })) {
-      if (!got.has(k) && inZone(k)) got.set(k, closed ? 0 : v);
-    }
-  }
+  const inZone = net.shares.map(([a, b]) => zones.some((z) => (a + b) / 2 >= z.from && (a + b) / 2 <= z.to));
+  const got = new Map(networkLevels(features, net, { ...opts, level: relativeLevel, checkpointIds: inZone.flatMap((v, k) => (v ? [k] : [])) })
+    .map(([k, v, closed]) => [k, closed ? 0 : v]));
   const out = [];
   for (const k of [...got.keys()].sort((a, b) => a - b)) {
     const [a, b] = net.shares[k];
@@ -425,4 +420,18 @@ export function routeLevels(features, line, { stepM = 50, zones = [], ...opts } 
     else out.push([a, b, share]);
   }
   return out.map(([a, b, v]) => [round4(a), round4(b), v]);
+}
+
+// approachSpeeds, plus the checkpoint pass (CHECKPOINT_MATCH) for the sections in `checkpointIds` the first pass
+// left out. Same [[section id, level, closed 0/1]] as approachSpeeds. Used for the route line and for a road network
+// that runs through a checkpoint (approach-roads-my.json `checkpoint_sections`).
+export function networkLevels(features, shapes, { checkpointIds = [], ...opts } = {}) {
+  const got = new Map(approachSpeeds(features, shapes, opts).map((s) => [s[0], s]));
+  const missing = checkpointIds.filter((k) => !got.has(k));
+  if (missing.length) {
+    const want = new Set(missing);
+    const carriageway = features.filter((f) => f.props.road_type === CHECKPOINT_MATCH.roadType);
+    for (const s of approachSpeeds(carriageway, shapes, { ...opts, maxM: CHECKPOINT_MATCH.maxM })) if (want.has(s[0])) got.set(s[0], s);
+  }
+  return [...got.values()].sort((a, b) => a[0] - b[0]);
 }
