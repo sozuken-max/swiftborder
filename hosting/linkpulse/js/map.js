@@ -281,9 +281,9 @@ export function addRouteLayers(m) {
     // direction of a two-way road moved to the left of its travel (`one`), thinner off the BKE and expressways (`k`).
     // The approach roads' features have neither, so they draw as before.
     const k = (a, b) => ['interpolate', ['linear'], ['zoom'], 10, ['*', a, ['coalesce', ['get', 'k'], 1]], 15, ['*', b, ['coalesce', ['get', 'k'], 1]]];
-    const off = ['interpolate', ['linear'], ['zoom'], ...NETWORK_DRAW.offsetPx.flatMap(([z, px]) => [z, ['*', -px, ['coalesce', ['get', 'one'], 0]]])];
-    m.addLayer({ id: 'approach-edge', type: 'line', source: 'approach', layout: round, paint: { 'line-color': '#ffffff', 'line-width': k(4, 8.5), 'line-offset': off } });
-    m.addLayer({ id: 'approach', type: 'line', source: 'approach', layout: round, paint: { 'line-color': ['get', 'color'], 'line-width': k(2.5, 6), 'line-offset': off } });
+    const netOff = ['interpolate', ['linear'], ['zoom'], ...NETWORK_DRAW.offsetPx.flatMap(([z, px]) => [z, ['*', -px, ['coalesce', ['get', 'one'], 0]]])];
+    m.addLayer({ id: 'approach-edge', type: 'line', source: 'approach', layout: round, paint: { 'line-color': '#ffffff', 'line-width': k(4, 8.5), 'line-offset': netOff } });
+    m.addLayer({ id: 'approach', type: 'line', source: 'approach', layout: round, paint: { 'line-color': ['get', 'color'], 'line-width': k(2.5, 6), 'line-offset': netOff } });
     // The highlighted direction: a soft dark glow under its line, wider than the casing.
     m.addSource('halo', { type: 'geojson', data: empty() });
     m.addLayer({ id: 'halo', type: 'line', source: 'halo', layout: round, paint: { 'line-color': '#0f172a', 'line-opacity': 0.22, 'line-blur': 3, 'line-width': zoomed(LINE.halo), 'line-offset': zoomed(LINE.offset) } });
