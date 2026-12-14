@@ -16,10 +16,11 @@
 // classic rules (breakdown): the slow line reaching a checkpoint (from the fetcher, on km/h), and each clearance's
 // minutes coloured against half the trip's thresholds. Drawn in LinkPulse's
 // own light style; the map pans and zooms freely within Singapore and about 25 km round it (MAP.bounds).
-import { MAP, TRAFFIC, CROSSINGS, DIRS, APPROACH_BASE } from './config.js';
+import { MAP, CROSSINGS, DIRS, APPROACH_BASE } from './config.js';
 import { routeGeometry, cameras, trafficRuns, breakdown, approachLayers, mapUpdatedAt } from './data.js';
 import { esc, fmtDur, level, slice, pointAt, store, clock, compass } from './util.js';
 import { icon, toast, dirSwitch, updated } from './ui.js';
+import { niceScale } from './scale.js';
 
 const KEYS = ['woodlands', 'tuas'];
 // North first: To Johor goes up the map at both crossings, To Singapore down. (Crossing cores are measured in both.)
@@ -86,8 +87,8 @@ export function loadLib() {
     return loading;
 }
 
-// Fast to slow: the traffic colours (config TRAFFIC.colors) between two words.
-const legendHtml = () => `<span>Fast</span><span class="lg-scale">${TRAFFIC.colors.map((c) => `<i style="background:${c}"></i>`).join('')}</span><span>Slow</span>`;
+// No speed key: the colours read as on Google Maps, which has none. The scale bar takes its place, so the length of a
+// queue on the map can be judged by eye.
 
 export function render(root, ctx) {
     ctxRef = ctx;
@@ -101,8 +102,8 @@ export function render(root, ctx) {
                 <div class="map-wrap"><div id="map"></div><div class="map-loading" id="map-loading">Loading map…</div></div>
                 <div class="map-top"><div class="map-chips" id="map-chips"></div><span class="map-top-dir" data-dir-slot></span>
                     <button type="button" class="map-expand" id="map-expand"></button></div>
+                <div class="map-scale" id="map-scale" role="img" aria-label="Map scale"><div class="sc-lab"></div><div class="sc-bar"></div></div>
                 <div class="map-float">
-                    <div class="map-legend" aria-label="Traffic colours, fast to slow">${legendHtml()}</div>
                     <button type="button" class="map-loc" id="map-loc" data-state="off" aria-pressed="false">${icon('nav')}<span aria-live="polite"></span></button>
                 </div>
                 <section class="map-panel" id="map-panel" hidden></section>
@@ -153,6 +154,7 @@ function makeMap(root) {
         map.addLayer({ id: 'me-acc', type: 'fill', source: 'me', paint: { 'fill-color': '#0284c7', 'fill-opacity': 0.12 } });
         map.addLayer({ id: 'me-edge', type: 'line', source: 'me', paint: { 'line-color': '#0284c7', 'line-opacity': 0.35, 'line-width': 1 } });
         addRouteLayers(map);
+        renderScale();
         draw(ctxRef, true);
         if (loc.fix) showFix();
         resumeLocate();
@@ -168,6 +170,8 @@ function makeMap(root) {
     });
     far = map.getZoom() < MAP.detailZoom;
     map.getContainer().parentElement.classList.toggle('far', far);
+    map.on('move', renderScale);
+    map.on('resize', renderScale);
     map.on('dragstart', () => { if (loc.follow) { loc.follow = false; renderLoc(); } });
     // The panel's diagram is drawn to its width.
     let panelW = 0;
@@ -185,6 +189,24 @@ function makeMap(root) {
     });
     map.on('mouseenter', 'casing', () => { map.getCanvas().style.cursor = 'pointer'; });
     map.on('mouseleave', 'casing', () => { map.getCanvas().style.cursor = ''; });
+}
+
+// The scale bar follows every frame of a zoom (scale.js niceScale): its width changes continuously, and when the
+// distance steps (500 m to 1 km) its segments and labels are redrawn and fade in.
+function renderScale() {
+    const el = rootRef?.querySelector('#map-scale');
+    if (!el || !map) return;
+    const y = map.getContainer().clientHeight / 2;
+    const metresPerPx = map.unproject([0, y]).distanceTo(map.unproject([100, y])) / 100;
+    if (!(metresPerPx > 0)) return;
+    const s = niceScale(metresPerPx, MAP.scale.maxPx);
+    el.style.setProperty('--w', `${s.px.toFixed(1)}px`);
+    if (el.dataset.m === String(s.metres)) return;
+    el.dataset.m = String(s.metres);
+    el.setAttribute('aria-label', `Map scale: ${s.labels.at(-1).text}`);
+    el.querySelector('.sc-bar').innerHTML = '<i></i>'.repeat(s.segs);
+    el.querySelector('.sc-lab').innerHTML = s.labels
+        .map((l) => `<span class="${l.at === 0 ? 'first' : l.at === 1 ? 'last' : ''}" style="--at:${l.at}">${esc(l.text)}</span>`).join('');
 }
 
 export function leave() {
@@ -556,8 +578,7 @@ function renderPanel() {
             <b class="mp-min lv-${level(b?.min).key}">${minText(b)}</b>
             <button type="button" class="mp-close" data-close aria-label="Close">${icon('x')}</button>
         </div>
-        ${diagram(c, d, ln, width)}
-        <div class="mp-foot"><span class="map-legend mp-legend" aria-label="Traffic colours, fast to slow">${legendHtml()}</span></div>`;
+        ${diagram(c, d, ln, width)}`;
     // The panel's height changes the map's free area: keep the attribution above it.
     rootRef.style.setProperty('--panel-h', `${mapWide() ? 0 : p.offsetHeight}px`);
 }

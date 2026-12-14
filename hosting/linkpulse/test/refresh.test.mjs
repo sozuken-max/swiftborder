@@ -52,3 +52,20 @@ test('the connection country first, the time zone after, none keeps the directio
     const zoneFirst = { ...AUTO_DIR, sources: ['timeZone', 'ip'] };
     assert.equal(await detectDir(zoneFirst, { fetchFn: answer({ country: 'SG' }), zone }), 'MY_TO_SG');
 });
+
+test('map scale: the longest 1-2-5 distance that fits, in halves or fifths', async () => {
+    const { niceScale } = await import('../js/scale.js');
+    const s = niceScale(12, 100);                 // 1,200 m fit: 1 km over 83 px
+    assert.equal(s.metres, 1000);
+    assert.equal(Math.round(s.px), 83);
+    assert.deepEqual(s.labels.map((l) => l.text), ['0', '0.5', '1 km']);
+    assert.equal(niceScale(3, 100).metres, 200);  // 300 m fit
+    assert.deepEqual(niceScale(3, 100).labels.map((l) => l.text), ['0', '100', '200 m']);
+    const five = niceScale(60, 100);              // 6 km fit: 5 km in five 1 km segments
+    assert.deepEqual([five.metres, five.segs, five.labels.map((l) => l.text)], [5000, 5, ['0', '5 km']]);
+    assert.deepEqual(niceScale(0.6, 100).labels.map((l) => l.text), ['0', '50 m']);
+    for (const mpp of [0.3, 1, 7, 33, 150, 400]) {
+        const x = niceScale(mpp, 100);
+        assert.ok(x.px <= 100 && x.px >= 40, `${mpp}: ${x.px}`);
+    }
+});
