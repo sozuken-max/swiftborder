@@ -1,5 +1,5 @@
 // Small helpers shared by every screen.
-import { SGT, LEVEL, SPEED } from './config.js';
+import { SGT, LEVEL, FLOW } from './config.js';
 
 export const $ = (sel, root = document) => root.querySelector(sel);
 export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -60,7 +60,10 @@ export function level(min) {
     if (m >= LEVEL.warn) return { key: 'warn', text: 'Busy' };
     return { key: 'ok', text: 'Smooth' };
 }
-export const speedColor = (kmh) => SPEED.find((s) => kmh >= s.min).color;
+// A traffic colour (config FLOW): by share of free flow when there is one, else by km/h; a closure is the slowest.
+export const flowColor = ({ share = null, kmh = null, closed = false }) => (closed ? FLOW.at(-1).color
+    : share != null ? FLOW.find((s) => share >= s.share)?.color ?? FLOW.at(-1).color
+    : FLOW.find((s) => kmh >= s.kmh)?.color ?? FLOW.at(-1).color);
 
 export const mean = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length;
 export const clamp = (v, a, b) => Math.min(b, Math.max(a, v));

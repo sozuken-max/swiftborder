@@ -1,5 +1,6 @@
 // Map: both crossings in the direction picked at the top of the page (the direction chip, ui.js dirSwitch), coloured
-// by live road speed, as on the classic route map. Only that direction is drawn: a driver going one way has no use
+// by live traffic as Google Maps colours it: how the road compares with normal (config FLOW; km/h where the feed has
+// no share, as on Tuas). Only that direction is drawn: a driver going one way has no use
 // for the other, and one set of lines reads at a glance. The line sits on the left of its travel, half a line width
 // off the road's centre (traffic keeps left), with chevrons the way it goes once zoomed in. A banner per crossing
 // gives its minutes; a tap on a banner, a line or a chip opens that crossing's panel: a straight diagram that runs
@@ -9,13 +10,14 @@
 // The map sits in a card under the page's title, like every other section, and pans and zooms there; a button in
 // its corner opens it full screen (Escape, or the same button, brings it back).
 //
-// The line and the queues follow the classic route map's rules (data.js lineRuns, breakdown): short stretches
-// folded in, short moving gaps filled, the queue being the slow line reaching a checkpoint (from the fetcher), the
-// same speed scale, and each clearance's minutes coloured against half the trip's thresholds. Drawn in LinkPulse's
+// The line's colours come from data.js flowRuns: the share of free flow where the reading has one, else the classic
+// route map's km/h line (lineRuns: short stretches folded in, short moving gaps filled). The queues follow the
+// classic rules (breakdown): the slow line reaching a checkpoint (from the fetcher, on km/h), and each clearance's
+// minutes coloured against half the trip's thresholds. Drawn in LinkPulse's
 // own light style; the map pans and zooms freely within Singapore and about 25 km round it (MAP.bounds).
-import { MAP, SPEED, CROSSINGS, DIRS, APPROACH_BASE } from './config.js';
-import { routeGeometry, cameras, lineRuns, breakdown, approachLayers } from './data.js';
-import { esc, fmtDur, level, slice, pointAt, speedColor, store, clock, compass } from './util.js';
+import { MAP, FLOW, CROSSINGS, DIRS, APPROACH_BASE } from './config.js';
+import { routeGeometry, cameras, flowRuns, breakdown, approachLayers } from './data.js';
+import { esc, fmtDur, level, slice, pointAt, flowColor, store, clock, compass } from './util.js';
 import { icon, toast, dirSwitch } from './ui.js';
 
 const KEYS = ['woodlands', 'tuas'];
@@ -83,7 +85,8 @@ export function loadLib() {
     return loading;
 }
 
-const legendHtml = () => `${SPEED.filter((s) => s.label).map((s) => `<span><i style="background:${s.color}"></i>${s.label}</span>`).join('')}<span>km/h</span>`;
+// Fast to slow, as on Google Maps: the four traffic colours between two words.
+const legendHtml = () => `<span>Fast</span><span class="lg-scale">${FLOW.map((s) => `<i style="background:${s.color}"></i>`).join('')}</span><span>Slow</span>`;
 
 export function render(root, ctx) {
     ctxRef = ctx;
@@ -98,7 +101,7 @@ export function render(root, ctx) {
                 <div class="map-top"><div class="map-chips" id="map-chips"></div><span class="map-top-dir" data-dir-slot></span>
                     <button type="button" class="map-expand" id="map-expand"></button></div>
                 <div class="map-float">
-                    <div class="map-legend" aria-label="Colour is road speed">${legendHtml()}</div>
+                    <div class="map-legend" aria-label="Traffic colours, fast to slow">${legendHtml()}</div>
                     <button type="button" class="map-loc" id="map-loc" data-state="off" aria-pressed="false">${icon('nav')}<span aria-live="polite"></span></button>
                 </div>
                 <section class="map-panel" id="map-panel" hidden></section>
@@ -297,17 +300,14 @@ export function routeFeatures(dir, open = null) {
         arrows.push(...arrowPoints(g.pm, props));
         if (open === c) halo.push(line(g.shape));
         if (!g.latest) continue;
-        // Neighbours in the same colour are drawn as one line, so no round end shows where they meet.
-        const runs = [];
-        for (const [from, to, kmh] of lineRuns(g.latest, g.zones)) {
-            const color = speedColor(kmh), last = runs.at(-1);
-            if (last && last.color === color) last.to = to; else runs.push({ from, to, color });
-        }
-        for (const r of runs) speed.push(line(slice(g.pm, r.from, r.to), { ...props, color: r.color }));
+        // Neighbours in the same colour are drawn as one line (flowRuns joins them), so no round end shows where
+        // they meet.
+        for (const [from, to, color] of flowRuns(g.latest, g.zones, flowColor)) speed.push(line(slice(g.pm, from, to), { ...props, color }));
     }
-    // The approach roads (toward Woodlands, so To Johor only): the base network, and the traffic colours on the
-    // same km/h scale (closed: stopped colour). data.js returns none for To Singapore.
-    const layers = approachLayers(dir, speedColor);
+    // The roads beside the Woodlands route in this direction (To Johor: the approach roads to the checkpoint; To
+    // Singapore: the route's own roads from JB through both checkpoints): the base network, and the traffic colours
+    // on the same scale (closed: the slowest colour).
+    const layers = approachLayers(dir, flowColor);
     const fc = (features) => ({ type: 'FeatureCollection', features });
     return {
         casing: fc(casing), speed: fc(speed), halo: fc(halo), arrows: fc(arrows),
@@ -525,7 +525,7 @@ function lane(c, d) {
         const span = xs[i] - xs[i - 1] || 1e-9;
         return ys[i - 1] + ((ys[i] - ys[i - 1]) * (s - xs[i - 1])) / span;
     };
-    return { b, at, runs: lineRuns(g.latest, g.zones).map(([a, z, kmh]) => [at(a), at(z), speedColor(kmh)]) };
+    return { b, at, runs: flowRuns(g.latest, g.zones, flowColor).map(([a, z, color]) => [at(a), at(z), color]) };
 }
 
 function panelClick(e) {
@@ -555,7 +555,7 @@ function renderPanel() {
             <button type="button" class="mp-close" data-close aria-label="Close">${icon('x')}</button>
         </div>
         ${diagram(c, d, ln, width)}
-        <div class="mp-foot"><span class="map-legend mp-legend" aria-label="Colour is road speed">${legendHtml()}</span></div>`;
+        <div class="mp-foot"><span class="map-legend mp-legend" aria-label="Traffic colours, fast to slow">${legendHtml()}</span></div>`;
     // The panel's height changes the map's free area: keep the attribution above it.
     rootRef.style.setProperty('--panel-h', `${mapWide() ? 0 : p.offsetHeight}px`);
 }

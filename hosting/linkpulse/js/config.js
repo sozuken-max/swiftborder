@@ -16,6 +16,8 @@ export const API = {
     // The approach roads' shapes the speeds go on (OpenStreetMap lines, built by scripts/build_approach_roads.mjs).
     // Served with this page; loaded once.
     approachShapes: 'data/approach-roads.json',
+    // To Singapore: the Woodlands route's own roads, JB to the BKE (scripts/build_route_roads.mjs), the same way.
+    approachShapesMy: 'data/approach-roads-my.json',
     // forecast-api: ?curve=forecast (model, Woodlands).
     forecast: 'https://forecast-api-1095552466513.asia-southeast1.run.app/',
     // Today from 3am, yesterday, the same day last week, the same weekday over the last weeks, and the past 7 days by
@@ -178,19 +180,24 @@ export const COMPARE = {
 // Congestion level on whole minutes (classic site: <30 / 30-50 / >50).
 export const LEVEL = { warn: 30, danger: 50 };
 
-// Road-speed colours, the classic route map's scale (km/h): green from 30, which is also the queue rule's slow
-// speed, so nothing counted as queue is green; dark red below 3 (stopped). Same hues as the classic map.
-export const SPEED = [
-    { min: 30, color: '#22c98a', label: '30+' },
-    { min: 20, color: '#f3c445', label: '20–30' },
-    { min: 10, color: '#f0643a', label: '10–20' },
-    { min: 3, color: '#d01c36', label: '<10' },
-    { min: 0, color: '#7a0a1c', label: null },     // drawn, not in the legend (as on the classic map)
+// Traffic colours, as Google Maps draws them: how traffic compares with normal on that road, fast to slow (green,
+// orange, red, dark red). `share` is the speed as a share of the road's free-flow speed, from the feeds' `rel`
+// (route) and `relative` (approach roads), on Woodlands. Where a feed has no share (Tuas, an older reading, a piece
+// of road the share does not cover) the colour comes from km/h on the same four colours (`kmh`: green from 30, the
+// queue rule's slow speed, so nothing counted as queue is green; dark red below 3, stopped). The share thresholds
+// are a starting point: Google does not publish its own, so compare with Google Maps at busy times and tune here.
+export const FLOW = [
+    { share: 0.75, kmh: 30, color: '#22c98a' },
+    { share: 0.5, kmh: 10, color: '#f5923e' },
+    { share: 0.25, kmh: 3, color: '#d01c36' },
+    { share: 0, kmh: 0, color: '#7a0a1c' },
 ];
 
-// The approach roads' base layer, drawn along the whole network under the traffic colours: the speed scale's green,
-// so a road reads as one continuous line. Where TomTom has no speed for a section the base shows through.
-export const APPROACH_BASE = '#22c98a';
+// The approach roads' base layer, drawn along the whole network under the traffic colours, so a road reads as one
+// continuous line. Where TomTom has no reading for a section the base shows through, so it is a neutral grey, as
+// Google Maps shows a road with no traffic data, never a traffic colour: green there would claim the road is clear.
+// With no current data for the direction at all, nothing is drawn (data.js approachLayers).
+export const APPROACH_BASE = '#a3acb9';
 
 // The fetcher's queue rule (gmapfetcher QUEUE_RULE); the route feed sends it as `queue_rule` and these are the
 // fallback for an older file. slowKmh: slow road; minM: shortest stretch; gapM, gapKmh: the moving gap filled.

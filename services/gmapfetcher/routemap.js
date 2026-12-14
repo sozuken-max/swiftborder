@@ -1,8 +1,8 @@
 // Route-map snapshot for the website's live maps: the last few hours of TomTom readings, made small enough for a
 // browser. Pure helpers; no Google client imports, so tests run without npm install.
 //
-// Every reading goes through calibration.js (calibrateReading): `sec` and the speeds in `segs` are calibrated
-// (the extra time as a longer queue behind each checkpoint), `sec_raw` is TomTom's own time, jams stay TomTom's.
+// Every reading goes through calibration.js (calibrateReading): `sec` is calibrated, `sec_raw` is TomTom's own
+// time, and `segs`, jams and queues stay TomTom's (calibration changes the time, never the colours; since 1.20.0).
 // compactReading itself stays raw.
 //
 // BigQuery keeps each reply as sent (points.js). This file derives, for the website only:
@@ -10,11 +10,16 @@
 //   zones     each checkpoint as a share of the route, from routes.js `checkpoints` placed on that line
 //   readings  per run: total, free-flow and typical times, the live speed between progress entries, jams, and
 //             each checkpoint's queue and the slow runs that are not one (queuesAndSlowdowns, QUEUE_RULE)
+//   rel       (1.20.0, Woodlands only) the reading's speed as a share of free flow along its line, from TomTom's
+//             relative flow tiles of the same run (flowtiles.js routeLevels): what the website colours by, as
+//             Google Maps does. Not in BigQuery, so an older reading keeps the rel it was given when it was the
+//             newest (`prevRel`, read back from the last file); a reading without one is coloured by km/h.
 // Positions are shares of the route (0 at the start, 1 at the end), not metres or point indexes: TomTom's line
 // changes a little between replies (125-200 points, a few metres), and a share puts every reading on the
 // newest line without matching points.
 
 import { calibrateReading, calibrationInfo } from './calibration.js';
+import { routeLevels } from './flowtiles.js';
 
 const R_EARTH_M = 6371000;
 const MAX_HOURS = 24;
@@ -257,7 +262,21 @@ export function compactReading(row) {
 // points, progress, traffic); `routes` is routesFor('tomtom'); `calibrator` is calibration.js makeCalibrator's
 // (built from the run's 24-hour rows, so the oldest reading here still has its 3 hours of history), or null for
 // TomTom's own times. Every route is listed; one without a usable reading has a null shape and no readings.
-export function buildRouteMap({ rows, routes, hours, updatedAtSgt, calibrator = null }) {
+// Routes whose line is coloured by relative flow: the Woodlands ones, inside the flow tiles fetched (APPROACH_TILES).
+export const RELATIVE_CROSSINGS = ['woodlands'];
+
+// rel of every reading in an earlier route-map file, by route and minute, to carry into the next one.
+export function relOf(previous) {
+  const out = {};
+  for (const [id, route] of Object.entries(previous?.routes || {})) {
+    for (const r of route.readings || []) if (Array.isArray(r.rel)) (out[id] ||= {})[r.t] = r.rel;
+  }
+  return out;
+}
+
+// `rel`: { t, features } — this run's minute and its decoded relative flow tiles, or null. `prevRel`: relOf(last
+// file).
+export function buildRouteMap({ rows, routes, hours, updatedAtSgt, calibrator = null, rel = null, prevRel = {} }) {
   const out = {};
   for (const r of routes) {
     out[r.route_id] = {
@@ -295,14 +314,28 @@ export function buildRouteMap({ rows, routes, hours, updatedAtSgt, calibrator = 
     }
   }
 
-  // Each checkpoint's queue, from TomTom's own speeds (queuesAndSlowdowns); then calibrate: where the extra time goes
-  // depends on the checkpoints (calibration.js placeExtra). Calibration leaves `queues` as TomTom's.
+  // Each checkpoint's queue, from TomTom's own speeds (queuesAndSlowdowns); then calibrate the time only.
   for (const [id, route] of Object.entries(out)) {
     route.readings = route.readings.map((r) => {
-      // TomTom's own speeds (r.segs, before calibration) decide the queues.
       const { queues, slow } = queuesAndSlowdowns(r.segs, route.zones, r.distance_m);
-      return calibrateReading(id, { ...r, queues, slow }, route.zones, calibrator);
+      return calibrateReading(id, { ...r, queues, slow }, calibrator);
     });
+  }
+
+  // Relative flow (Woodlands): this run's reading from this run's tiles, on its own line; older ones as they were.
+  const relRoutes = new Set(routes.filter((r) => RELATIVE_CROSSINGS.includes(r.crossing)).map((r) => r.route_id));
+  for (const [id, route] of Object.entries(out)) {
+    if (!relRoutes.has(id)) continue;
+    for (const r of route.readings) {
+      const kept = prevRel[id]?.[r.t];
+      if (kept) r.rel = kept;
+    }
+    const newest = route.readings.at(-1);
+    const pts = newestLine[id];
+    if (rel?.features?.length && newest && newest.t === rel.t && pts) {
+      const levels = routeLevels(rel.features, pts.map((p) => [p.lat, p.lng]), { zones: route.zones });
+      if (levels.length) newest.rel = levels;
+    }
   }
 
   return {
@@ -315,6 +348,7 @@ export function buildRouteMap({ rows, routes, hours, updatedAtSgt, calibrator = 
       jams: ['from_share', 'to_share', 'delay_sec', 'speed_kmh', 'magnitude'],
       queues: { cp: 'checkpoint name', from: 'tail share', to: 'front share', back: 'tail at its leg start' },
       slow: ['from_share', 'to_share'],
+      rel: ['from_share', 'to_share', 'share_of_free_flow'],
     },
     queue_rule: QUEUE_RULE,
     routes: out,

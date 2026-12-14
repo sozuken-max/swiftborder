@@ -6,11 +6,11 @@ import { fillCalibrated, fillMidpoints } from './snapshot.js';
 import { CARRY_TAG, carryForward, checkCadence, ensureColumns, insertWithFallback, isDue, parseEvery, parseFlag, parseInterval, readingInterval, toSgtParts } from './carry.js';
 import { RAW_COLUMNS, applyTomTomResponse, flagOffRoute, tomtomDestination, tomtomRawColumns, tomtomUrl } from './tomtom.js';
 import { ROUTES, routesFor } from './routes.js';
-import { buildRouteMap, parseHours } from './routemap.js';
+import { buildRouteMap, parseHours, relOf } from './routemap.js';
 import { CALIBRATION_COLUMNS, annotateRows, calibrationInfo, calibratePoint, makeCalibrator } from './calibration.js';
 import { makeModelLoader, parseModel } from './modelsource.js';
 import { readFileSync } from 'node:fs';
-import { APPROACH_TILES, approachSpeeds, buildApproaches, decodeTile, flowTileUrl } from './flowtiles.js';
+import { APPROACH_TILES, approachSpeeds, buildApproaches, checkRelative, decodeTile, flowTileUrl, networkLevels, relativeLevel } from './flowtiles.js';
 import { parseIds, parseMinutes } from './cameras.js';
 import { runCameraHistory } from './camerarun.js';
 import { buildDayHistory, historySources, parseWeeks, windowStart } from './dayhistory.js';
@@ -36,6 +36,8 @@ const ROUTE_MAP_HOURS = parseHours(process.env.ROUTE_MAP_HOURS);
 const APPROACHES_ENABLED = parseFlag('APPROACHES_ENABLED', process.env.APPROACHES_ENABLED, false);
 const APPROACHES_OBJECT = process.env.APPROACHES_OBJECT || 'approaches-tomtom.json';
 const APPROACH_ROADS = JSON.parse(readFileSync(new URL('./approach-roads.json', import.meta.url), 'utf8'));
+// The To Singapore route's own roads at Woodlands (scripts/build_route_roads.mjs), matched from the same tiles.
+const ROUTE_ROADS_MY = JSON.parse(readFileSync(new URL('./approach-roads-my.json', import.meta.url), 'utf8'));
 // The TomTom -> Google model (calibration.js, modelsource.js): "bundled" (models/tomtom-to-google.json, shipped with
 // the service), "gs://bucket/object" (a retrained model, falling back to the bundled one) or "off". This service only
 // reads models; retraining is services/tomtomcal, run by hand.
@@ -303,7 +305,9 @@ async function writeSnapshot(observedAt, routes, table, snapshotObject, calibrat
 
 // Query the last `hours` of TomTom readings with their route shape, progress and traffic, and overwrite the
 // website's route-map JSON (routemap.js). Only real readings: OK, shape stored as sent, not carried forward.
-async function writeRouteMap(observedAt, routes, table, object, hours, calibrator = null) {
+// `relTiles`: this run's relative flow tiles (fetchFlowTiles), or null. With them, the last file is read back first
+// so older readings keep their relative colours (routemap.js relOf); a failed read only loses those.
+async function writeRouteMap(observedAt, routes, table, object, hours, calibrator = null, relTiles = null) {
   const query = `
     SELECT
       FORMAT_DATETIME('%Y-%m-%dT%H:%M', observed_at_sgt) AS t,
@@ -325,15 +329,26 @@ async function writeRouteMap(observedAt, routes, table, object, hours, calibrato
   `;
 
   const [rows] = await bigquery.query({ query, location: BQ_LOCATION, params: { hours } });
-  const payload = buildRouteMap({ rows, routes, hours, updatedAtSgt: toSgtParts(observedAt).datetime, calibrator });
+  const file = storage.bucket(SNAPSHOT_BUCKET).file(object);
+  let prevRel = {};
+  let rel = null;
+  if (relTiles) {
+    const tiles = await relTiles;
+    if (tiles?.features?.length && !tiles.refused) rel = { t: toSgtParts(observedAt).datetime.slice(0, 16), features: tiles.features };
+    // Read back even when this run's relative tiles failed: older readings keep theirs, the newest falls back to km/h.
+    try {
+      const [buf] = await file.download();
+      prevRel = relOf(JSON.parse(buf.toString('utf8')));
+    } catch (err) {
+      console.warn(`[route map] last file not read, older readings lose their relative colours: ${String(err?.message || err).slice(0, 200)}`);
+    }
+  }
+  const payload = buildRouteMap({ rows, routes, hours, updatedAtSgt: toSgtParts(observedAt).datetime, calibrator, rel, prevRel });
 
-  await storage
-    .bucket(SNAPSHOT_BUCKET)
-    .file(object)
-    .save(JSON.stringify(payload), {
-      contentType: 'application/json',
-      metadata: { cacheControl: 'public, max-age=300' },
-    });
+  await file.save(JSON.stringify(payload), {
+    contentType: 'application/json',
+    metadata: { cacheControl: 'public, max-age=300' },
+  });
 
   return rows.length;
 }
@@ -385,7 +400,7 @@ function ensureTableColumns(p, table) {
 
 // One provider's run: fetch its routes, insert into its table, rebuild its snapshot.
 // Never throws, so one provider failing cannot stop the other.
-async function runProvider(p, observedAt) {
+async function runProvider(p, observedAt, flowTiles = null) {
   if (!p.key) return { error: `${p.keyVar} not set` };
 
   // The calibration model (TomTom only): the bucket copy if asked for and usable, else the bundled one.
@@ -454,7 +469,8 @@ async function runProvider(p, observedAt) {
   let routeMapError = null;
   if (p.routeMapObject) {
     try {
-      routeMapReadings = await writeRouteMap(observedAt, p.routes, p.table, p.routeMapObject, ROUTE_MAP_HOURS, calibrator);
+      const relTiles = flowTiles ? flowTiles.then((t) => t.relative) : null;
+      routeMapReadings = await writeRouteMap(observedAt, p.routes, p.table, p.routeMapObject, ROUTE_MAP_HOURS, calibrator, relTiles);
     } catch (err) {
       routeMapError = String(err?.message || err).slice(0, 500);
       console.error(`[${p.name}] Route map write failed:`, routeMapError);
@@ -493,27 +509,59 @@ async function runProvider(p, observedAt) {
   };
 }
 
-// LinkPulse's approach roads: APPROACH_TILES.xy.length flow tiles (2) per run, speeds given to approach-roads.json and
-// written as APPROACHES_OBJECT. Never throws: the approaches are a picture beside the routes, not data the
-// forecast uses, so a failure is logged and the run goes on. A tile that fails is left out; none at all writes
-// nothing, so the site keeps the last good file (it shows its age).
-async function runApproaches(observedAt) {
-  const { style, zoom, xy } = APPROACH_TILES;
-  const got = await Promise.all(xy.map(async ([x, y]) => {
-    try {
-      const res = await fetch(flowTileUrl(style, zoom, x, y, TOMTOM_KEY), { signal: AbortSignal.timeout(10000) });
-      if (!res.ok) return { error: `HTTP_${res.status}` };
-      return { features: decodeTile(new Uint8Array(await res.arrayBuffer()), zoom, x, y) };
-    } catch (err) {
-      return { error: String(err?.message || err).split(TOMTOM_KEY).join('***').slice(0, 300) };
-    }
+// TomTom flow tiles, once per run, both styles (APPROACH_TILES.styles x xy: 4 calls). Never throws: a tile that fails
+// is left out and its error kept, with the key masked. Resolves to { [style]: { features, ok, asked, errors,
+// refused } }; `refused` is set when relative levels are not shares (checkRelative), and those features are then
+// not used.
+async function fetchFlowTiles() {
+  const { styles, zoom, xy } = APPROACH_TILES;
+  const out = {};
+  await Promise.all(styles.map(async (style) => {
+    const got = await Promise.all(xy.map(async ([x, y]) => {
+      try {
+        const res = await fetch(flowTileUrl(style, zoom, x, y, TOMTOM_KEY), { signal: AbortSignal.timeout(10000) });
+        if (!res.ok) return { error: `${style} HTTP_${res.status}` };
+        return { features: decodeTile(new Uint8Array(await res.arrayBuffer()), zoom, x, y) };
+      } catch (err) {
+        return { error: `${style} ${String(err?.message || err).split(TOMTOM_KEY).join('***').slice(0, 300)}` };
+      }
+    }));
+    const ok = got.filter((g) => g.features);
+    const features = ok.flatMap((g) => g.features);
+    const errors = got.filter((g) => g.error).map((g) => g.error);
+    const refused = style === 'relative' && ok.length ? checkRelative(features) : null;
+    if (refused) console.warn(`[flow tiles] ${refused}`);
+    out[style] = { features, ok: ok.length, asked: xy.length, errors: refused ? [...errors, refused] : errors, refused: Boolean(refused) };
   }));
-  const ok = got.filter((g) => g.features);
-  const errors = got.filter((g) => g.error).map((g) => g.error);
-  if (!ok.length) return { tiles_ok: 0, tiles_asked: xy.length, errors };
+  return out;
+}
+
+// LinkPulse's approach roads: the flow tiles' levels given to approach-roads.json and written as APPROACHES_OBJECT,
+// km/h as `speeds` and, when the relative tiles came back, the share of free flow as `relative`. Never throws: the
+// approaches are a picture beside the routes, not data the forecast uses, so a failure is logged and the run goes
+// on. No absolute tile at all writes nothing, so the site keeps the last good file (it shows its age).
+async function runApproaches(observedAt, flowTiles) {
+  const { absolute, relative } = await flowTiles;
+  const errors = [...absolute.errors, ...relative.errors];
+  const counts = { tiles_ok: absolute.ok, tiles_asked: absolute.asked, relative_ok: relative.refused ? 0 : relative.ok };
+  if (!absolute.ok) return { ...counts, errors };
   try {
-    const speeds = approachSpeeds(ok.flatMap((g) => g.features), APPROACH_ROADS);
-    const payload = buildApproaches({ speeds, shapesVersion: APPROACH_ROADS.version, updatedAtSgt: toSgtParts(observedAt).datetime, tilesOk: ok.length, tilesAsked: xy.length });
+    const speeds = approachSpeeds(absolute.features, APPROACH_ROADS);
+    const relOk = relative.ok && !relative.refused;
+    const rel = relOk ? approachSpeeds(relative.features, APPROACH_ROADS, { level: relativeLevel }) : null;
+    const my = { checkpointIds: ROUTE_ROADS_MY.checkpoint_sections || [] };
+    const mySpeeds = networkLevels(absolute.features, ROUTE_ROADS_MY, my);
+    const myRel = relOk ? networkLevels(relative.features, ROUTE_ROADS_MY, { ...my, level: relativeLevel }) : null;
+    const payload = buildApproaches({
+      directions: { MY_TO_SG: { shapes: ROUTE_ROADS_MY.version, speeds: mySpeeds, ...(myRel ? { relative: myRel } : {}) } },
+      speeds,
+      relative: rel,
+      shapesVersion: APPROACH_ROADS.version,
+      updatedAtSgt: toSgtParts(observedAt).datetime,
+      tilesOk: absolute.ok,
+      tilesAsked: absolute.asked,
+      relativeOk: counts.relative_ok,
+    });
     await storage
       .bucket(SNAPSHOT_BUCKET)
       .file(APPROACHES_OBJECT)
@@ -521,11 +569,14 @@ async function runApproaches(observedAt) {
         contentType: 'application/json',
         metadata: { cacheControl: 'public, max-age=300' },
       });
-    return { tiles_ok: ok.length, tiles_asked: xy.length, sections: speeds.length, of: APPROACH_ROADS.sections.length, errors };
+    return {
+      ...counts, sections: speeds.length, relative_sections: rel ? rel.length : 0, of: APPROACH_ROADS.sections.length,
+      my_sections: mySpeeds.length, my_relative_sections: myRel ? myRel.length : 0, my_of: ROUTE_ROADS_MY.sections.length, errors,
+    };
   } catch (err) {
     const error = String(err?.message || err).slice(0, 500);
     console.error('[approaches] write failed:', error);
-    return { tiles_ok: ok.length, tiles_asked: xy.length, errors: [...errors, error] };
+    return { ...counts, errors: [...errors, error] };
   }
 }
 
@@ -604,9 +655,11 @@ http('fetchTravelTimes', async (req, res) => {
   const notDue = PROVIDERS.filter((p) => p.enabled && !due(p.everyMin)).map((p) => p.name);
   // The approach roads are TomTom flow tiles: they follow TomTom's cadence.
   const approachesOn = APPROACHES_ENABLED && TOMTOM_ENABLED && Boolean(TOMTOM_KEY) && due(TOMTOM_EVERY_MIN);
+  // One fetch of the flow tiles, shared: the approach roads and the TomTom route map (relative colours) both use it.
+  const flowTiles = approachesOn ? fetchFlowTiles() : null;
   const [results, approaches, cameras] = await Promise.all([
-    Promise.all(enabled.map((p) => runProvider(p, observedAt))),
-    approachesOn ? runApproaches(observedAt) : Promise.resolve(null),
+    Promise.all(enabled.map((p) => runProvider(p, observedAt, p.name === 'tomtom' ? flowTiles : null))),
+    approachesOn ? runApproaches(observedAt, flowTiles) : Promise.resolve(null),
     CAMERAS_ENABLED ? runCameras(observedAt) : Promise.resolve(null),
   ]);
 

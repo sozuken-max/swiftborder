@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { QUEUE_RULE, buildRouteMap, compactReading, cumulative, lineOf, nearestShare, parseHours, queuesAndSlowdowns, slowRuns, speedOver } from '../routemap.js';
+import { QUEUE_RULE, RELATIVE_CROSSINGS, buildRouteMap, compactReading, relOf, cumulative, lineOf, nearestShare, parseHours, queuesAndSlowdowns, slowRuns, speedOver } from '../routemap.js';
 import { routesFor } from '../routes.js';
 import { calibratedSec, calibrateReading } from '../calibration.js';
 
@@ -98,7 +98,9 @@ test('buildRouteMap: with a calibrator, display values are calibrated and TomTom
   assert.equal(last.sec_raw, 900);
   assert.equal(last.sec, calibratedSec('mandai_to_shell_jb', 900, '2026-12-09T18:40', calibrator));
   assert.equal(last.sec, 1300);
-  assert.deepEqual(last.segs, calibrateReading('mandai_to_shell_jb', compactReading(row()), w.zones, calibrator).segs);
+  // Calibration changes the time only: the stretches (the line's colours) and queues are TomTom's.
+  assert.deepEqual(last.segs, compactReading(row()).segs);
+  assert.deepEqual(last, { ...calibrateReading('mandai_to_shell_jb', compactReading(row()), calibrator), queues: last.queues, slow: last.slow });
   assert.equal(map.calibration.id, 'stub');
 });
 
@@ -191,4 +193,30 @@ test('buildRouteMap: every reading carries its queues and slowdowns from TomTom\
   assert.deepEqual(r.queues, want.queues);
   assert.deepEqual(r.slow, want.slow);
   assert.deepEqual(map.queue_rule, QUEUE_RULE);
+});
+
+// Relative flow along P (north along 103.77): one northbound tile line at half of free flow over the whole route.
+const relTile = [{ props: { traffic_level: 0.5 }, c: [[1.4295, 103.77005], [1.4705, 103.77005]] }];
+
+test('buildRouteMap: the newest Woodlands reading gets rel from this run\'s tiles; older ones keep theirs', () => {
+  assert.deepEqual(RELATIVE_CROSSINGS, ['woodlands']);
+  const rows = [row({ t: '2026-12-09T18:30' }), row()];
+  const prevRel = { mandai_to_shell_jb: { '2026-12-09T18:30': [[0, 1, 0.8]], '2026-12-09T15:00': [[0, 1, 0.1]] } };
+  const map = buildRouteMap({ rows, routes: routesFor('tomtom'), hours: 3, updatedAtSgt: 'x', rel: { t: '2026-12-09T18:40', features: relTile }, prevRel });
+  const [older, newest] = map.routes.mandai_to_shell_jb.readings;
+  assert.deepEqual(newest.rel, [[0, 1, 0.5]]);
+  assert.deepEqual(older.rel, [[0, 1, 0.8]]);
+  assert.deepEqual(map.reading_format.rel, ['from_share', 'to_share', 'share_of_free_flow']);
+  // Carried into the next file by minute; readings that fell out of the window are not.
+  assert.deepEqual(relOf(map), { mandai_to_shell_jb: { '2026-12-09T18:30': [[0, 1, 0.8]], '2026-12-09T18:40': [[0, 1, 0.5]] } });
+  assert.deepEqual(relOf(null), {});
+});
+
+test('buildRouteMap: no rel for Tuas, for tiles of another minute, or without tiles', () => {
+  const tuas = buildRouteMap({ rows: [row({ route_id: 'tuas_sg_to_my' })], routes: routesFor('tomtom'), hours: 3, updatedAtSgt: 'x', rel: { t: '2026-12-09T18:40', features: relTile } });
+  assert.equal(tuas.routes.tuas_sg_to_my.readings[0].rel, undefined);
+  for (const rel of [{ t: '2026-12-09T18:50', features: relTile }, null, { t: '2026-12-09T18:40', features: [] }]) {
+    const map = buildRouteMap({ rows: [row()], routes: routesFor('tomtom'), hours: 3, updatedAtSgt: 'x', rel });
+    assert.equal(map.routes.mandai_to_shell_jb.readings[0].rel, undefined);
+  }
 });

@@ -49,8 +49,8 @@ steps:
       # before the job went from */20 to */10 (2026-12-13). Change this first and deploy, then the job; going back,
       # the job first: with the job at */10 and this at 20, Google is called every run. GMAPS_EVERY_MIN and
       # TOMTOM_EVERY_MIN: each provider's own cadence (Google 20 for its free tier, TomTom 10), never faster than
-      # the tick; each must divide the tick or be divided by it (README, "Per-provider cadence"). APPROACHES_ENABLED: LinkPulse's approach roads, 2
-      # TomTom flow-tile calls a run (README, "Approach roads"). CALIBRATION_MODEL_URI: the TomTom -> Google model this
+      # the tick; each must divide the tick or be divided by it (README, "Per-provider cadence"). APPROACHES_ENABLED: LinkPulse's approach roads
+      # and Woodlands relative colours, 4 TomTom flow-tile calls a run (README, "Approach roads"). CALIBRATION_MODEL_URI: the TomTom -> Google model this
       # service only reads. A retrained latest.json in the public bucket if one has been uploaded (services/tomtomcal,
       # optional, by hand), else the model bundled in models/. "bundled" skips the bucket; "off" shows TomTom's own.
       # CAMERAS_ENABLED: the last hour of LTA camera frames for LinkPulse's viewer (camera-history.json); CAMERA_COPY: a

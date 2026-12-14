@@ -23,9 +23,10 @@
 // not a queue come as `slow`. A display rule on TomTom's data, not a measured queue (docs/findings.md).
 //
 // Data: route-map-tomtom.json, written by gmapfetcher every run: per route the newest route line, its
-// checkpoints as shares of the route, and every reading of the last ROUTE_MAP_HOURS. Its times and speeds go
-// through the fetcher's calibration (services/gmapfetcher/calibration.js: a Google Maps-equivalent estimate from
-// TomTom on Woodlands once a model is loaded; Tuas, and everything until then, TomTom's own).
+// checkpoints as shares of the route, and every reading of the last ROUTE_MAP_HOURS. Its times go through the
+// fetcher's calibration (services/gmapfetcher/calibration.js: a Google Maps-equivalent estimate from TomTom on
+// Woodlands once a model is loaded; Tuas, and everything until then, TomTom's own); since gmapfetcher 1.20.0 the
+// speeds in `segs` are TomTom's own, so leg minutes here are each leg's share of the calibrated total.
 // This file does no calibration of its own; it draws what the file holds. sec_raw is TomTom's own.
 // Base map: OpenFreeMap vector tiles (OpenStreetMap data, no key), drawn by MapLibre GL in a dark style of our own.
 // Loaded after app.js and uses its congestionLevel() for the minutes, so colours match the summary cards.
