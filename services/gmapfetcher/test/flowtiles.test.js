@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { APPROACH_TILES, approachSpeeds, buildApproaches, checkRelative, decodeTile, flowTileUrl, relativeLevel, routeLevels, routeSections } from '../flowtiles.js';
+import { APPROACH_TILES, CHECKPOINT_MATCH, approachSpeeds, buildApproaches, checkRelative, decodeTile, flowTileUrl, relativeLevel, routeLevels, routeSections } from '../flowtiles.js';
 
 // A minimal vector tile encoder, enough to build test tiles by hand.
 const varint = (n) => { const o = []; while (n >= 128) { o.push((n % 128) | 128); n = Math.floor(n / 128); } o.push(n); return o; };
@@ -148,4 +148,25 @@ test('approach-roads.json: chains of sections inside the two tiles, the same fil
     assert.ok(r >= 0 && r < s.roads.length && c.length >= 2);
     for (const [lat, lng] of c) assert.ok(lng > 103.7109 && lng < 103.8867 && lat > 1.2304 && lat < 1.5818);
   }
+});
+
+test('routeLevels: inside a checkpoint, a second pass reaches the carriageway further off, never a side hall', () => {
+  // The route's car lane runs north; TomTom's checkpoint carriageway is 45 m east (beyond maxM 35), a side hall
+  // 40 m west at free flow. The checkpoint is the middle third.
+  const road = (lng, lat1, lat2, level, roadType) => ({ props: { traffic_level: level, road_type: roadType }, c: [[lat1, lng], [lat2, lng]] });
+  const feats = [
+    road(103.77005, 1.3995, 1.4105, 0.1, 'International road'),     // on the route outside the checkpoint
+    road(103.770405, 1.4035, 1.4075, 0.6, 'International road'),    // the carriageway, ~45 m off
+    road(103.76964, 1.4035, 1.4075, 1, 'Connecting road'),          // a side hall, ~40 m off, nearer
+  ];
+  // Without zones the first pass is all there is: the far lines are left alone and the route line's own 0.1 holds.
+  assert.deepEqual(routeLevels(feats, routeLine).map((r) => r[2]), [0.1]);
+  // The route's own line stops short of the checkpoint: the checkpoint gets the carriageway, not the hall.
+  const outside = [road(103.77005, 1.3995, 1.4036, 0.1, 'International road'), road(103.77005, 1.4074, 1.4105, 0.1, 'International road')];
+  const zones = [{ from: 0.36, to: 0.64 }];
+  const out = routeLevels([...outside, feats[1], feats[2]], routeLine, { zones });
+  assert.deepEqual(out.map((r) => r[2]), [0.1, 0.6, 0.1]);
+  assert.equal(CHECKPOINT_MATCH.roadType, 'International road');
+  // Outside a zone the second pass changes nothing.
+  assert.deepEqual(routeLevels([...outside, feats[1], feats[2]], routeLine, { zones: [{ from: 0.9, to: 0.95 }] }).map((r) => r[2]), [0.1, 0.1]);
 });

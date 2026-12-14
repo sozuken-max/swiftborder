@@ -388,17 +388,38 @@ export function routeSections(line, stepM = 50) {
   return { chains: [[0, n]], sections, shares };
 }
 
+// Inside a checkpoint TomTom's lines and the route's car lane part: on 14 Dec 2026 (14:30 SGT tiles) the route ran
+// 30-55 m from every tile line through Woodlands Checkpoint, so 148 m (To Johor) and 548 m (To Singapore) matched
+// nothing at maxM. TomTom draws the checkpoint's carriageway there as road_type "International road" (0.62 and 0.23
+// that minute, beside 0.03-0.09 on the queue before it) and the side halls as "Connecting road" (a flat 1.00). So a
+// piece inside a checkpoint that the first pass leaves out gets a second pass: up to CHECKPOINT_MATCH.maxM, on the
+// carriageway's road type only, so a side hall never paints the checkpoint green. Everywhere else on both routes
+// (the Causeway and both CIQs included) the first pass matched.
+export const CHECKPOINT_MATCH = { maxM: 60, roadType: 'International road' };
+
 // Relative flow along a route line: the relative tiles matched onto the line's own pieces (approachSpeeds, so the
 // same carriageway and the same continuity rule as the approach roads), as [[from_share, to_share, share]] runs, a
-// closure as 0. Pieces no tile line matches (inside a checkpoint, say) are left out: the website draws them from
-// the reading's km/h.
-export function routeLevels(features, line, { stepM = 50, ...opts } = {}) {
+// closure as 0. `zones` (routemap.js: checkpoints as { from, to } shares of this line) get the second pass above.
+// Pieces still unmatched are left out: the website draws them from the reading's km/h.
+export function routeLevels(features, line, { stepM = 50, zones = [], ...opts } = {}) {
   const net = routeSections(line, stepM);
   if (!net.sections.length) return [];
+  const got = new Map();
+  for (const [k, v, closed] of approachSpeeds(features, net, { ...opts, level: relativeLevel })) got.set(k, closed ? 0 : v);
+  const inZone = (k) => {
+    const m = (net.shares[k][0] + net.shares[k][1]) / 2;
+    return zones.some((z) => m >= z.from && m <= z.to);
+  };
+  if (zones.length && net.shares.some((_, k) => !got.has(k) && inZone(k))) {
+    const carriageway = features.filter((f) => f.props.road_type === CHECKPOINT_MATCH.roadType);
+    for (const [k, v, closed] of approachSpeeds(carriageway, net, { ...opts, maxM: CHECKPOINT_MATCH.maxM, level: relativeLevel })) {
+      if (!got.has(k) && inZone(k)) got.set(k, closed ? 0 : v);
+    }
+  }
   const out = [];
-  for (const [k, v, closed] of approachSpeeds(features, net, { ...opts, level: relativeLevel })) {
+  for (const k of [...got.keys()].sort((a, b) => a - b)) {
     const [a, b] = net.shares[k];
-    const share = closed ? 0 : v;
+    const share = got.get(k);
     const prev = out.at(-1);
     if (prev && prev[2] === share && Math.abs(prev[1] - a) < 1e-9) prev[1] = b;
     else out.push([a, b, share]);

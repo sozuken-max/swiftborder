@@ -333,7 +333,7 @@ export function buildRouteMap({ rows, routes, hours, updatedAtSgt, calibrator = 
     const newest = route.readings.at(-1);
     const pts = newestLine[id];
     if (rel?.features?.length && newest && newest.t === rel.t && pts) {
-      const levels = routeLevels(rel.features, pts.map((p) => [p.lat, p.lng]));
+      const levels = routeLevels(rel.features, pts.map((p) => [p.lat, p.lng]), { zones: route.zones });
       if (levels.length) newest.rel = levels;
     }
   }

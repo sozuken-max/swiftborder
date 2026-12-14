@@ -495,7 +495,15 @@ two tiles in TomTom's `relative` style, where `traffic_level` is the speed as a 
 - `route-map-tomtom.json`: the newest reading of each Woodlands route (`RELATIVE_CROSSINGS`) gains `rel`,
   `[from_share, to_share, share]` runs along its own line. `routeLevels` cuts the route line into 50 m pieces as
   one chain and matches the relative tiles onto it with the approach roads' matcher (same carriageway, staying on
-  one tile line); a closure is 0; a piece no tile line matches is left out. Tiles are fetched once per run and
+  one tile line); a closure is 0; a piece no tile line matches is left out. Inside a checkpoint (`zones`) a piece
+  the first pass misses gets a second pass up to 60 m away on TomTom's checkpoint carriageway only
+  (`CHECKPOINT_MATCH`, road type "International road"): TomTom's lines through Woodlands Checkpoint lie 30-55 m from
+  the route's car lane, and the side halls beside them ("Connecting road") read a flat 1.00.
+- **Coverage, measured on real tiles (14 Dec 2026, 14:30 SGT):** the first pass matched 97.9% of
+  `mandai_to_shell_jb` and 91.7% of `jb_to_woodlands`, the Causeway and both CIQs included; the gaps were 148 m and
+  548 m inside Woodlands Checkpoint (and 50 m in JB CIQ). With the checkpoint pass both routes are 100% covered.
+  The relative levels were shares, 0-1 in 471 distinct values (not steps of 0.1). The approach roads matched 386
+  of 393 sections in both styles. Tiles are fetched once per run and
   shared by the approach roads and the route map. `rel` is not in BigQuery, so the writer reads the last file back
   and keeps each older reading's `rel` by minute (`relOf`); a failed read only loses those.
 - Relative tiles whose levels are not shares (any over 1.5) are refused (`checkRelative`, logged): no `relative`,
