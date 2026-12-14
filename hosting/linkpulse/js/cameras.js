@@ -2,7 +2,7 @@
 import { CROSSINGS, TUNING } from './config.js';
 import { cameras, refreshCameras, cameraFrames, loadCameraHistory, frameIncomplete } from './data.js';
 import { esc, ago, clock, compass, pool } from './util.js';
-import { icon, openSheet, crossingSwitch } from './ui.js';
+import { icon, openSheet, crossingSwitch, updated } from './ui.js';
 
 let timer = null;
 
@@ -11,7 +11,7 @@ export function render(root, ctx) {
     const cams = cameras(cKey);
     root.innerHTML = `
         <div class="page-head">
-            <div><h2 class="page-title">Cameras</h2><p class="page-sub">LTA · every minute</p></div>
+            <div><h2 class="page-title">Cameras</h2><p class="page-sub page-upd">LTA${cams.length ? ` · ${updated(Math.max(...cams.map((c) => c.at || 0)) || null, `cameras-${cKey}`)}` : ''}</p></div>
             ${crossingSwitch(cKey, 'cc')}
         </div>
         ${cams.length ? `<div class="cam-grid">${cams.map((c, i) => `

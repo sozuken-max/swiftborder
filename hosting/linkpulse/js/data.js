@@ -25,6 +25,7 @@ async function grab(key, url, timeout) {
 // Travel times, routes, the day history and the cameras together; the forecast curve on
 // its own, because a cold forecast-api can take a minute and a half to answer.
 export async function refreshAll() {
+    const before = feedsNewest();
     status.loading = true;
     await Promise.all([
         grab('traffic', API.traffic),
@@ -38,8 +39,25 @@ export async function refreshAll() {
     status.loading = false;
     status.fetchedAt = Date.now();
     emit();
-    refreshCurve();
+    // The forecast follows the readings: asked again when a new run came in (or it is not there yet), not on a retry
+    // that found nothing new.
+    if (feedsNewest() !== before || status.curve !== 'ready') refreshCurve();
 }
+
+// The newest run time among the travel-time, route and approach feeds: when the fetcher last wrote. main.js times
+// the next read from it (refresh.js).
+export const feedsNewest = () => Math.max(0, ...[raw.traffic, raw.routes, raw.approaches].map((f) => parseSgt(f?.updated_at_sgt) || 0)) || null;
+
+// "Updated" on a page: the older of the times it shows, so none is fresher than it says. Crossings: their minutes
+// (the overview, Forecast, Trips). The map: each crossing's latest road reading in the direction.
+export const updatedAt = (cs) => {
+    const ts = cs.map((c) => c.at).filter(Boolean);
+    return ts.length ? Math.min(...ts) : null;
+};
+export const mapUpdatedAt = (dirKey) => {
+    const ts = Object.values(CROSSINGS).map((c) => routeFeed(c.routes[dirKey])?.readings.at(-1)?.t).filter(Boolean);
+    return ts.length ? Math.min(...ts) : null;
+};
 
 export async function refreshCameras() {
     await grab('cameras', API.cameras);

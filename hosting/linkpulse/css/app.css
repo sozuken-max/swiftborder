@@ -458,6 +458,15 @@ html[data-dir="MY_TO_SG"] .dir-switch .dir-swap { transform: rotate(180deg); }
 .warm { display: flex; align-items: center; gap: 12px; }
 .spinner { width: 22px; height: 22px; border-radius: 50%; border: 3px solid rgba(5, 150, 105, .2); border-top-color: var(--green); animation: spin .9s linear infinite; flex: none; }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+/* "Updated 10:40 PM" on every page (ui.js updated): a small spinner beside it while the page reads the feeds
+   (main.js sets html[data-refreshing]), and a short glow when a newer time comes in (ui.js markFresh). */
+.upd { display: inline-flex; align-items: center; gap: 6px; border-radius: 8px; }
+.page-sub.page-upd { display: block; margin-top: 2px; font-weight: 600; }
+.upd-spin { display: none; width: 11px; height: 11px; border-radius: 50%; border: 2px solid currentColor; border-top-color: transparent; opacity: .8; animation: spin .9s linear infinite; }
+html[data-refreshing] .upd-spin { display: inline-block; }
+.upd-new { animation: updNew 2.4s ease-out; }
+@keyframes updNew { 0%, 30% { background: rgba(255, 255, 255, .32); box-shadow: 0 0 0 4px rgba(255, 255, 255, .32); } 100% { background: transparent; box-shadow: 0 0 0 4px transparent; } }
 .meta-list { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; font-size: 12.5px; }
 .meta-list dt { color: var(--muted); font-weight: 600; }
 .meta-list dd { font-weight: 600; color: var(--ink-2); text-align: right; word-break: break-word; }

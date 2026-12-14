@@ -17,9 +17,9 @@
 // minutes coloured against half the trip's thresholds. Drawn in LinkPulse's
 // own light style; the map pans and zooms freely within Singapore and about 25 km round it (MAP.bounds).
 import { MAP, TRAFFIC, CROSSINGS, DIRS, APPROACH_BASE } from './config.js';
-import { routeGeometry, cameras, trafficRuns, breakdown, approachLayers } from './data.js';
+import { routeGeometry, cameras, trafficRuns, breakdown, approachLayers, mapUpdatedAt } from './data.js';
 import { esc, fmtDur, level, slice, pointAt, store, clock, compass } from './util.js';
-import { icon, toast, dirSwitch } from './ui.js';
+import { icon, toast, dirSwitch, updated } from './ui.js';
 
 const KEYS = ['woodlands', 'tuas'];
 // North first: To Johor goes up the map at both crossings, To Singapore down. (Crossing cores are measured in both.)
@@ -96,7 +96,7 @@ export function render(root, ctx) {
         // The direction chip twice, at the right: in the page's head, and over the map when it is full screen (css
         // shows one).
         root.innerHTML = `
-            <div class="page-head map-head"><h2 class="page-title">Live map</h2><span data-dir-slot></span></div>
+            <div class="page-head map-head"><div><h2 class="page-title">Live map</h2><p class="page-sub page-upd" data-upd-slot></p></div><span data-dir-slot></span></div>
             <div class="map-shell" id="map-shell">
                 <div class="map-wrap"><div id="map"></div><div class="map-loading" id="map-loading">Loading map…</div></div>
                 <div class="map-top"><div class="map-chips" id="map-chips"></div><span class="map-top-dir" data-dir-slot></span>
@@ -114,6 +114,7 @@ export function render(root, ctx) {
         renderExpand();
     }
     root.querySelectorAll('[data-dir-slot]').forEach((el) => { el.innerHTML = dirSwitch(ctx.state.dir); });
+    root.querySelector('[data-upd-slot]').innerHTML = updated(mapUpdatedAt(ctx.state.dir), `map-${ctx.state.dir}`);
     renderChips(root);
     renderPanel();
     renderLoc();
