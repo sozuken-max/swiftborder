@@ -548,23 +548,21 @@ html.map-full .map-float { bottom: calc(var(--safe-b) + 20px); }
     border: 1px solid var(--glass-edge);
     box-shadow: 0 6px 18px -8px rgba(15, 23, 42, .35);
 }
-/* The scale bar (map.js renderScale), bottom left level with the location button, as on Google Maps: a white card
-   with "0" at the left and the distance at the right end over a thin line with end ticks. Its width (--w) follows
+/* The scale bar (map.js renderScale), bottom left level with the location button, as on Google Maps: no card,
+   "0" at the left and the distance at the right end over a thin line with end ticks, each with a thin white halo so
+   they read over roads and place names. Its width (--w) follows
    the zoom. It stays above the crossing's panel, so a queue can be measured with the panel open. */
 .map-scale {
     position: absolute;
     left: max(10px, calc((100% - var(--col)) / 2 + 12px));
     bottom: 10px;
     z-index: 3;
-    padding: 5px 10px 7px;
-    border-radius: 12px;
-    background: rgba(255, 255, 255, .94);
-    box-shadow: 0 2px 8px -3px rgba(15, 23, 42, .3);
+    padding: 4px 2px;
     pointer-events: none;
     transition: bottom .25s ease;
 }
-.map-scale .sc-lab { display: flex; justify-content: space-between; width: var(--w, 80px); margin-bottom: 3px; font-size: 11.5px; font-weight: 500; line-height: 14px; color: var(--ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.map-scale .sc-bar { width: var(--w, 80px); height: 5px; border: 2px solid var(--ink-2); border-top: 0; border-radius: 0 0 2px 2px; box-sizing: border-box; }
+.map-scale .sc-lab { display: flex; justify-content: space-between; width: var(--w, 80px); margin-bottom: 3px; font-size: 11.5px; font-weight: 600; line-height: 14px; color: var(--ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; text-shadow: 0 0 2px #fff, 0 0 2px #fff, 0 0 3px #fff; }
+.map-scale .sc-bar { width: var(--w, 80px); height: 5px; border: 2px solid var(--ink-2); border-top: 0; border-radius: 0 0 2px 2px; box-sizing: border-box; filter: drop-shadow(0 0 1px #fff) drop-shadow(0 0 1px #fff); }
 html.map-full .map-scale { bottom: calc(var(--safe-b) + 20px); }
 .panel-open .map-scale, html.map-full .panel-open .map-scale { bottom: calc(var(--panel-h, 0px) + 8px); }
 .map-chips { display: flex; gap: 6px; }
