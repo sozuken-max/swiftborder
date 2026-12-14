@@ -102,7 +102,7 @@ export function render(root, ctx) {
                 <div class="map-wrap"><div id="map"></div><div class="map-loading" id="map-loading">Loading map…</div></div>
                 <div class="map-top"><div class="map-chips" id="map-chips"></div><span class="map-top-dir" data-dir-slot></span>
                     <button type="button" class="map-expand" id="map-expand"></button></div>
-                <div class="map-scale" id="map-scale" role="img" aria-label="Map scale"><div class="sc-lab"></div><div class="sc-bar"></div></div>
+                <div class="map-scale" id="map-scale" role="img" aria-label="Map scale"><div class="sc-lab"><span>0</span><span class="sc-end"></span></div><div class="sc-bar"></div></div>
                 <div class="map-float">
                     <button type="button" class="map-loc" id="map-loc" data-state="off" aria-pressed="false">${icon('nav')}<span aria-live="polite"></span></button>
                 </div>
@@ -191,8 +191,8 @@ function makeMap(root) {
     map.on('mouseleave', 'casing', () => { map.getCanvas().style.cursor = ''; });
 }
 
-// The scale bar follows every frame of a zoom (scale.js niceScale): its width changes continuously, and when the
-// distance steps (500 m to 1 km) its segments and labels are redrawn and fade in.
+// The scale bar follows every frame of a zoom (scale.js niceScale), as on Google Maps: its width changes
+// continuously and its distance steps (500 m, 1 km, 2 km) as it runs out of room.
 function renderScale() {
     const el = rootRef?.querySelector('#map-scale');
     if (!el || !map) return;
@@ -203,10 +203,8 @@ function renderScale() {
     el.style.setProperty('--w', `${s.px.toFixed(1)}px`);
     if (el.dataset.m === String(s.metres)) return;
     el.dataset.m = String(s.metres);
-    el.setAttribute('aria-label', `Map scale: ${s.labels.at(-1).text}`);
-    el.querySelector('.sc-bar').innerHTML = '<i></i>'.repeat(s.segs);
-    el.querySelector('.sc-lab').innerHTML = s.labels
-        .map((l) => `<span class="${l.at === 0 ? 'first' : l.at === 1 ? 'last' : ''}" style="--at:${l.at}">${esc(l.text)}</span>`).join('');
+    el.setAttribute('aria-label', `Map scale: ${s.text}`);
+    el.querySelector('.sc-end').textContent = s.text;
 }
 
 export function leave() {

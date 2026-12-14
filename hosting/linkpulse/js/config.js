@@ -46,8 +46,8 @@ export const MAP = {
     // Your location: the zoom it flies to, the speed from which the heading cone shows, the accuracy above
     // which the dot is greyed.
     locate: { zoom: 14.5, headingKmh: 5, roughM: 150 },
-    // The scale bar (scale.js): the longest 1, 2 or 5 km/m that fits in maxPx at the map's centre, 40 to maxPx wide.
-    scale: { maxPx: 100 },
+    // The scale bar (scale.js): the longest 1, 2 or 5 km/m that fits in maxPx at the map's centre, 48 to maxPx wide.
+    scale: { maxPx: 120 },
 };
 
 // Which country a checkpoint is in, for the queue breakdown ("SG", "MY").
