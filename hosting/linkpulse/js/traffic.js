@@ -1,0 +1,81 @@
+// Traffic colour classification (V1): a piece of road's score, 0 (green) to 4 (dark red), or null (unknown), from
+// its share of normal speed, its km/h and its road class, by the rules and numbers in config.js TRAFFIC. Pure: no
+// feeds, no DOM; data.js gathers the inputs (route line and approach roads alike) and the map draws the colours.
+//
+//   motorway / border_road:  max(A, B). A: the share of normal speed against TRAFFIC.relative. B: km/h against
+//                            TRAFFIC.absolute[class]. Without a share, B alone (or unknown with requireShare).
+//   immigration:             C alone: time against normal time (normal speed / speed) against
+//                            TRAFFIC.immigration.timeRatio, never below floorScore (never green).
+//   closed:                  4 on any class.
+// A share outside 0-1.5 or a negative or non-numeric km/h counts as missing.
+import { TRAFFIC } from './config.js';
+
+const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+
+// The score for a value against floors, best first: the index of the first floor it reaches, else floors.length.
+const byFloor = (v, floors) => {
+    const i = floors.findIndex((f) => v >= f);
+    return i < 0 ? floors.length : i;
+};
+
+// Shares above this are not shares (TomTom's are 0-1); the fetcher clamps them, this only guards the site.
+const MAX_SHARE = 1.5;
+
+// `input`: { share, kmh, closed, cls }. `lean`: -1, 0 or +1: the values moved by the hysteresis margins toward slower
+// (-1) or faster (+1), for heldScore.
+export function scoreOf(input, lean = 0, cfg = TRAFFIC) {
+    if (!input) return null;
+    if (input.closed) return 4;
+    const h = cfg.hysteresis || {};
+    let share = num(input.share);
+    let kmh = num(input.kmh);
+    if (share != null && (share < 0 || share > MAX_SHARE)) share = null;
+    if (kmh != null && kmh < 0) kmh = null;
+    if (lean) {
+        if (share != null) share = Math.max(0, share + lean * (h.share || 0));
+        if (kmh != null) kmh = Math.max(0, kmh + lean * (h.kmh || 0));
+    }
+    if (input.cls === 'immigration') {
+        const im = cfg.immigration;
+        let ratio = null;
+        if (im.normalKmh && kmh != null) ratio = kmh > 0 ? im.normalKmh / kmh : Infinity;
+        else if (share != null) ratio = share > 0 ? 1 / share : Infinity;
+        else if (im.fallbackNormalKmh && kmh != null) ratio = kmh > 0 ? im.fallbackNormalKmh / kmh : Infinity;
+        if (ratio == null) return null;
+        return Math.min(4, im.floorScore + im.timeRatio.filter((t) => ratio >= t).length);
+    }
+    const floors = cfg.absolute[input.cls];
+    if (!floors) return null; // a class with no rules: unknown, never a guess
+    const a = share != null ? byFloor(share, cfg.relative) : null;
+    const b = kmh != null ? byFloor(kmh, floors) : null;
+    if (a == null && (b == null || cfg.requireShare)) return null;
+    return Math.max(a ?? 0, b ?? 0);
+}
+
+// The score with the colour held: when the reading before showed `prev` and the new values are within the margins
+// of the threshold between them (the score at the faster and slower edge of the margins still spans `prev`),
+// `prev` stays. Otherwise the new score.
+export function heldScore(input, prev, cfg = TRAFFIC) {
+    const now = scoreOf(input, 0, cfg);
+    if (now == null || prev == null || now === prev) return now;
+    const fast = scoreOf(input, +1, cfg);
+    const slow = scoreOf(input, -1, cfg);
+    return fast != null && slow != null && prev >= fast && prev <= slow ? prev : now;
+}
+
+export const scoreColor = (score, cfg = TRAFFIC) => (score == null ? cfg.unknown : cfg.colors[score] ?? cfg.unknown);
+
+// A piece's class: inside a checkpoint immigration; else a route override by metres, an approach road's name, its
+// TomTom road type, and the default, in that order. `at`: { routeId, m } for the route line; `roadName` for an
+// approach road; `roadType`: TomTom's name for it.
+export function classOf({ inCheckpoint = false, routeId = null, m = null, roadName = null, roadType = null }, cfg = TRAFFIC) {
+    if (inCheckpoint) return 'immigration';
+    const c = cfg.classes;
+    if (routeId && m != null) {
+        const o = (c.routes?.[routeId] || []).find((s) => m >= s.fromM && m < s.toM);
+        if (o) return o.cls;
+    }
+    if (roadName && c.roadNames?.[roadName]) return c.roadNames[roadName];
+    if (roadType && c.roadTypes?.[roadType]) return c.roadTypes[roadType];
+    return c.defaultClass;
+}

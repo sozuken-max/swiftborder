@@ -1,6 +1,7 @@
 // Data layer: fetches the public feeds (read-only) and turns them into one model per
 // crossing and direction. Nothing here writes anywhere.
-import { API, CROSSINGS, DIRS, TUNING, QUEUE_RULE, CHECKPOINT_COUNTRY, CAMERA_HEADING, DAY_START_HOUR, SGT } from './config.js';
+import { API, CROSSINGS, DIRS, TUNING, QUEUE_RULE, CHECKPOINT_COUNTRY, CAMERA_HEADING, DAY_START_HOUR, SGT, TRAFFIC } from './config.js';
+import { scoreOf, heldScore, scoreColor, classOf } from './traffic.js';
 import { parseSgt, fetchJson, mean, polyMeasure, sgtParam, pool } from './util.js';
 
 const raw = { traffic: null, routes: null, approaches: null, approachShapes: null, approachShapesMy: null, curve: null, days: null, cameras: null };
@@ -91,7 +92,8 @@ function routeFeed(routeId) {
             segs: x.segs || [],
             queues: Array.isArray(x.queues) ? x.queues : null,   // null: a file from before the fetcher sent queues
             slow: x.slow || [],
-            rel: Array.isArray(x.rel) && x.rel.length ? x.rel : null, // share of free flow along the line (Woodlands)
+            // share of free flow along the line (Woodlands), with km/h and road type from 1.21.0
+            rel: Array.isArray(x.rel) && x.rel.length ? x.rel : null,
         }))
         .filter((x) => x.t != null && x.min != null)
         .sort((a, b) => a.t - b.t);
@@ -367,18 +369,22 @@ export function routeGeometry(cKey, dirKey) {
 // The roads beside the Woodlands route, in the page's direction, in two layers. To Johor: the approach roads to
 // Woodlands (data/approach-roads.json), toward the checkpoint only. To Singapore: the route's own roads from JB
 // through both checkpoints (data/approach-roads-my.json, the feed's `directions.MY_TO_SG`).
-//   base:    every section of the network (the same file the fetcher matches onto), drawn continuously in a neutral
-//            grey (config APPROACH_BASE) under the traffic colours, so a section with no reading shows as no data;
-//   overlay: runs of sections with traffic from approaches-tomtom.json, each run one colour (`bandOf({ share, kmh,
-//            closed })`), joined along their chain so a colour changes only where the traffic does. `share` (of
-//            free flow) where the feed sends `relative`, else null and the colour comes from km/h.
+//   base:    every section of the network (the same file the fetcher matches onto), drawn continuously in the
+//            unknown grey (config APPROACH_BASE) under the traffic colours, so a section with no reading shows as no
+//            data;
+//   overlay: runs of sections with traffic from approaches-tomtom.json, each run one colour (traffic.js on the
+//            section's share of normal, km/h and class: a `checkpoint_sections` section is immigration, else its
+//            road's name or TomTom road type decides, config TRAFFIC.classes), joined along their chain so a colour
+//            changes only where the traffic does. The feed's `previous` run (1.21.0) holds a colour that only
+//            wavers at a threshold (TRAFFIC.hysteresis). A section scored unknown is left to the base.
 // Nothing at all (no base either) when the speeds are missing, older than TUNING.staleAfterMin or belong to another
 // version of the shapes.
-// Returns { base: [[[lat, lng], ...]], overlay: [{ kmh, share, closed, c }] } with each line in travel order.
-export function approachLayers(dirKey, bandOf, now = Date.now()) {
+// Returns { base: [[[lat, lng], ...]], overlay: [{ score, color, c }] } with each line in travel order.
+export function approachLayers(dirKey, now = Date.now()) {
     const feed = raw.approaches;
-    const [a, s] = dirKey === 'SG_TO_MY' ? [feed, raw.approachShapes]
-        : dirKey === 'MY_TO_SG' ? [feed?.directions?.MY_TO_SG, raw.approachShapesMy] : [null, null];
+    const pick = (f) => (dirKey === 'SG_TO_MY' ? f : dirKey === 'MY_TO_SG' ? f?.directions?.MY_TO_SG : null);
+    const a = pick(feed);
+    const s = dirKey === 'SG_TO_MY' ? raw.approachShapes : dirKey === 'MY_TO_SG' ? raw.approachShapesMy : null;
     const none = { base: [], overlay: [] };
     if (!Array.isArray(s?.sections) || !Array.isArray(s?.chains)) return none;
     const base = [];
@@ -391,19 +397,35 @@ export function approachLayers(dirKey, bandOf, now = Date.now()) {
     // No current data for this direction (none sent, stale, or for another version of the shapes): draw nothing, not
     // a bare base that could be read as a clear road.
     if (!Array.isArray(a?.speeds) || a.shapes !== s.version || !t || now - t > TUNING.staleAfterMin * 60000) return none;
-    const speed = new Map(a.speeds.map(([id, kmh, closed]) => [id, { kmh, share: null, closed: closed === 1 }]));
-    if (Array.isArray(a.relative)) {
-        for (const [id, share, closed] of a.relative) speed.set(id, { kmh: speed.get(id)?.kmh ?? null, share, closed: closed === 1 });
-    }
+    const types = feed.road_types || [];
+    const checkpoint = new Set(s.checkpoint_sections || []);
+    const inputsOf = (d) => {
+        const m = new Map(d.speeds.map(([id, kmh, closed, rt]) => [id, { kmh, share: null, closed: closed === 1, rt }]));
+        for (const [id, share, closed, rt] of d.relative || []) {
+            const v = m.get(id);
+            m.set(id, { kmh: v?.kmh ?? null, share, closed: closed === 1, rt: rt ?? v?.rt });
+        }
+        for (const [id, v] of m) {
+            v.cls = classOf({ inCheckpoint: checkpoint.has(id), roadName: s.roads?.[s.sections[id]?.[0]], roadType: types[v.rt] ?? null });
+        }
+        return m;
+    };
+    const cur = inputsOf(a);
+    // The run before, when it is for the same shapes and recent enough to count as the reading before this one.
+    const H = TRAFFIC.hysteresis;
+    const p = pick(feed.previous);
+    const pt = parseSgt(feed.previous?.updated_at_sgt);
+    const prev = H.readings > 1 && Array.isArray(p?.speeds) && p.shapes === s.version && pt && t - pt > 0 && t - pt <= H.maxGapMin * 60000
+        ? inputsOf(p) : null;
     const overlay = [];
     for (const [first, count] of s.chains) {
         let run = null;
         for (let k = 0; k < count; k++) {
-            const id = first + k, v = speed.get(id), c = s.sections[id][1];
-            if (!v) { run = null; continue; }
-            const band = bandOf(v);
-            if (run && run.band === band) { run.c.push(...c.slice(1)); continue; }
-            run = { band, kmh: v.kmh, share: v.share, closed: v.closed, c: [...c] };
+            const id = first + k, v = cur.get(id), c = s.sections[id][1];
+            const score = v ? heldScore(v, prev?.has(id) ? scoreOf(prev.get(id)) : null) : null;
+            if (score == null) { run = null; continue; }
+            if (run && run.score === score) { run.c.push(...c.slice(1)); continue; }
+            run = { score, color: scoreColor(score), c: [...c] };
             overlay.push(run);
         }
     }
@@ -470,31 +492,67 @@ export function lineRuns(reading, zones = []) {
     return p.map((q) => [q.a, q.b, q.shown]);
 }
 
-// The line for one reading in traffic colours: [[from, to, color]], neighbours in the same colour joined. Where the
-// reading has `rel` (share of free flow, Woodlands) that decides the colour, as on Google Maps; a gap in it shorter
-// than the rule's minM takes the share before it, and a longer one (inside a checkpoint, say) the km/h line
-// (lineRuns). Without `rel`, the km/h line throughout. `colorOf` is util.js flowColor.
-export function flowRuns(reading, zones, colorOf) {
+// One reading's line as pieces with their traffic inputs: [[from, to, { share, kmh, cls }]], shares of the route.
+// share, the tiles' km/h and TomTom's road type come from `rel` (Woodlands; a gap up to TRAFFIC.fillGapM takes the
+// piece before it); the route's km/h from lineRuns (the classic line: short stretches folded in, short moving gaps
+// filled). km/h is the tiles' or the route's by TRAFFIC.speedSource, each falling back to the other. The class:
+// inside a checkpoint zone immigration, else traffic.js classOf (route overrides by metres, road type, default).
+function readingPieces(reading, zones, routeId) {
+    const L = reading.distanceM || 0;
     const kmhRuns = lineRuns(reading, zones);
-    if (!reading.rel) return joinRuns(kmhRuns.map(([a, b, kmh]) => [a, b, colorOf({ kmh })]));
-    const minShare = queueRule().minM / (reading.distanceM || Infinity);
+    const types = raw.routes?.reading_format?.road_types || [];
     const rel = [];
-    for (const [a, b, share] of [...reading.rel].sort((x, y) => x[0] - y[0])) {
-        const prev = rel.at(-1);
-        if (prev && a > prev[1] && a - prev[1] < minShare) prev[1] = a;
-        rel.push([a, b, share]);
+    if (reading.rel) {
+        const gap = L ? TRAFFIC.fillGapM / L : 0;
+        for (const r of [...reading.rel].sort((x, y) => x[0] - y[0])) {
+            const prev = rel.at(-1);
+            if (prev && r[0] > prev[1] && r[0] - prev[1] <= gap) prev[1] = r[0];
+            rel.push([...r]);
+        }
     }
-    const cuts = [...new Set([0, 1, ...kmhRuns.flatMap(([a, b]) => [a, b]), ...rel.flatMap(([a, b]) => [a, b])])]
+    const overrides = L ? (TRAFFIC.classes.routes?.[routeId] || []).flatMap((o) => [o.fromM / L, o.toM / L]) : [];
+    const cuts = [...new Set([0, 1, ...kmhRuns.flatMap(([a, b]) => [a, b]), ...rel.flatMap(([a, b]) => [a, b]),
+        ...zones.flatMap((z) => [z.from, z.to]), ...overrides])]
         .filter((x) => x >= 0 && x <= 1).sort((x, y) => x - y);
     const out = [];
     for (let i = 1; i < cuts.length; i++) {
         const a = cuts[i - 1], b = cuts[i], m = (a + b) / 2;
         const r = rel.find(([x, y]) => m >= x && m < y);
-        const k = r ? null : kmhRuns.find(([x, y]) => m >= x && m < y);
-        if (!r && !k) continue;
-        out.push([a, b, r ? colorOf({ share: r[2] }) : colorOf({ kmh: k[2] })]);
+        const k = kmhRuns.find(([x, y]) => m >= x && m < y);
+        const tileKmh = typeof r?.[3] === 'number' ? r[3] : null;
+        const routeKmh = k ? k[2] : null;
+        const kmh = TRAFFIC.speedSource === 'route' ? routeKmh ?? tileKmh : tileKmh ?? routeKmh;
+        const cls = classOf({
+            inCheckpoint: zones.some((z) => m >= z.from && m <= z.to),
+            routeId, m: m * L,
+            roadType: typeof r?.[4] === 'number' ? types[r[4]] ?? null : null,
+        });
+        out.push([a, b, { share: r ? r[2] : null, kmh, cls }]);
     }
-    return joinRuns(out);
+    return out;
+}
+
+// The route's line in traffic colours for its latest reading: [[from, to, color]], neighbours in the same colour
+// joined. Each piece is scored by traffic.js (config TRAFFIC). The colour is held over the last
+// TRAFFIC.hysteresis.readings readings: each one's score at a point starts from the one before it there
+// (heldScore), so a value wavering at a threshold keeps its colour. `g` is routeGeometry's route.
+export function trafficRuns(g) {
+    if (!g?.latest) return [];
+    const H = TRAFFIC.hysteresis;
+    const chain = [g.latest];
+    for (let i = g.readings.indexOf(g.latest) - 1; i >= 0 && chain.length < H.readings; i--) {
+        if (chain[0].t - g.readings[i].t > H.maxGapMin * 60000) break;
+        chain.unshift(g.readings[i]);
+    }
+    let shown = null;
+    for (const r of chain) {
+        shown = readingPieces(r, g.zones, g.id).map(([a, b, input]) => {
+            const m = (a + b) / 2;
+            const before = shown?.find(([x, y]) => m >= x && m < y);
+            return [a, b, heldScore(input, before ? before[2] : null)];
+        });
+    }
+    return joinRuns(shown.map(([a, b, score]) => [a, b, scoreColor(score)]));
 }
 
 function joinRuns(runs) {

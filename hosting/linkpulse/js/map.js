@@ -1,6 +1,6 @@
 // Map: both crossings in the direction picked at the top of the page (the direction chip, ui.js dirSwitch), coloured
-// by live traffic as Google Maps colours it: how the road compares with normal (config FLOW; km/h where the feed has
-// no share, as on Tuas). Only that direction is drawn: a driver going one way has no use
+// by live traffic: how a driver would call it, from the road's speed against its normal speed, its km/h and the kind
+// of road (config TRAFFIC, traffic.js). Only that direction is drawn: a driver going one way has no use
 // for the other, and one set of lines reads at a glance. The line sits on the left of its travel, half a line width
 // off the road's centre (traffic keeps left), with chevrons the way it goes once zoomed in. A banner per crossing
 // gives its minutes; a tap on a banner, a line or a chip opens that crossing's panel: a straight diagram that runs
@@ -10,14 +10,15 @@
 // The map sits in a card under the page's title, like every other section, and pans and zooms there; a button in
 // its corner opens it full screen (Escape, or the same button, brings it back).
 //
-// The line's colours come from data.js flowRuns: the share of free flow where the reading has one, else the classic
-// route map's km/h line (lineRuns: short stretches folded in, short moving gaps filled). The queues follow the
+// The line's colours come from data.js trafficRuns: each piece scored by traffic.js on its share of normal speed,
+// km/h and road class (inside a checkpoint, its time against normal), the classic route map's km/h line where there
+// is no share (lineRuns: short stretches folded in, short moving gaps filled). The queues follow the
 // classic rules (breakdown): the slow line reaching a checkpoint (from the fetcher, on km/h), and each clearance's
 // minutes coloured against half the trip's thresholds. Drawn in LinkPulse's
 // own light style; the map pans and zooms freely within Singapore and about 25 km round it (MAP.bounds).
-import { MAP, FLOW, CROSSINGS, DIRS, APPROACH_BASE } from './config.js';
-import { routeGeometry, cameras, flowRuns, breakdown, approachLayers } from './data.js';
-import { esc, fmtDur, level, slice, pointAt, flowColor, store, clock, compass } from './util.js';
+import { MAP, TRAFFIC, CROSSINGS, DIRS, APPROACH_BASE } from './config.js';
+import { routeGeometry, cameras, trafficRuns, breakdown, approachLayers } from './data.js';
+import { esc, fmtDur, level, slice, pointAt, store, clock, compass } from './util.js';
 import { icon, toast, dirSwitch } from './ui.js';
 
 const KEYS = ['woodlands', 'tuas'];
@@ -85,8 +86,8 @@ export function loadLib() {
     return loading;
 }
 
-// Fast to slow, as on Google Maps: the four traffic colours between two words.
-const legendHtml = () => `<span>Fast</span><span class="lg-scale">${FLOW.map((s) => `<i style="background:${s.color}"></i>`).join('')}</span><span>Slow</span>`;
+// Fast to slow: the traffic colours (config TRAFFIC.colors) between two words.
+const legendHtml = () => `<span>Fast</span><span class="lg-scale">${TRAFFIC.colors.map((c) => `<i style="background:${c}"></i>`).join('')}</span><span>Slow</span>`;
 
 export function render(root, ctx) {
     ctxRef = ctx;
@@ -300,18 +301,18 @@ export function routeFeatures(dir, open = null) {
         arrows.push(...arrowPoints(g.pm, props));
         if (open === c) halo.push(line(g.shape));
         if (!g.latest) continue;
-        // Neighbours in the same colour are drawn as one line (flowRuns joins them), so no round end shows where
+        // Neighbours in the same colour are drawn as one line (trafficRuns joins them), so no round end shows where
         // they meet.
-        for (const [from, to, color] of flowRuns(g.latest, g.zones, flowColor)) speed.push(line(slice(g.pm, from, to), { ...props, color }));
+        for (const [from, to, color] of trafficRuns(g)) speed.push(line(slice(g.pm, from, to), { ...props, color }));
     }
     // The roads beside the Woodlands route in this direction (To Johor: the approach roads to the checkpoint; To
     // Singapore: the route's own roads from JB through both checkpoints): the base network, and the traffic colours
-    // on the same scale (closed: the slowest colour).
-    const layers = approachLayers(dir, flowColor);
+    // by the same rules (closed: the slowest colour).
+    const layers = approachLayers(dir);
     const fc = (features) => ({ type: 'FeatureCollection', features });
     return {
         casing: fc(casing), speed: fc(speed), halo: fc(halo), arrows: fc(arrows),
-        approach: fc(layers.overlay.map((r) => line(r.c, { color: r.band }))),
+        approach: fc(layers.overlay.map((r) => line(r.c, { color: r.color }))),
         approachBase: fc(layers.base.map((c) => line(c))),
         bounds,
     };
@@ -525,7 +526,7 @@ function lane(c, d) {
         const span = xs[i] - xs[i - 1] || 1e-9;
         return ys[i - 1] + ((ys[i] - ys[i - 1]) * (s - xs[i - 1])) / span;
     };
-    return { b, at, runs: flowRuns(g.latest, g.zones, flowColor).map(([a, z, color]) => [at(a), at(z), color]) };
+    return { b, at, runs: trafficRuns(g).map(([a, z, color]) => [at(a), at(z), color]) };
 }
 
 function panelClick(e) {

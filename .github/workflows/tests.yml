@@ -56,6 +56,16 @@ jobs:
         run: npm test
         working-directory: services/gmapfetcher
 
+  linkpulse:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Test LinkPulse's traffic colour rules
+        run: node --test hosting/linkpulse/test/*.test.mjs
+
   # TensorFlow tests (deep models, Transformer, seeds). Manual or weekly; not a PR gate, because the
   # TensorFlow install is large. Pinned by eval/requirements-notebook.txt.
   pytest-slow:

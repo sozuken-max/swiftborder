@@ -204,11 +204,16 @@ test('buildRouteMap: the newest Woodlands reading gets rel from this run\'s tile
   const prevRel = { mandai_to_shell_jb: { '2026-12-09T18:30': [[0, 1, 0.8]], '2026-12-09T15:00': [[0, 1, 0.1]] } };
   const map = buildRouteMap({ rows, routes: routesFor('tomtom'), hours: 3, updatedAtSgt: 'x', rel: { t: '2026-12-09T18:40', features: relTile }, prevRel });
   const [older, newest] = map.routes.mandai_to_shell_jb.readings;
-  assert.deepEqual(newest.rel, [[0, 1, 0.5]]);
+  assert.deepEqual(newest.rel, [[0, 1, 0.5, null, null]]);
   assert.deepEqual(older.rel, [[0, 1, 0.8]]);
-  assert.deepEqual(map.reading_format.rel, ['from_share', 'to_share', 'share_of_free_flow']);
+  assert.deepEqual(map.reading_format.rel, ['from_share', 'to_share', 'share_of_free_flow', 'kmh', 'road_type']);
+  assert.equal(map.reading_format.road_types[0], 'Motorway');
   // Carried into the next file by minute; readings that fell out of the window are not.
-  assert.deepEqual(relOf(map), { mandai_to_shell_jb: { '2026-12-09T18:30': [[0, 1, 0.8]], '2026-12-09T18:40': [[0, 1, 0.5]] } });
+  assert.deepEqual(relOf(map), { mandai_to_shell_jb: { '2026-12-09T18:30': [[0, 1, 0.8]], '2026-12-09T18:40': [[0, 1, 0.5, null, null]] } });
+  // With this run's absolute tiles too, the newest reading's runs carry km/h.
+  const absTile = [{ props: { traffic_level: 20 }, c: relTile[0].c }];
+  const withKmh = buildRouteMap({ rows, routes: routesFor('tomtom'), hours: 3, updatedAtSgt: 'x', rel: { t: '2026-12-09T18:40', features: relTile, abs: absTile }, prevRel });
+  assert.deepEqual(withKmh.routes.mandai_to_shell_jb.readings.at(-1).rel, [[0, 1, 0.5, 20, null]]);
   assert.deepEqual(relOf(null), {});
 });
 

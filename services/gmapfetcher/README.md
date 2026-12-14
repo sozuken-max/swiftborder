@@ -518,11 +518,28 @@ two tiles in TomTom's `relative` style, where `traffic_level` is the speed as a 
   (`networkLevels`). It goes in `approaches-tomtom.json` as `directions.MY_TO_SG` (`shapes`, `speeds`,
   `relative`); the top level stays To Johor. No extra tile calls: the route lies in tile 1614/1015. On the 14:30
   tiles all 72 sections matched in both styles.
-- Tuas (tile 1613/1016) is not fetched: its colours stay on km/h, mapped onto the same four colours.
+- Tuas (tile 1613/1016) is not fetched: its colours come from km/h alone (LinkPulse's absolute rule).
 
-LinkPulse's thresholds on the share (green at 0.75 and over, orange 0.5, red 0.25, dark red under) are a starting
-guess: Google does not publish its own. Compare the map with Google Maps at a few busy times and tune
-`hosting/linkpulse/js/config.js` `FLOW`.
+### km/h and road type beside the share (1.21.0)
+
+LinkPulse's colour rules (V1 classification, `hosting/linkpulse/js/config.js` `TRAFFIC`, `js/traffic.js`) need three
+things per piece of road: its share of normal speed, its km/h and its kind of road (motorway, border road, or
+immigration inside a checkpoint). From 1.21.0 the feeds send all three:
+
+- Every `approachSpeeds` / `networkLevels` row has a 4th value: the matched tile line's `road_type` as an index into
+  `ROAD_TYPES` (`flowtiles.js`; "Motorway", "International road", ...; append only, an unknown type is null). In
+  `approaches-tomtom.json` both `speeds` and `relative` rows carry it, and the file names the list as `road_types`.
+- `route-map-tomtom.json` `rel` runs are `[from_share, to_share, share, kmh, road_type]`: `routeLevels` also matches
+  the run's absolute tiles onto the same 50 m pieces (same matcher, same checkpoint pass) for the km/h (null where
+  none matched), and takes the road type from the relative line. Runs split wherever any of the three changes.
+  `reading_format.rel` and `reading_format.road_types` describe them. Readings from before 1.21.0 keep their
+  three-value runs; LinkPulse then takes km/h from the route's own speeds.
+- `approaches-tomtom.json` `previous` (`previousApproaches`): the last run's `speeds` and `relative`, per direction,
+  one run back, read from the last file before it is overwritten (a failed read only leaves it out). LinkPulse holds
+  a colour that only wavers at a threshold between two runs (`TRAFFIC.hysteresis`); the route map has its readings.
+
+No extra calls: the absolute tiles were already fetched for the approach roads. The colour thresholds themselves are
+LinkPulse's, not the fetcher's (`hosting/linkpulse/README.md`, "Colours").
 
 Known gap (1.12.0): the KJE stops about 1 km short of the BKE; its join onto the BKE is not found in the road graph
 yet, so that stretch is not drawn.
@@ -543,8 +560,8 @@ pricing page, 2026-12-11; the page does not say whether going over is blocked or
 The Routing calls (4 a run) are unchanged. Tiles expire 60 s after TomTom serves them, so a run reads the
 current minute.
 
-**Same scale as the route.** Both are TomTom's live speeds in km/h and LinkPulse colours both with the same
-thresholds (green from 30). They are not the same reading: the route's speed is TomTom's average between its
+**Same scale as the route.** Both are TomTom's live speeds and LinkPulse colours both by the same rules
+(`TRAFFIC`; before 1.20.0, km/h with green from 30). They are not the same reading: the route's speed is TomTom's average between its
 progress points (one covered the first 2.6 km of `mandai_to_shell_jb`), the tiles' is per stretch and per lane. On
 the 4.8 km both cover (BKE from Mandai Road to the checkpoint), 77% of the length had the same colour (route
 reading 01:20, tiles 01:33 SGT, 12 Dec); the tiles showed a queue in the checkpoint lane starting about 1 km
