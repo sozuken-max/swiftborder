@@ -193,9 +193,11 @@ export const FLOW = [
     { share: 0, kmh: 0, color: '#7a0a1c' },
 ];
 
-// The approach roads' base layer, drawn along the whole network under the traffic colours: the traffic scale's green,
-// so a road reads as one continuous line. Where TomTom has no speed for a section the base shows through.
-export const APPROACH_BASE = '#22c98a';
+// The approach roads' base layer, drawn along the whole network under the traffic colours, so a road reads as one
+// continuous line. Where TomTom has no reading for a section the base shows through, so it is a neutral grey, as
+// Google Maps shows a road with no traffic data, never a traffic colour: green there would claim the road is clear.
+// With no current data for the direction at all, nothing is drawn (data.js approachLayers).
+export const APPROACH_BASE = '#a3acb9';
 
 // The fetcher's queue rule (gmapfetcher QUEUE_RULE); the route feed sends it as `queue_rule` and these are the
 // fallback for an older file. slowKmh: slow road; minM: shortest stretch; gapM, gapKmh: the moving gap filled.

@@ -367,12 +367,13 @@ export function routeGeometry(cKey, dirKey) {
 // The roads beside the Woodlands route, in the page's direction, in two layers. To Johor: the approach roads to
 // Woodlands (data/approach-roads.json), toward the checkpoint only. To Singapore: the route's own roads from JB
 // through both checkpoints (data/approach-roads-my.json, the feed's `directions.MY_TO_SG`).
-//   base:    every section of the network (the same file the fetcher matches onto), drawn continuously whatever the
-//            traffic data;
+//   base:    every section of the network (the same file the fetcher matches onto), drawn continuously in a neutral
+//            grey (config APPROACH_BASE) under the traffic colours, so a section with no reading shows as no data;
 //   overlay: runs of sections with traffic from approaches-tomtom.json, each run one colour (`bandOf({ share, kmh,
 //            closed })`), joined along their chain so a colour changes only where the traffic does. `share` (of
 //            free flow) where the feed sends `relative`, else null and the colour comes from km/h.
-// No overlay when the speeds are older than TUNING.staleAfterMin or belong to another version of the shapes.
+// Nothing at all (no base either) when the speeds are missing, older than TUNING.staleAfterMin or belong to another
+// version of the shapes.
 // Returns { base: [[[lat, lng], ...]], overlay: [{ kmh, share, closed, c }] } with each line in travel order.
 export function approachLayers(dirKey, bandOf, now = Date.now()) {
     const feed = raw.approaches;
@@ -387,7 +388,9 @@ export function approachLayers(dirKey, bandOf, now = Date.now()) {
         base.push(c);
     }
     const t = parseSgt(feed?.updated_at_sgt);
-    if (!Array.isArray(a?.speeds) || a.shapes !== s.version || !t || now - t > TUNING.staleAfterMin * 60000) return { base, overlay: [] };
+    // No current data for this direction (none sent, stale, or for another version of the shapes): draw nothing, not
+    // a bare base that could be read as a clear road.
+    if (!Array.isArray(a?.speeds) || a.shapes !== s.version || !t || now - t > TUNING.staleAfterMin * 60000) return none;
     const speed = new Map(a.speeds.map(([id, kmh, closed]) => [id, { kmh, share: null, closed: closed === 1 }]));
     if (Array.isArray(a.relative)) {
         for (const [id, share, closed] of a.relative) speed.set(id, { kmh: speed.get(id)?.kmh ?? null, share, closed: closed === 1 });
