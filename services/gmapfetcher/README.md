@@ -567,6 +567,19 @@ the 4.8 km both cover (BKE from Mandai Road to the checkpoint), 77% of the lengt
 reading 01:20, tiles 01:33 SGT, 12 Dec); the tiles showed a queue in the checkpoint lane starting about 1 km
 before the route's. LinkPulse draws the approaches under the route, so on the route's own stretch its colours show.
 
+### Road network To Johor (1.22.0)
+
+`feeders.js`. The approach roads are a fixed list of 7 roads (OpenStreetMap lines) that the zoom 11 tiles are matched onto: any other road is never drawn, zoom 11 drops or simplifies slip roads, and each 100 m section takes the road type of whatever tile line it matched, so neighbouring sections can change colour. The network draws TomTom's own lines instead and names no road:
+
+- **Spine:** the BKE toward Woodlands Checkpoint, from `approach-roads.json` (its `BUKIT TIMAH EXPRESSWAY` chains, just south of the KJE to the checkpoint). Tile lines along it, the same way (within 25 m at a quarter, half and three quarters of their length), are `main`.
+- **Feeders:** a reverse search over the tile lines (Dijkstra on driving distance). A line joins the spine when its end is within 30 m of it heading within 60° of its way (a slip road merging); it joins any line already reached when its end is within 12 m of it, at a shallow angle onto a motorway, at any angle short of the opposite way onto other roads. Each line's distance is from its end to the spine by road; lines are kept up to `NETWORK_REACH_M` (2,000 m), the one crossing the limit cut there. So the opposite carriageway, roads crossing over or under the BKE, exits and the other direction of a two-way road are left out.
+- **Road types:** Motorway to Major local road (`NETWORK.maxRoadType` 5); local streets, private roads and car parks are left out.
+- **Tiles:** zoom 13, every tile within `NETWORK_REACH_M` + 300 m of the spine (`tilesFor`): 8 tiles, both styles, **16 calls a run**, about 69,000 a month at 10 minutes, on top of the 4 zoom 11 calls (about 17,300). All 8 lie inside the two zoom 11 tiles.
+- **Shares:** the relative tiles' line with the same points, else the one whose middle is within 5 m heading the same way (`joinShares`).
+- **Output:** `approaches-tomtom.json` `network` (`buildNetwork`): `rows` of `[points, kmh, share, closed, road_type, one_side, main]`, points as `[lat, lng]` to 5 decimals, `road_type` an index into the file's `road_types`; with `reach_m`, `tiles` and `row_format`. Not carried into `previous`. LinkPulse draws it To Johor in place of the approach roads; an older LinkPulse ignores it. The run's log and reply gain `network_lines`, `network_tiles_ok`, `network_tiles_asked`.
+- **Assumed, not checked on real tiles:** that a tile line's point order is its direction of travel (the matcher above assumes the same); that both styles send the same lines; how many lines and bytes the network comes to. No zoom 13 tile was fetched while building this: the tests run on synthetic lines and the real spine's tile set.
+- `NETWORK_ENABLED` (default `true`, needs `APPROACHES_ENABLED`) turns it off; `NETWORK_REACH_M` (default 2000, at most 5000) sets the reach. The tile set follows the reach at startup.
+
 ## Camera history for LinkPulse (1.15.0; cut-off frames marked from 1.16.0)
 
 LinkPulse's camera viewer plays back the last hour of each LTA camera at the crossings, so a driver can see the
@@ -665,6 +678,8 @@ or the value on the service (`--update-env-vars` leaves variables it does not na
 | `TOMTOM_SNAPSHOT_OBJECT` | `traffic-24h-tomtom.json` (must differ from `SNAPSHOT_OBJECT`) |
 | `FETCH_INTERVAL_MIN` | `20` (should match the scheduler's tick, 10 or 20); `cloudbuild.yaml` sets `10` from 1.19.0 |
 | `GMAPS_EVERY_MIN` / `TOMTOM_EVERY_MIN` | `20` / `10`: each provider's cadence in minutes, a multiple of 10 that divides a day; never faster than the tick (Per-provider cadence, above) |
+| `NETWORK_ENABLED` | `true`; with `APPROACHES_ENABLED`, also fetches the zoom 13 tiles for LinkPulse's road network To Johor (16 calls a run, "Road network To Johor") |
+| `NETWORK_REACH_M` | `2000`; how far up each road feeding the BKE the network reaches, in metres (at most 5000). More reach can mean more tiles |
 | `APPROACHES_ENABLED` | `false`; with `TOMTOM_ENABLED`, fetches the Woodlands flow tiles (4 calls a run: absolute and relative) for the approach roads and the route map's relative colours |
 | `APPROACHES_OBJECT` | `approaches-tomtom.json` (must differ from the other objects) |
 | `CAMERAS_ENABLED` | `false`; keeps the last hour of LTA camera frames for LinkPulse (Camera history, above) |

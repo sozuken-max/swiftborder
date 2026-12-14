@@ -10,6 +10,7 @@ import { buildRouteMap, parseHours, relOf } from './routemap.js';
 import { CALIBRATION_COLUMNS, annotateRows, calibrationInfo, calibratePoint, makeCalibrator } from './calibration.js';
 import { makeModelLoader, parseModel } from './modelsource.js';
 import { readFileSync } from 'node:fs';
+import { NETWORK, buildNetwork, feederNetwork, joinShares, spineLines, tilesFor } from './feeders.js';
 import { APPROACH_TILES, approachSpeeds, buildApproaches, checkRelative, decodeTile, flowTileUrl, networkLevels, previousApproaches, relativeLevel } from './flowtiles.js';
 import { parseIds, parseMinutes } from './cameras.js';
 import { runCameraHistory } from './camerarun.js';
@@ -38,6 +39,12 @@ const APPROACHES_OBJECT = process.env.APPROACHES_OBJECT || 'approaches-tomtom.js
 const APPROACH_ROADS = JSON.parse(readFileSync(new URL('./approach-roads.json', import.meta.url), 'utf8'));
 // The To Singapore route's own roads at Woodlands (scripts/build_route_roads.mjs), matched from the same tiles.
 const ROUTE_ROADS_MY = JSON.parse(readFileSync(new URL('./approach-roads-my.json', import.meta.url), 'utf8'));
+// LinkPulse's road network To Johor (feeders.js, 1.22.0): every road flowing into the BKE, NETWORK_REACH_M up each
+// road, from zoom 13 flow tiles (8 tiles per style: 16 calls a run). On with the approaches unless set off.
+const NETWORK_ENABLED = parseFlag('NETWORK_ENABLED', process.env.NETWORK_ENABLED, true);
+const NETWORK_REACH_M = Number(process.env.NETWORK_REACH_M) > 0 ? Math.min(5000, Number(process.env.NETWORK_REACH_M)) : NETWORK.reachM;
+const NETWORK_SPINE = spineLines(APPROACH_ROADS);
+const NETWORK_TILES = tilesFor(NETWORK_SPINE, NETWORK_REACH_M + NETWORK.marginM, NETWORK.zoom);
 // The TomTom -> Google model (calibration.js, modelsource.js): "bundled" (models/tomtom-to-google.json, shipped with
 // the service), "gs://bucket/object" (a retrained model, falling back to the bundled one) or "off". This service only
 // reads models; retraining is services/tomtomcal, run by hand.
@@ -514,18 +521,17 @@ async function runProvider(p, observedAt, flowTiles = null) {
 // TomTom flow tiles, once per run, both styles (APPROACH_TILES.styles x xy: 4 calls). Never throws: a tile that fails
 // is left out and its error kept, with the key masked. Resolves to { [style]: { features, ok, asked, errors,
 // refused } }; `refused` is set when relative levels are not shares (checkRelative), and those features are then
-// not used.
-async function fetchFlowTiles() {
-  const { styles, zoom, xy } = APPROACH_TILES;
+// not used. `tiles` (1.22.0) fetches another set the same way: the network's zoom 13 tiles.
+async function fetchFlowTiles({ styles, zoom, xy } = APPROACH_TILES) {
   const out = {};
   await Promise.all(styles.map(async (style) => {
     const got = await Promise.all(xy.map(async ([x, y]) => {
       try {
         const res = await fetch(flowTileUrl(style, zoom, x, y, TOMTOM_KEY), { signal: AbortSignal.timeout(10000) });
-        if (!res.ok) return { error: `${style} HTTP_${res.status}` };
+        if (!res.ok) return { error: `${style} z${zoom} HTTP_${res.status}` };
         return { features: decodeTile(new Uint8Array(await res.arrayBuffer()), zoom, x, y) };
       } catch (err) {
-        return { error: `${style} ${String(err?.message || err).split(TOMTOM_KEY).join('***').slice(0, 300)}` };
+        return { error: `${style} z${zoom} ${String(err?.message || err).split(TOMTOM_KEY).join('***').slice(0, 300)}` };
       }
     }));
     const ok = got.filter((g) => g.features);
@@ -538,14 +544,27 @@ async function fetchFlowTiles() {
   return out;
 }
 
+// The network To Johor (feeders.js) from its own tiles, as the approaches file's `network`, or null with no absolute
+// tile. Throws only on a bug; runApproaches catches it and writes the file without `network`.
+function networkOf({ absolute, relative }) {
+  if (!absolute.ok) return null;
+  const net = feederNetwork(absolute.features, NETWORK_SPINE, { reachM: NETWORK_REACH_M });
+  const relOk = relative.ok && !relative.refused;
+  const shares = relOk ? joinShares(net, absolute.features, relative.features, { level: relativeLevel }) : new Map();
+  return buildNetwork(net, shares, {
+    reachM: NETWORK_REACH_M, tilesOk: absolute.ok, tilesAsked: absolute.asked, relativeOk: relOk ? relative.ok : 0,
+  });
+}
+
 // LinkPulse's approach roads: the flow tiles' levels given to approach-roads.json and written as APPROACHES_OBJECT,
 // km/h as `speeds` and, when the relative tiles came back, the share of free flow as `relative`. Never throws: the
 // approaches are a picture beside the routes, not data the forecast uses, so a failure is logged and the run goes
 // on. No absolute tile at all writes nothing, so the site keeps the last good file (it shows its age). The last file
 // is read back first for `previous` (1.21.0, LinkPulse's colour hold); a failed read only leaves it out.
-async function runApproaches(observedAt, flowTiles) {
+async function runApproaches(observedAt, flowTiles, networkTiles = null) {
   const { absolute, relative } = await flowTiles;
-  const errors = [...absolute.errors, ...relative.errors];
+  const netTiles = networkTiles ? await networkTiles : null;
+  const errors = [...absolute.errors, ...relative.errors, ...(netTiles ? [...netTiles.absolute.errors, ...netTiles.relative.errors] : [])];
   const counts = { tiles_ok: absolute.ok, tiles_asked: absolute.asked, relative_ok: relative.refused ? 0 : relative.ok };
   if (!absolute.ok) return { ...counts, errors };
   try {
@@ -555,6 +574,14 @@ async function runApproaches(observedAt, flowTiles) {
     const my = { checkpointIds: ROUTE_ROADS_MY.checkpoint_sections || [] };
     const mySpeeds = networkLevels(absolute.features, ROUTE_ROADS_MY, my);
     const myRel = relOk ? networkLevels(relative.features, ROUTE_ROADS_MY, { ...my, level: relativeLevel }) : null;
+    let network = null;
+    try {
+      network = netTiles ? networkOf(netTiles) : null;
+    } catch (err) {
+      const e = String(err?.message || err).slice(0, 300);
+      console.error('[network] failed:', e);
+      errors.push(`network ${e}`);
+    }
     const file = storage.bucket(SNAPSHOT_BUCKET).file(APPROACHES_OBJECT);
     let previous = null;
     try {
@@ -573,6 +600,7 @@ async function runApproaches(observedAt, flowTiles) {
       tilesOk: absolute.ok,
       tilesAsked: absolute.asked,
       relativeOk: counts.relative_ok,
+      network,
     });
     await file.save(JSON.stringify(payload), {
       contentType: 'application/json',
@@ -580,7 +608,9 @@ async function runApproaches(observedAt, flowTiles) {
     });
     return {
       ...counts, sections: speeds.length, relative_sections: rel ? rel.length : 0, of: APPROACH_ROADS.sections.length,
-      my_sections: mySpeeds.length, my_relative_sections: myRel ? myRel.length : 0, my_of: ROUTE_ROADS_MY.sections.length, errors,
+      my_sections: mySpeeds.length, my_relative_sections: myRel ? myRel.length : 0, my_of: ROUTE_ROADS_MY.sections.length,
+      ...(network ? { network_lines: network.rows.length, network_tiles_ok: network.tiles.ok, network_tiles_asked: network.tiles.asked } : {}),
+      errors,
     };
   } catch (err) {
     const error = String(err?.message || err).slice(0, 500);
@@ -666,9 +696,10 @@ http('fetchTravelTimes', async (req, res) => {
   const approachesOn = APPROACHES_ENABLED && TOMTOM_ENABLED && Boolean(TOMTOM_KEY) && due(TOMTOM_EVERY_MIN);
   // One fetch of the flow tiles, shared: the approach roads and the TomTom route map (relative colours) both use it.
   const flowTiles = approachesOn ? fetchFlowTiles() : null;
+  const networkTiles = approachesOn && NETWORK_ENABLED ? fetchFlowTiles({ styles: NETWORK.styles, zoom: NETWORK.zoom, xy: NETWORK_TILES }) : null;
   const [results, approaches, cameras] = await Promise.all([
     Promise.all(enabled.map((p) => runProvider(p, observedAt, p.name === 'tomtom' ? flowTiles : null))),
-    approachesOn ? runApproaches(observedAt, flowTiles) : Promise.resolve(null),
+    approachesOn ? runApproaches(observedAt, flowTiles, networkTiles) : Promise.resolve(null),
     CAMERAS_ENABLED ? runCameras(observedAt) : Promise.resolve(null),
   ]);
 
