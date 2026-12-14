@@ -3,10 +3,10 @@
 // direction that opens the live map, and "Forecast and history": one chart of both crossings' last three hours and
 // the next three, its title a link to that section.
 import { DIRS, CROSSINGS, LINE } from './config.js';
-import { crossing, dataStatus } from './data.js';
+import { crossing, dataStatus, updatedAt } from './data.js';
 import { esc, fmtDur, clock, level } from './util.js';
 import { trendChart, chartWidth, bindCharts, lineKey } from './charts.js';
-import { icon, openSheet, dirTag, dirSwitch } from './ui.js';
+import { icon, openSheet, dirTag, dirSwitch, updated } from './ui.js';
 import * as thumb from './mapthumb.js';
 
 const HOUR = 3600000;
@@ -40,8 +40,7 @@ function bigTime(min) {
 // reach of a thumb; each crossing opens the live map on it,
 // where its time splits into the two clearances and their queues.
 function heroHtml(w, t, dirKey, st) {
-    const times = [w.at, t.at].filter(Boolean);
-    const at = times.length ? Math.min(...times) : null;
+    const at = updatedAt([w, t]);
     const col = (c) => {
         const lv = level(c.now);
         const big = c.now != null ? bigTime(c.now) : `<span class="hero-none">${st.loading ? 'Checking…' : 'No live time'}</span>`;
@@ -53,7 +52,7 @@ function heroHtml(w, t, dirKey, st) {
     };
     return `<section class="hero" aria-live="polite">
         <div class="hero-top">
-            <p class="hero-upd">${at ? `Updated ${clock(at)}` : ''}<button type="button" class="info" data-info aria-label="How these numbers work">${icon('info')}</button></p>
+            <p class="hero-upd">${updated(at, `crossings-${dirKey}`)}<button type="button" class="info" data-info aria-label="How these numbers work">${icon('info')}</button></p>
             <p class="hero-what">${dirSwitch(dirKey)}</p>
         </div>
         <div class="hero-duo">${col(w)}${col(t)}</div>

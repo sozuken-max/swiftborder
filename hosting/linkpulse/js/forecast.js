@@ -7,10 +7,10 @@
 // ("Last Saturday") or the typical day for this weekday ("Typical Saturday"). The busy and
 // heavy lines are the guide to when it is quiet or not; nothing else picks a time for you.
 import { CROSSINGS, COMPARE, LINE, SMOOTH } from './config.js';
-import { crossing, dataStatus, refreshCurve, dayView } from './data.js';
+import { crossing, dataStatus, refreshCurve, dayView, updatedAt } from './data.js';
 import { esc, clock } from './util.js';
 import { trendChart, chartWidth, bindCharts, lineKey } from './charts.js';
-import { icon, dirSwitch } from './ui.js';
+import { icon, dirSwitch, updated } from './ui.js';
 import { historyCard, bindHistory } from './history.js';
 import { smoothSeries } from './smooth.js';
 
@@ -25,7 +25,7 @@ export function render(root, ctx) {
     const hist = historyCard(cs.map((c, i) => ({ key: c.key, hours: views[i].hours, startHour: views[i].startHour })), state.dir, width);
 
     root.innerHTML = `
-        <div class="page-head"><h2 class="page-title">Forecast and history</h2></div>
+        <div class="page-head"><div><h2 class="page-title">Forecast and history</h2><p class="page-sub page-upd">${updated(updatedAt(cs), `crossings-${state.dir}`)}</p></div></div>
         <div class="page-head page-row">${dirSwitch(state.dir)}</div>
         ${todayCard(cs, views, compare, st, width)}
         ${hist.html}`;

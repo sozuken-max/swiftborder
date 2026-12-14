@@ -1,6 +1,6 @@
 // Bottom sheets and toasts.
-import { $, esc } from './util.js';
-import { DIRS } from './config.js';
+import { $, $$, esc, clock, ago } from './util.js';
+import { DIRS, REFRESH } from './config.js';
 
 let toastTimer = null;
 export function toast(msg, ms = 2600) {
@@ -62,3 +62,31 @@ export const dirSwitch = (dirKey) => {
     const other = DIRS[dirKey === 'SG_TO_MY' ? 'MY_TO_SG' : 'SG_TO_MY'];
     return `<button type="button" class="dir-switch" data-dir-switch aria-label="Direction: ${esc(DIRS[dirKey].label)}. Switch to ${esc(other.label)}" title="Switch to ${esc(other.label)}">${flag(dirKey)}<span>${esc(DIRS[dirKey].label)}</span><svg class="ic dir-swap" aria-hidden="true"><use href="#i-swap"/></svg></button>`;
 };
+
+// "Updated 10:40 PM" under a page's title (and in the overview's hero), the same on every page. `key` names what the
+// time is of ('crossings', 'map', 'cameras'): when a refresh brings a newer time for it, the line flashes once
+// (markFresh). While the page reads the feeds, a small spinner sits beside it (css html[data-refreshing]).
+export const updText = (at, now = Date.now()) =>
+    `Updated ${clock(at)}${now - at > REFRESH.ageAfterMin * 60000 ? ` · ${ago(at, now)}` : ''}`;
+export const updated = (at, key) => (at
+    ? `<span class="upd" data-upd="${esc(key)}" data-at="${at}"><span class="upd-t">${esc(updText(at))}</span><span class="upd-spin" aria-hidden="true"></span></span>`
+    : '');
+
+// The last time each line showed, so a newer one flashes once, on whatever page it is.
+const shown = new Map();
+export function markFresh(root = document) {
+    for (const el of $$('.upd[data-upd]', root)) {
+        const key = el.dataset.upd, at = Number(el.dataset.at);
+        const before = shown.get(key);
+        if (before && at > before) {
+            el.classList.remove('upd-new');
+            void el.offsetWidth;
+            el.classList.add('upd-new');
+        }
+        if (!before || at > before) shown.set(key, at);
+    }
+}
+// The "· 32 min ago" part moves on between refreshes.
+export function tickUpdated(root = document) {
+    for (const el of $$('.upd[data-at]', root)) el.querySelector('.upd-t').textContent = updText(Number(el.dataset.at));
+}

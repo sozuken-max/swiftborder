@@ -458,6 +458,15 @@ html[data-dir="MY_TO_SG"] .dir-switch .dir-swap { transform: rotate(180deg); }
 .warm { display: flex; align-items: center; gap: 12px; }
 .spinner { width: 22px; height: 22px; border-radius: 50%; border: 3px solid rgba(5, 150, 105, .2); border-top-color: var(--green); animation: spin .9s linear infinite; flex: none; }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+/* "Updated 10:40 PM" on every page (ui.js updated): a small spinner beside it while the page reads the feeds
+   (main.js sets html[data-refreshing]), and a short glow when a newer time comes in (ui.js markFresh). */
+.upd { display: inline-flex; align-items: center; gap: 6px; border-radius: 8px; }
+.page-sub.page-upd { display: block; margin-top: 2px; font-weight: 600; }
+.upd-spin { display: none; width: 11px; height: 11px; border-radius: 50%; border: 2px solid currentColor; border-top-color: transparent; opacity: .8; animation: spin .9s linear infinite; }
+html[data-refreshing] .upd-spin { display: inline-block; }
+.upd-new { animation: updNew 2.4s ease-out; }
+@keyframes updNew { 0%, 30% { background: rgba(255, 255, 255, .32); box-shadow: 0 0 0 4px rgba(255, 255, 255, .32); } 100% { background: transparent; box-shadow: 0 0 0 4px transparent; } }
 .meta-list { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; font-size: 12.5px; }
 .meta-list dt { color: var(--muted); font-weight: 600; }
 .meta-list dd { font-weight: 600; color: var(--ink-2); text-align: right; word-break: break-word; }
@@ -523,7 +532,7 @@ html.map-full .map-top-dir { display: block; }
     bottom: 10px;
     display: flex;
     align-items: flex-end;
-    justify-content: space-between;
+    justify-content: flex-end;
     gap: 8px;
     z-index: 3;
     pointer-events: none;
@@ -532,19 +541,30 @@ html.map-full .map-top-dir { display: block; }
 }
 html.map-full .map-float { bottom: calc(var(--safe-b) + 20px); }
 .map-float > * { pointer-events: auto; }
-.map-legend, .map-chip, .map-loc, .map-q {
+.map-chip, .map-loc, .map-q {
     background: var(--glass-strong);
     -webkit-backdrop-filter: var(--blur);
     backdrop-filter: var(--blur);
     border: 1px solid var(--glass-edge);
     box-shadow: 0 6px 18px -8px rgba(15, 23, 42, .35);
 }
-.map-legend { display: flex; gap: 8px; align-items: center; padding: 5px 10px; border-radius: 999px; font-size: 10.5px; font-weight: 600; color: var(--ink-2); white-space: nowrap; min-width: 0; }
-.map-legend i { display: inline-block; width: 12px; height: 4px; border-radius: 3px; vertical-align: middle; }
-/* Fast, the four traffic colours, Slow (config FLOW), as on Google Maps */
-.map-legend .lg-scale { display: inline-flex; gap: 2px; align-items: center; }
-/* A narrow map (a 320 px phone) tightens the legend so it clears the location button */
-@container map (max-width: 340px) { .map-float .map-legend { gap: 5px; padding: 5px 8px; } .map-float .map-legend i { width: 9px; } }
+/* The scale bar (map.js renderScale), bottom left level with the location button, as on Google Maps: no card,
+   "0" at the left and the distance at the right end over a thin line with end ticks, each with a thin white halo so
+   they read over roads and place names. Its width (--w) follows
+   the zoom. It stays above the crossing's panel, so a queue can be measured with the panel open. */
+.map-scale {
+    position: absolute;
+    left: max(10px, calc((100% - var(--col)) / 2 + 12px));
+    bottom: 10px;
+    z-index: 3;
+    padding: 4px 2px;
+    pointer-events: none;
+    transition: bottom .25s ease;
+}
+.map-scale .sc-lab { display: flex; justify-content: space-between; width: var(--w, 80px); margin-bottom: 3px; font-size: 11.5px; font-weight: 600; line-height: 14px; color: var(--ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; text-shadow: 0 0 2px #fff, 0 0 2px #fff, 0 0 3px #fff; }
+.map-scale .sc-bar { width: var(--w, 80px); height: 5px; border: 2px solid var(--ink-2); border-top: 0; border-radius: 0 0 2px 2px; box-sizing: border-box; filter: drop-shadow(0 0 1px #fff) drop-shadow(0 0 1px #fff); }
+html.map-full .map-scale { bottom: calc(var(--safe-b) + 20px); }
+.panel-open .map-scale, html.map-full .panel-open .map-scale { bottom: calc(var(--panel-h, 0px) + 8px); }
 .map-chips { display: flex; gap: 6px; }
 .map-chip { display: inline-flex; align-items: center; gap: 5px; height: 34px; padding: 0 12px; border-radius: 999px; font-size: 12.5px; font-weight: 700; color: var(--ink-2); }
 .map-chip b { font-family: var(--font-head); font-size: 14px; color: var(--lv); }
@@ -630,11 +650,11 @@ html.map-full .map-float { bottom: calc(var(--safe-b) + 20px); }
 .mp-close { width: 32px; height: 32px; flex: none; display: grid; place-items: center; border-radius: 50%; background: rgba(15, 23, 42, .06); }
 .mp-close .ic { width: 16px; height: 16px; stroke-width: 2.4; }
 .mp-close:focus-visible { outline: 2px solid var(--green-2); outline-offset: 2px; }
-.mp-foot { display: flex; justify-content: center; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
-.map-legend.mp-legend { background: none; border: 0; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; padding: 0; }
 html.map-full .map-panel { padding-bottom: calc(var(--safe-b) + 10px); }
 @container map (min-width: 700px) {
     .map-panel { left: 12px; right: auto; bottom: 12px; width: 400px; margin: 0; border-radius: 22px; max-height: calc(100% - 80px); padding-bottom: 10px; box-shadow: 0 14px 34px -14px rgba(15, 23, 42, .4); }
+    /* The panel at the bottom left: the scale moves to its right. */
+    .panel-open .map-scale, html.map-full .panel-open .map-scale { left: 424px; bottom: 12px; }
 }
 
 /* The diagram (map.js diagram), left to right the way the trip goes, as two columns split by the border (a dashed

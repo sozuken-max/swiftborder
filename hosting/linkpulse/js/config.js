@@ -46,6 +46,8 @@ export const MAP = {
     // Your location: the zoom it flies to, the speed from which the heading cone shows, the accuracy above
     // which the dot is greyed.
     locate: { zoom: 14.5, headingKmh: 5, roughM: 150 },
+    // The scale bar (scale.js): the longest 1, 2 or 5 km/m that fits in maxPx at the map's centre, 48 to maxPx wide.
+    scale: { maxPx: 120 },
 };
 
 // Which country a checkpoint is in, for the queue breakdown ("SG", "MY").
@@ -263,10 +265,42 @@ export const TUNING = {
     trendRecentMin: 30,        // trend: mean of the last 30 min ...
     trendPriorMin: 60,         // ... against the 60 min before it
     trendStablePct: 10,        // within +/-10%: steady
-    refreshMs: 300000,         // travel times
     cameraRefreshMs: 60000,    // camera images
     cameraWindowMin: 60,       // the camera viewer's playback: the last hour of frames ...
     cameraProbeMin: 4,         // ... found by asking the feed every 4 min since the fetcher's last run (LTA posts every ~5)
     cameraFrameMs: 650,        // playback speed, per frame
     curveTimeoutMs: 240000,    // a cold forecast-api retrains before answering (~90 s)
+};
+
+// When the page reads the feeds again (refresh.js). The fetcher runs every everyMin minutes and its files are written
+// within about 10 s of the run's time (updated_at_sgt), so the page reads them afterSec after the next run is due,
+// counted from the newest feed it has: it keeps the fetcher's own rhythm, whenever the page was opened. A run not
+// in yet is asked for again every retrySec, up to `retries` times, then the page waits for the run after. Coming back
+// to the page after the time has passed reads them at once.
+export const REFRESH = {
+    everyMin: 10,
+    afterSec: 30,
+    retrySec: 30,
+    retries: 3,
+    // "Updated 10:40 PM" adds "· 32 min ago" once the time shown is older than this (Woodlands' times come every
+    // 20 minutes, so less would show it on every other reading).
+    ageAfterMin: 25,
+};
+
+// The direction the app opens on (autodir.js). On a first visit, or after idleHours away (the page closed or in the
+// background), it opens on the way out of the country the person is in: Singapore -> To Johor, Malaysia -> To
+// Singapore. `sources` are asked in order and the first that names one of `byCountry` wins: 'ip' asks `url` for the
+// connection's country (country.is: {"ip": ..., "country": "SG"}, no key, CORS open); 'timeZone' reads the device's
+// time zone (a phone on a Malaysian network shows Asia/Kuala_Lumpur, also when roaming on a Singapore SIM, whose
+// connection still reads as SG). Neither answering keeps the last direction. Switching by hand is kept until the next
+// time the page has been away that long.
+export const AUTO_DIR = {
+    enabled: true,
+    idleHours: 2,
+    sources: ['ip', 'timeZone'],
+    url: 'https://api.country.is/',
+    countryField: 'country',
+    timeoutMs: 2500,
+    byCountry: { SG: 'SG_TO_MY', MY: 'MY_TO_SG' },
+    byTimeZone: { 'Asia/Singapore': 'SG', 'Asia/Kuala_Lumpur': 'MY', 'Asia/Kuching': 'MY' },
 };

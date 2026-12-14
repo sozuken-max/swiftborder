@@ -4,9 +4,9 @@
 // reading GPS, and the history is sample data plus any preview trips saved on this
 // device (localStorage). Nothing is sent anywhere.
 import { DIRS, CROSSINGS } from './config.js';
-import { crossing, recommend, routeGeometry, trafficRuns } from './data.js';
+import { crossing, recommend, routeGeometry, trafficRuns, updatedAt } from './data.js';
 import { esc, fmtDur, clock, dateLabel, sgtHour, level, store, clamp, slice } from './util.js';
-import { icon, openSheet, closeSheet, toast } from './ui.js';
+import { icon, openSheet, closeSheet, toast, updated } from './ui.js';
 
 const TRIPS_KEY = 'lp.trips';
 const TRACK_SECONDS = 40;            // a preview trip plays out in this many seconds
@@ -21,7 +21,7 @@ export function render(root, ctx) {
     ctxRef = ctx;
     const trips = allTrips();
     root.innerHTML = `
-        <div class="page-head"><div><h2 class="page-title">Your crossings</h2><p class="page-sub">Live tracking and history</p></div></div>
+        <div class="page-head"><div><h2 class="page-title">Your crossings</h2><p class="page-sub page-upd">${updated(updatedAt(Object.keys(CROSSINGS).map((k) => crossing(k, ctx.state.dir))), `crossings-${ctx.state.dir}`) || 'Live tracking and history'}</p></div></div>
         <section class="card track-card" id="track-card">${trackHtml(ctx)}</section>
         ${statsHtml(trips)}
         ${scatterHtml(trips)}

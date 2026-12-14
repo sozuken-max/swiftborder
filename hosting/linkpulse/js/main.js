@@ -3,10 +3,12 @@
 //
 // Sections are #/overview, #/forecast, #/map, #/cameras and #/trips: Live map and Forecast from the header's
 // shortcuts, all of them from the menu. #/map/woodlands and #/map/tuas open the map zoomed to that crossing.
-import { DIRS, CROSSINGS, TUNING, PHOTO, COMPARE } from './config.js';
-import { refreshAll, onData, dataStatus, feedTime, crossing } from './data.js';
+import { DIRS, CROSSINGS, PHOTO, COMPARE, REFRESH, AUTO_DIR } from './config.js';
+import { refreshAll, onData, dataStatus, feedTime, feedsNewest, crossing } from './data.js';
 import { $, $$, esc, store, clock, ago } from './util.js';
-import { initSheets, openSheet, icon, toast } from './ui.js';
+import { initSheets, openSheet, icon, toast, markFresh, tickUpdated } from './ui.js';
+import { nextRefresh } from './refresh.js';
+import { detectDir, shouldDetect } from './autodir.js';
 import * as overview from './overview.js';
 import * as forecast from './forecast.js';
 import * as mapView from './map.js';
@@ -43,6 +45,7 @@ const ctx = {
 function renderCurrent() {
     syncHeader();
     VIEWS[state.tab].render($(`#view-${state.tab}`), ctx);
+    markFresh($(`#view-${state.tab}`));
 }
 
 function route() {
@@ -140,6 +143,7 @@ function aboutSheet() {
             ${row('Forecast', 'curve', 'Woodlands, up to 5½ hours ahead.')}
             ${row('Past days', 'days', 'Both crossings: today from 3am, yesterday, the same day last week, the typical day for this weekday, and the past 7 days by hour.')}
             ${row('LTA traffic cameras', 'cameras', 'data.gov.sg, refreshed every minute on Cameras.')}
+            ${AUTO_DIR.enabled ? `<div class="sheet-sec"><h3>${icon('pin')}Starting direction</h3><p>When you open LinkPulse for the first time, or after ${AUTO_DIR.idleHours} hours away, it starts on the way out of the country you are in${AUTO_DIR.sources.includes('ip') ? ', which country.is reads from your connection' : ''}. The direction switch changes it any time.</p></div>` : ''}
             <div class="sheet-sec"><h3>${icon('map')}Maps</h3><p>Map data © OpenStreetMap contributors, tiles by OpenFreeMap, drawn with MapLibre. Your location, if you turn it on in the map, stays on this device.</p></div>
             <div class="sheet-sec"><h3>${icon('info')}Sample parts</h3><p>Trip tracking is simulated and trip history is sample data.</p></div>
             <p class="card-note" style="margin:8px 2px 0">${ft ? `Feeds updated ${clock(ft)} (${ago(ft)}).` : ''}</p>`,
@@ -165,8 +169,51 @@ window.addEventListener('resize', () => {
     resizeTimer = setTimeout(() => { if (innerWidth !== lastW && state.tab !== 'map') { lastW = innerWidth; renderCurrent(); } }, 200);
 });
 route();
-refreshAll();
-setInterval(refreshAll, TUNING.refreshMs);
+
+// ── Refresh ─────────────────────────────────────────────────────────────────
+// The feeds are read again just after the fetcher's next run is due (refresh.js, config.js REFRESH), and at once on
+// coming back to the page once that time has passed (a phone freezes timers in the background).
+let refreshTimer = null, refreshAt = 0, attempt = 0, refreshing = null;
+function refresh() {
+    if (refreshing) return refreshing;
+    clearTimeout(refreshTimer);
+    document.documentElement.dataset.refreshing = '';
+    refreshing = refreshAll().finally(() => {
+        delete document.documentElement.dataset.refreshing;
+        refreshing = null;
+        const plan = nextRefresh({ now: Date.now(), newest: feedsNewest(), attempt, cfg: REFRESH });
+        attempt = plan.attempt;
+        refreshAt = plan.at;
+        refreshTimer = setTimeout(refresh, Math.max(1000, refreshAt - Date.now()));
+    });
+    return refreshing;
+}
+refresh();
+// "· 32 min ago" keeps up between refreshes.
+setInterval(() => tickUpdated(), 60000);
+
+// ── Starting direction ──────────────────────────────────────────────────────
+// On a first visit, or back after AUTO_DIR.idleHours away (the page closed, or in the background), the direction is
+// the way out of the country the person is in (autodir.js). Time on the page counts as seen, so a direction picked
+// by hand stays while the page is in use.
+const SEEN_KEY = 'lp.seen';
+const markSeen = () => store.set(SEEN_KEY, Date.now());
+async function startingDir() {
+    const away = shouldDetect(store.get(SEEN_KEY, 0), Date.now());
+    markSeen();
+    if (!away) return;
+    const dir = await detectDir();
+    if (dir && DIRS[dir] && dir !== state.dir) {
+        ctx.set({ dir });
+        toast(DIRS[dir].label);
+    }
+}
+startingDir();
+setInterval(() => { if (document.visibilityState === 'visible') markSeen(); }, 60000);
+window.addEventListener('pagehide', markSeen);
+
 document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && Date.now() - dataStatus().fetchedAt > 120000) refreshAll();
+    if (document.visibilityState === 'hidden') { markSeen(); return; }
+    startingDir();
+    if (Date.now() >= refreshAt) { attempt = 0; refresh(); }
 });
