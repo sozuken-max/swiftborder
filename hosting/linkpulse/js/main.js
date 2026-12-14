@@ -139,7 +139,7 @@ function aboutSheet() {
             <div class="sheet-sec"><h3>${icon('spark')}What this is</h3><p>A mobile-first design preview built on live crossing data. It only reads public data; trips and settings stay in this browser.</p></div>
             ${row('Woodlands travel times', 'traffic', `Both directions${(() => { const m = crossing('woodlands', 'SG_TO_MY').everyMin; return m ? `, every ${m} minutes` : ''; })()}. Real readings only.`)}
             ${row('Road speeds and queues', 'routes', 'Woodlands and Tuas: live time, speeds along the road and queues.')}
-            ${row('Approach roads', 'approaches', 'Road speeds toward Woodlands on the BKE, the last few km of the KJE, SLE and Mandai Rd, Woodlands Rd, Woodlands Centre Rd and Turf Club Ave, To Johor only.')}
+            ${row('Approach roads', 'approaches', 'Road speeds toward Woodlands on the BKE and every road leading onto it, for 2 km along each, To Johor only.')}
             ${row('Forecast', 'curve', 'Woodlands, up to 5½ hours ahead.')}
             ${row('Past days', 'days', 'Both crossings: today from 3am, yesterday, the same day last week, the typical day for this weekday, and the past 7 days by hour.')}
             ${row('LTA traffic cameras', 'cameras', 'data.gov.sg, refreshed every minute on Cameras.')}

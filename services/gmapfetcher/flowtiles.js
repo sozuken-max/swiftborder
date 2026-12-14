@@ -352,7 +352,9 @@ export function approachSpeeds(features, shapes, { maxM = 35, maxDeg = 45, joinM
 // 1.21.0: every speeds and relative row has a 4th value, the matched line's road type (`road_types` names them), and
 // `previous` (previousApproaches) holds the last run's rows, so LinkPulse can hold a colour that only wavers at a
 // threshold between two runs (config.js TRAFFIC.hysteresis).
-export function buildApproaches({ speeds, relative = null, shapesVersion, updatedAtSgt, tilesOk, tilesAsked, relativeOk = 0, directions = null, previous = null }) {
+// 1.22.0: `network` (feeders.js buildNetwork), every road flowing into the BKE on TomTom's own lines; LinkPulse draws
+// it To Johor in place of the approach roads when present. Not carried into `previous`.
+export function buildApproaches({ speeds, relative = null, shapesVersion, updatedAtSgt, tilesOk, tilesAsked, relativeOk = 0, directions = null, previous = null, network = null }) {
   return {
     updated_at_sgt: updatedAtSgt,
     unit: 'km/h',
@@ -364,6 +366,7 @@ export function buildApproaches({ speeds, relative = null, shapesVersion, update
     ...(relative ? { relative_unit: 'share of free-flow speed (0-1)', relative } : {}),
     ...(directions ? { directions } : {}),
     ...(previous ? { previous } : {}),
+    ...(network ? { network } : {}),
   };
 }
 

@@ -1,6 +1,6 @@
 // Data layer: fetches the public feeds (read-only) and turns them into one model per
 // crossing and direction. Nothing here writes anywhere.
-import { API, CROSSINGS, DIRS, TUNING, QUEUE_RULE, CHECKPOINT_COUNTRY, CAMERA_HEADING, DAY_START_HOUR, SGT, TRAFFIC } from './config.js';
+import { API, CROSSINGS, DIRS, TUNING, QUEUE_RULE, CHECKPOINT_COUNTRY, CAMERA_HEADING, DAY_START_HOUR, SGT, TRAFFIC, NETWORK_DRAW } from './config.js';
 import { scoreOf, heldScore, scoreColor, classOf } from './traffic.js';
 import { parseSgt, fetchJson, mean, polyMeasure, sgtParam, pool } from './util.js';
 
@@ -382,6 +382,8 @@ export function routeGeometry(cKey, dirKey) {
 //   base:    every section of the network (the same file the fetcher matches onto), drawn continuously in the
 //            unknown grey (config APPROACH_BASE) under the traffic colours, so a section with no reading shows as no
 //            data;
+// To Johor, when the feed has its road network (1.22.0), that is drawn instead: no base, each line in its own colour
+// (networkLines).
 //   overlay: runs of sections with traffic from approaches-tomtom.json, each run one colour (traffic.js on the
 //            section's share of normal, km/h and class: a `checkpoint_sections` section is immigration, else its
 //            road's name or TomTom road type decides, config TRAFFIC.classes), joined along their chain so a colour
@@ -392,6 +394,12 @@ export function routeGeometry(cKey, dirKey) {
 // Returns { base: [[[lat, lng], ...]], overlay: [{ score, color, c }] } with each line in travel order.
 export function approachLayers(dirKey, now = Date.now()) {
     const feed = raw.approaches;
+    // To Johor, the feed's road network (gmapfetcher 1.22.0) replaces the approach roads when it is there and current.
+    if (dirKey === 'SG_TO_MY' && Array.isArray(feed?.network?.rows)) {
+        const t = parseSgt(feed.updated_at_sgt);
+        if (!t || now - t > TUNING.staleAfterMin * 60000) return { base: [], overlay: [] };
+        return { base: [], overlay: networkLines(feed.network, feed.road_types || []) };
+    }
     const pick = (f) => (dirKey === 'SG_TO_MY' ? f : dirKey === 'MY_TO_SG' ? f?.directions?.MY_TO_SG : null);
     const a = pick(feed);
     const s = dirKey === 'SG_TO_MY' ? raw.approachShapes : dirKey === 'MY_TO_SG' ? raw.approachShapesMy : null;
@@ -440,6 +448,25 @@ export function approachLayers(dirKey, now = Date.now()) {
         }
     }
     return { base, overlay };
+}
+
+// The road network's lines with their colours (traffic.js, as the approach roads: the share of normal, km/h and the
+// class from TomTom's road type). Each line keeps its own colour and shape, as the feed sends it, in travel order;
+// a line with no usable reading is left out, so nothing is drawn there (as on Google Maps). `one` marks a direction
+// of a two-way road (the map moves it to the left of travel), `k` its width against the approach roads': 1 for the
+// BKE and expressways, NETWORK_DRAW.minorScale for the rest. No colour hold: the lines have no ids between runs.
+export function networkLines(network, roadTypes = [], cfg = TRAFFIC) {
+    const out = [];
+    for (const row of network?.rows || []) {
+        const [pts, kmh, share, closed, rt, one, main] = row;
+        if (!Array.isArray(pts) || pts.length < 2) continue;
+        const roadType = roadTypes[rt] ?? null;
+        const score = scoreOf({ kmh, share, closed: closed === 1, cls: classOf({ roadType }, cfg) }, 0, cfg);
+        if (score == null) continue;
+        const major = main === 1 || roadType === 'Motorway';
+        out.push({ score, color: scoreColor(score, cfg), c: pts, one: one === 1 ? 1 : 0, k: major ? 1 : NETWORK_DRAW.minorScale });
+    }
+    return out;
 }
 
 export const feedTime = () => parseSgt(raw.traffic?.updated_at_sgt) || parseSgt(raw.routes?.updated_at_sgt);

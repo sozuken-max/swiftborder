@@ -255,6 +255,16 @@ export const TRAFFIC = {
 // With no current data for the direction at all, nothing is drawn (data.js approachLayers).
 export const APPROACH_BASE = TRAFFIC.unknown;
 
+// The road network To Johor (gmapfetcher 1.22.0, approaches-tomtom.json `network`): every road flowing into the BKE
+// toward Woodlands, on TomTom's own lines, drawn in place of the approach roads when the feed has it.
+//   offsetPx: a two-way road comes as one line per direction on the same points (`one_side`), so each is moved this
+//             far to the left of its travel (Singapore drives on the left), [zoom, px] pairs; 0 for other lines.
+//   minorScale: line width for roads other than the BKE and expressways, against the approach roads' width.
+export const NETWORK_DRAW = {
+    offsetPx: [[10, 1.5], [15, 3.5]],
+    minorScale: 0.75,
+};
+
 // The fetcher's queue rule (gmapfetcher QUEUE_RULE); the route feed sends it as `queue_rule` and these are the
 // fallback for an older file. slowKmh: slow road; minM: shortest stretch; gapM, gapKmh: the moving gap filled.
 export const QUEUE_RULE = { slowKmh: 30, minM: 100, gapM: 1000, gapKmh: 50 };
