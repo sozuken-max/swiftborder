@@ -24,7 +24,7 @@ function build() {
     el.className = 'thumb';
     el.innerHTML = `
         <div class="thumb-map" aria-hidden="true"></div>
-        <a class="thumb-open" href="#/map" aria-label="Open the live map: road speeds, queues and cameras at both crossings">
+        <a class="thumb-open" href="#/map" aria-label="Open the live map: traffic, queues and cameras at both crossings">
             <span class="thumb-cta">${icon('map')}Live map${icon('chev-right')}</span>
         </a>
         <a class="thumb-attr" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a>`;

@@ -171,22 +171,18 @@ fails does not stop the other; the run then returns 500.
   - **TomTom's own time** is shown with `CALIBRATION_MODEL_URI=off`, on Tuas (no Google labels), and if the
     snapshot query fails. Until 1.19.0 also for a reading off the 20-minute grid; since then :10, :30 and :50
     readings are calibrated too (Per-provider cadence, below).
-  - The estimate is used as it is. It can be under TomTom's time, and then every stretch gets faster by one factor.
+  - The estimate is used as it is. It can be under TomTom's time.
     It is not smoothed: the model's "Do NOT" list found smoothing made it worse.
   - The 1.8.x model (TomTom + k x delay over free flow, per time band) is gone. It was off from 1.8.1 (findings 14).
-  When the estimate is over TomTom's, the extra time has to be slower road, since distance is fixed.
-  `placeExtra` puts it in the queues: each road into a checkpoint with a queue (a minute or more under
-  30 km/h) takes a share in proportion to its queue time. 70% of that share grows its queue back from the
-  checkpoint at TomTom's own queue speed (4-15 km/h) and 30% slows the whole queue, so the queue gets both
-  longer and slower; the road behind keeps TomTom's speed. 70/30 (`PLACEMENT.lengthShare`) put the SG -> JB
-  queue's tail where Google Maps' traffic layer ended it at 22:00 SGT on 2026-12-09, read by eye from one view. What a road cannot hold, and
-  all of it when there is no queue, is time inside the checkpoints. The stretches add up to the calibrated
-  total. A first version slowed every stretch by the same factor: the free-flowing road turned yellow while the
-  queue stayed TomTom's short one, unlike Google's map of the same minute. **BigQuery keeps TomTom's reply as
-  sent** in every existing column; the model's estimate goes only into two extra columns of its own,
-  `calibrated_sec` and `calibration_id` (see *Calibrated column* below), so its history can be checked. `free_sec`,
-  `typical_sec` and `jams` stay raw. A new chart or card over TomTom data calls `calibratedSec`,
-  `calibrateReading` or `calibratePoint` rather than reading `duration_in_traffic_sec` directly.
+  - **Calibration changes the time, never the colours (1.20.0).** A route-map reading keeps TomTom's stretches
+    (`segs`), jams and queues as sent; only `sec` is calibrated, with TomTom's own time as `sec_raw`. The website's
+    leg minutes are each leg's share of the calibrated total. From 1.13.0 to 1.19.0 `placeExtra` drew the extra
+    time into `segs` as a longer, slower queue behind each checkpoint, so the line's colours moved with the model
+    and stopped matching the traffic layer users compare it with (Google Maps). **BigQuery keeps TomTom's reply as
+    sent** in every existing column; the model's estimate goes only into two extra columns of its own,
+    `calibrated_sec` and `calibration_id` (see *Calibrated column* below), so its history can be checked. `free_sec`,
+    `typical_sec` and `jams` stay raw. A new chart or card over TomTom data calls `calibratedSec`,
+    `calibrateReading` or `calibratePoint` rather than reading `duration_in_traffic_sec` directly.
 - **Same road as Google:** `jb_to_woodlands` sends `vehicleHeading=198`. Without it TomTom started on the
   northbound carriageway and U-turned (8,453 m vs Google's 6,639 m); with it, 6,610 m on 2026-10-30.
   TomTom rows for that route written before 1.4.1 took the longer road (`distance_m` about 8,450): drop
@@ -210,7 +206,7 @@ the run's JSON reports `route_map_readings` and `route_map_error`. Same bucket a
 | `routes.<route_id>.shape` | The newest reading's route line, `[lat, lng]` at 5 decimals |
 | `routes.<route_id>.zones` | Each checkpoint (`checkpoints` in [`routes.js`](routes.js), the coordinates below) placed on that line: `{ name, from, to }` as shares of the route |
 | `routes.<route_id>.readings[]` | One per run, oldest first: `t` (SGT minute), `sec` (calibrated), `sec_raw` (TomTom's), `free_sec`, `typical_sec` (TomTom's typical time, raw), `distance_m`, `segs`, `jams`, `queues` and `slow` |
-| `segs` | `[from, to, speed_kmh]` between consecutive `progress` entries, positions as shares of TomTom's distance; calibrated: the extra time is a longer queue behind each checkpoint (`placeExtra`), so a stretch can be split where its queue now ends |
+| `segs` | `[from, to, speed_kmh]` between consecutive `progress` entries, positions as shares of TomTom's distance; TomTom's, not calibrated (1.20.0) |
 | `jams` | `[from, to, delay_sec, speed_kmh, magnitude]` for `JAM` and `ROAD_CLOSURE` sections, shares of that reading's line; TomTom's, not calibrated |
 | `queues` (1.9.0) | `{ cp, from, to, back }` per checkpoint with a queue (`queuesAndSlowdowns`, below) |
 | `slow` (1.9.0) | `[from, to]`: slow runs that are not a queue (same rule; TomTom's jam runs until 1.9.5) |
@@ -245,7 +241,7 @@ had 1 km at 38 km/h out of Tuas Checkpoint, then the Second Link at 10 km/h; tha
 Why not TomTom's jam list (1.9.0-1.9.4): it breaks where its incident records meet, not where traffic moves (20:00
 SGT on 2026-12-10: "Queue 0.5 km" while the cameras showed 3-4 km), and it leaves out slow road it does not call a
 jam (22:40: 247 m at 22.8 km/h before Woodlands Checkpoint, drawn yellow, not counted). `jams` is still in the file,
-with TomTom's magnitude, but decides nothing. A display rule on TomTom's data, not a measured queue. Calibration leaves `queues` as they are (TomTom's); placeExtra grows the drawn queue in `segs` only.
+with TomTom's magnitude, but decides nothing. A display rule on TomTom's data, not a measured queue. Calibration leaves `queues` and `segs` as they are (TomTom's).
 
 Positions are shares of the route, not point indexes or metres, because TomTom's line changes slightly between
 replies; a share puts every reading on the newest line. The file is derived for display only: BigQuery still keeps
@@ -466,7 +462,7 @@ far as peak queues usually reach), Woodlands Road, Woodlands Centre Road and Tur
 With `APPROACHES_ENABLED` (and `TOMTOM_ENABLED`), each run also:
 
 1. Fetches 2 TomTom Traffic Flow **vector tiles** (`tile/flow/absolute/11/1614/{1015,1016}.pbf`, `APPROACH_TILES`
-   in [`flowtiles.js`](flowtiles.js)). Each holds every road TomTom covers in that square (about 20 km), one line per
+   in [`flowtiles.js`](flowtiles.js); since 1.20.0 the same two in the `relative` style too, below). Each holds every road TomTom covers in that square (about 20 km), one line per
    direction, with its live speed in km/h (`traffic_level`) and a closure flag. Two is the least: every zoom up to
    10 has a tile edge at latitude 1.4061, between the KJE junction and Mandai Road. One zoom 9 tile holds the area,
    but at that zoom the KJE and most of the BKE did not match (a tile unit is about 19 m, the gap between
@@ -485,6 +481,31 @@ With `APPROACHES_ENABLED` (and `TOMTOM_ENABLED`), each run also:
    `unit` km/h, `direction` SG_TO_MY, `tiles`, `shapes` (the network's version) and `speeds` as
    `[section id, km/h, closed 0/1]`. LinkPulse draws the whole network as a base line and the colours on top.
 
+### Relative colours, like Google Maps (1.20.0)
+
+Google Maps colours traffic by how it compares with normal for that road (green no delays, orange medium, red
+delays, darker red slower), not by km/h: 40 km/h is green on a road that is never faster, red on an expressway.
+LinkPulse's km/h colours disagreed with the map users check it against. From 1.20.0 each run also fetches the same
+two tiles in TomTom's `relative` style, where `traffic_level` is the speed as a share of the road's free-flow speed
+(0-1), and uses them on Woodlands only:
+
+- `approaches-tomtom.json` gains `relative`: `[section id, share, closed 0/1]` for the same sections, matched the
+  same way (`approachSpeeds` with `level: relativeLevel`, 2 decimals), and `tiles.relative_ok`. `speeds` (km/h)
+  stays.
+- `route-map-tomtom.json`: the newest reading of each Woodlands route (`RELATIVE_CROSSINGS`) gains `rel`,
+  `[from_share, to_share, share]` runs along its own line. `routeLevels` cuts the route line into 50 m pieces as
+  one chain and matches the relative tiles onto it with the approach roads' matcher (same carriageway, staying on
+  one tile line); a closure is 0; a piece no tile line matches is left out. Tiles are fetched once per run and
+  shared by the approach roads and the route map. `rel` is not in BigQuery, so the writer reads the last file back
+  and keeps each older reading's `rel` by minute (`relOf`); a failed read only loses those.
+- Relative tiles whose levels are not shares (any over 1.5) are refused (`checkRelative`, logged): no `relative`,
+  no `rel`, and LinkPulse uses km/h as before. A failed relative tile is left out like an absolute one.
+- Tuas (tile 1613/1016) is not fetched: its colours stay on km/h, mapped onto the same four colours.
+
+LinkPulse's thresholds on the share (green at 0.75 and over, orange 0.5, red 0.25, dark red under) are a starting
+guess: Google does not publish its own. Compare the map with Google Maps at a few busy times and tune
+`hosting/linkpulse/js/config.js` `FLOW`.
+
 Known gap (1.12.0): the KJE stops about 1 km short of the BKE; its join onto the BKE is not found in the road graph
 yet, so that stretch is not drawn.
 
@@ -492,13 +513,14 @@ A failed tile is left out; no tile at all writes nothing (the site then hides th
 old). The step never fails the run, and runs beside the providers, not after them.
 
 **Budget.** Flow tiles are a separate TomTom product with their own free allowance (200,000 a month on TomTom's
-pricing page, 2026-12-11; the page does not say whether going over is blocked or billed). 2 tiles a run:
+pricing page, 2026-12-11; the page does not say whether going over is blocked or billed). 4 tiles a run since 1.20.0
+(2 absolute, 2 relative):
 
 | Runs every | Tiles a month (31 days) | Share of 200,000 |
 | --- | --- | --- |
-| 20 min | 4,464 | 2% |
-| 10 min | 8,928 | 4% |
-| 5 min | 17,856 | 9% |
+| 20 min | 8,928 | 4% |
+| 10 min | 17,856 | 9% |
+| 5 min | 35,712 | 18% |
 
 The Routing calls (4 a run) are unchanged. Tiles expire 60 s after TomTom serves them, so a run reads the
 current minute.
@@ -608,7 +630,7 @@ or the value on the service (`--update-env-vars` leaves variables it does not na
 | `TOMTOM_SNAPSHOT_OBJECT` | `traffic-24h-tomtom.json` (must differ from `SNAPSHOT_OBJECT`) |
 | `FETCH_INTERVAL_MIN` | `20` (should match the scheduler's tick, 10 or 20); `cloudbuild.yaml` sets `10` from 1.19.0 |
 | `GMAPS_EVERY_MIN` / `TOMTOM_EVERY_MIN` | `20` / `10`: each provider's cadence in minutes, a multiple of 10 that divides a day; never faster than the tick (Per-provider cadence, above) |
-| `APPROACHES_ENABLED` | `false`; with `TOMTOM_ENABLED`, fetches the approach roads' flow tiles (2 calls a run) |
+| `APPROACHES_ENABLED` | `false`; with `TOMTOM_ENABLED`, fetches the Woodlands flow tiles (4 calls a run: absolute and relative) for the approach roads and the route map's relative colours |
 | `APPROACHES_OBJECT` | `approaches-tomtom.json` (must differ from the other objects) |
 | `CAMERAS_ENABLED` | `false`; keeps the last hour of LTA camera frames for LinkPulse (Camera history, above) |
 | `CAMERA_COPY` | `false`; also copies each frame into the bucket under `cameras/` |

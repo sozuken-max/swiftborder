@@ -19,10 +19,11 @@
 //   - Display data derived from TomTom goes through this file, so every map, card or chart agrees.
 //   - The model's estimate is used as it is: it can be under TomTom's time (Google reads lower on a clear road).
 //     Do not smooth it or average it with the last one (tomtom_to_google.py "Do NOT": both made it worse).
-//   - Duration and speed change together: distance is fixed, so the extra time is drawn as slower road, and the
-//     stretches still add up to the calibrated total. Where it goes is placeExtra's rule below: a longer queue
-//     behind each checkpoint, not every road a little slower. Less time than TomTom's makes every stretch faster
-//     by the same factor.
+//   - Calibration changes the time a user sees, never the map's colours (since 1.20.0). A route-map reading keeps
+//     TomTom's stretches (`segs`) and queues as sent; only `sec` is calibrated. Until 1.19.0 the extra time was
+//     drawn into the stretches as a longer, slower queue behind each checkpoint (placeExtra), so the line's colour
+//     moved with the model and no longer matched the traffic layer users compare it with (Google Maps). The 24-hour
+//     series (calibratePoint) still scales its average speed with the time: it is a time chart, not a map colour.
 
 import { FEATURES, featureRow, formatMinute, parseMinute, predictRoute } from './gbm.js';
 
@@ -122,169 +123,13 @@ export function calibratedSec(routeId, sec, t, cal = null) {
 }
 
 const round2 = (v) => Math.round(v * 100) / 100;
-const round4 = (v) => Math.round(v * 10000) / 10000; // shares, as routemap.js (0.7 m on a 7 km route)
 
-// Where the extra time goes on the map (display rules, not measured; see docs/findings.md 14).
-//   slowKmh      a stretch under this is queue: the website's green line (hosting/routemap.js CFG.speedKmh.fast)
-//   minQueueSec  an approach road with less than this much time under slowKmh has no queue to grow
-//   queueKmh     the speed a grown queue is drawn at: TomTom's own queue speed on that road (its length over its
-//                time), kept within [min, max]
-//   checkpointMinKmh  the slowest a checkpoint is drawn (the website treats anything under 0.5 km/h as 0.5)
-//   lengthShare  of a road's extra time, the part that makes its queue longer; the rest makes the whole queue
-//                slower. 0.7 put the SG -> JB queue's tail where Google Maps' traffic layer ended it at about
-//                22:00 SGT on 2026-12-09 (about 1.5 km back from the checkpoint; all into length gave 1.9 km,
-//                0.6 gave 1.4). One view, read by eye: a display choice, not a fit.
-export const PLACEMENT = { slowKmh: 30, minQueueSec: 60, queueKmh: { min: 4, max: 15 }, checkpointMinKmh: 1, lengthShare: 0.7 };
-
-const secOf = (metres, kmh) => metres / (Math.max(kmh, 0.5) / 3.6);
-
-// Stretches with a boundary at share x (no-op if one is there).
-function splitAt(segs, x) {
-  const out = [];
-  for (const [a, b, kmh] of segs) {
-    if (x > a && x < b) out.push([a, x, kmh], [x, b, kmh]);
-    else out.push([a, b, kmh]);
-  }
-  return out;
-}
-
-// The calibrated time minus TomTom's, `extra` seconds, placed on `segs`. Negative `extra`: every stretch faster
-// by one factor. Otherwise (shares of `metres`), checkpoints at
-// `zones` ({ from, to } shares, in route order). The route keeps its length, so time can only be added as speed:
-//   1. Each road into a checkpoint with a queue (at least minQueueSec under slowKmh) takes a share of the extra
-//      time in proportion to its queue time. lengthShare of it grows the queue back from the checkpoint: stretch
-//      by stretch, walking away from the checkpoint, anything faster than the queue speed is set to it, until
-//      that part is used. The rest slows the whole queue, grown part included, evenly. So the extra time is both
-//      a longer queue and a slower one, as on Google's map. The road behind keeps TomTom's speed.
-//   2. What a road cannot hold (it is all queue back to the previous checkpoint or the route's start), and all
-//      of it when no road has a queue (e.g. at night), is time inside the checkpoints: booths TomTom has no road
-//      through. The checkpoint is drawn at one even speed, no slower than checkpointMinKmh.
-//   3. Anything still left (a queue past the route's start that the checkpoint cannot hold either) slows every
-//      queued stretch (under slowKmh) evenly; with none, or no checkpoints at all, the whole route.
-// The stretches always add up to TomTom's time plus `extra`, to rounding.
-export function placeExtra(segs, metres, extra, zones = []) {
-  if (extra < 0 && segs.length && metres > 0) {
-    // Less time than TomTom's: every stretch faster by the same factor, so they still add up.
-    const sec = segs.reduce((n, [a, b, kmh]) => n + secOf((b - a) * metres, kmh), 0);
-    if (!(sec + extra > 0)) return segs.map((s) => [...s]);
-    const f = sec / (sec + extra);
-    return segs.map(([a, b, kmh]) => [a, b, round2(kmh * f)]);
-  }
-  if (!(extra > 0) || !segs.length || !(metres > 0)) return segs.map((s) => [...s]);
-  const Z = [...zones].filter((z) => z.to > z.from).sort((a, b) => a.from - b.from);
-  let out = segs.map((s) => [...s]);
-  for (const z of Z) out = splitAt(splitAt(out, z.from), z.to);
-
-  // Approach roads and their queues.
-  const roads = Z.map((z, k) => {
-    const from = k ? Z[k - 1].to : 0;
-    let len = 0;
-    let sec = 0;
-    for (const [a, b, kmh] of out) {
-      const lo = Math.max(a, from);
-      const hi = Math.min(b, z.from);
-      if (hi <= lo || kmh >= PLACEMENT.slowKmh) continue;
-      len += (hi - lo) * metres;
-      sec += secOf((hi - lo) * metres, kmh);
-    }
-    return { from, to: z.from, zone: z, queueSec: sec, queueKmh: sec ? (len / sec) * 3.6 : null };
-  });
-  const queued = roads.filter((r) => r.queueSec >= PLACEMENT.minQueueSec);
-  const total = queued.reduce((n, r) => n + r.queueSec, 0);
-  const left = new Map(Z.map((z) => [z, 0]));
-  if (!queued.length) {
-    const zoneLen = Z.reduce((n, z) => n + (z.to - z.from), 0);
-    for (const z of Z) left.set(z, zoneLen ? (extra * (z.to - z.from)) / zoneLen : 0);
-  }
-
-  // 1. Grow each queue back from its checkpoint.
-  for (const r of queued) {
-    const share = (extra * r.queueSec) / total;
-    let budget = share * PLACEMENT.lengthShare;
-    const vq = Math.min(PLACEMENT.queueKmh.max, Math.max(PLACEMENT.queueKmh.min, r.queueKmh));
-    for (let i = out.length - 1; i >= 0 && budget > 0; i--) {
-      const [a, b, kmh] = out[i];
-      if (b > r.to || a < r.from || kmh <= vq) continue; // splits put every stretch inside or outside a road
-      const perShare = secOf(metres, vq) - secOf(metres, kmh); // extra seconds per share turned into queue
-      const whole = (b - a) * perShare;
-      if (whole <= budget) {
-        out[i] = [a, b, vq];
-        budget -= whole;
-      } else {
-        const cut = b - budget / perShare;
-        out.splice(i, 1, [a, cut, kmh], [cut, b, vq]);
-        budget = 0;
-      }
-    }
-    left.set(r.zone, left.get(r.zone) + budget);
-    // The rest of this road's share slows its whole queue (grown part included) evenly.
-    const slow = share * (1 - PLACEMENT.lengthShare);
-    const inQueue = ([a, b, kmh]) => a >= r.from && b <= r.to && kmh < PLACEMENT.slowKmh;
-    const qSec = out.filter(inQueue).reduce((n, [a, b, kmh]) => n + secOf((b - a) * metres, kmh), 0);
-    if (slow > 0 && qSec > 0) {
-      const f = qSec / (qSec + slow);
-      out = out.map((p) => (inQueue(p) ? [p[0], p[1], p[2] * f] : p));
-    }
-  }
-
-  // 2. Time inside the checkpoints: one even speed per checkpoint, no slower than checkpointMinKmh.
-  let rest = 0;
-  for (const [z, add] of left) {
-    if (!(add > 0)) continue;
-    const inside = out.filter(([a, b]) => a >= z.from && b <= z.to);
-    const len = inside.reduce((n, [a, b]) => n + (b - a) * metres, 0);
-    const sec = inside.reduce((n, [a, b, kmh]) => n + secOf((b - a) * metres, kmh), 0);
-    if (!len) { rest += add; continue; }
-    const maxSec = secOf(len, PLACEMENT.checkpointMinKmh);
-    const target = Math.min(sec + add, Math.max(sec, maxSec));
-    rest += sec + add - target;
-    if (target <= sec) continue;
-    const kmh = (len / target) * 3.6;
-    out = out.map(([a, b, v]) => (a >= z.from && b <= z.to ? [a, b, kmh] : [a, b, v]));
-  }
-
-  // 3. What is still left (or all of it with no checkpoints): the queues slow evenly, else the whole route.
-  if (rest > 0 || !Z.length) {
-    const add = Z.length ? rest : extra;
-    const end = Z.length ? Z[Z.length - 1].from : 1; // roads into checkpoints only, not the road after
-    const outside = (a, b) => b <= end && !Z.some((z) => a >= z.from && b <= z.to);
-    const pick = (q) => q
-      ? ([a, b, kmh]) => kmh < PLACEMENT.slowKmh && outside(a, b)
-      : () => true;
-    let sel = pick(true);
-    let sec = out.filter(sel).reduce((n, [a, b, kmh]) => n + secOf((b - a) * metres, kmh), 0);
-    if (!sec) {
-      sel = pick(false);
-      sec = out.reduce((n, [a, b, kmh]) => n + secOf((b - a) * metres, kmh), 0);
-    }
-    const f = sec / (sec + add);
-    out = out.map((p) => (sel(p) ? [p[0], p[1], p[2] * f] : p));
-  }
-
-  // Tidy: round, drop zero-length pieces, merge neighbours at the same speed.
-  const tidy = [];
-  for (const [a, b, kmh] of out) {
-    const s = [round4(a), round4(b), round2(kmh)];
-    if (s[1] <= s[0]) continue;
-    const prev = tidy[tidy.length - 1];
-    if (prev && prev[1] === s[0] && prev[2] === s[2]) prev[1] = s[1];
-    else tidy.push(s);
-  }
-  return tidy;
-}
-
-// A route-map reading (routemap.js compactReading) with its live time calibrated, the difference placed on its
-// stretches by placeExtra (checkpoints at `zones`), and TomTom's own time kept as sec_raw. Jams are TomTom's.
-export function calibrateReading(routeId, reading, zones = [], cal = null) {
+// A route-map reading (routemap.js compactReading) with its live time calibrated and TomTom's own time kept as
+// sec_raw. Everything else, stretches (`segs`), jams and queues, stays TomTom's: calibration changes the time, not
+// the colours.
+export function calibrateReading(routeId, reading, cal = null) {
   if (!reading) return reading;
-  const c = calibratedSec(routeId, reading.sec, reading.t, cal);
-  const extra = c != null && reading.sec != null ? c - reading.sec : 0;
-  return {
-    ...reading,
-    sec: c,
-    sec_raw: reading.sec ?? null,
-    segs: placeExtra(reading.segs || [], reading.distance_m, extra, zones),
-  };
+  return { ...reading, sec: calibratedSec(routeId, reading.sec, reading.t, cal), sec_raw: reading.sec ?? null };
 }
 
 // A 24-hour snapshot point [t, sec, speed_kmh] (a real reading) -> [t, sec, speed_kmh], sec and speed calibrated.

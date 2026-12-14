@@ -4,9 +4,12 @@
 // A vector flow tile (Traffic API v4, `tile/flow/{style}/{z}/{x}/{y}.pbf`) is a Mapbox Vector Tile with one
 // layer, "Traffic flow": every road TomTom covers in the tile, each direction of a two-way road as its own line
 // (`traffic_road_coverage` "one_side"), with `road_type`, `traffic_level` and, only when closed, `road_closure`.
-// In the `absolute` style traffic_level is km/h; the route feed's road speeds are km/h too, so both can share
-// LinkPulse's colour scale. Tiles are their own TomTom product with their own monthly allowance (200,000 free on
-// 2026-12-11), apart from the Routing calls (20,000) the routes use.
+// In the `absolute` style traffic_level is km/h. In the `relative` style it is the speed as a share of the road's
+// free-flow speed, 0 to 1: how traffic compares with normal, which is what Google Maps' traffic colours show
+// (green, orange, red, dark red). Since 1.20.0 LinkPulse colours the Woodlands roads by the relative share, so they
+// read like the map users compare them with; km/h stays in the file. Tiles are their own TomTom product with their
+// own monthly allowance (200,000 free on 2026-12-11), apart from the Routing calls (20,000) the routes use: 4 tiles
+// a run (2 per style) every 10 minutes is about 17,300 a month.
 
 export const FLOW_TILE_URL = 'https://api.tomtom.com/traffic/map/4/tile/flow';
 
@@ -15,11 +18,26 @@ export const FLOW_TILE_URL = 'https://api.tomtom.com/traffic/map/4/tile/flow';
 // zoom from 0 to 10 has a tile edge at latitude 1.4061, between the KJE junction and Mandai Road; zoom 12 needs 2
 // too, zoom 13 6. One zoom 9 tile holds the area but lost the KJE and most of the BKE on 2026-12-12 (one tile unit
 // is about 19 m, the gap between carriageways). Zoom 11 and 13 agreed at 107 of 130 points on 2026-12-11.
+// The Woodlands routes lie inside the same two tiles, so one fetch per style serves both. Tuas (1613/1016) is not
+// fetched: its colours stay on km/h.
 export const APPROACH_TILES = {
   style: 'absolute',
+  styles: ['absolute', 'relative'],
   zoom: 11,
   xy: [[1614, 1015], [1614, 1016]],
 };
+
+// A relative traffic_level as a share, 2 decimals, within 0-1.
+export const relativeLevel = (v) => Math.round(Math.min(1, Math.max(0, v)) * 100) / 100;
+
+// Relative tiles whose levels are not shares (any over 1.5) are refused rather than drawn wrong: the website then
+// falls back to the km/h colours. Returns an error string, or null when the features look like shares.
+export function checkRelative(features) {
+  let max = -Infinity;
+  for (const f of features) if (typeof f.props.traffic_level === 'number') max = Math.max(max, f.props.traffic_level);
+  if (max === -Infinity) return 'relative tiles have no traffic_level';
+  return max > 1.5 ? `relative traffic_level up to ${max}, not a share of free flow` : null;
+}
 
 export function flowTileUrl(style, z, x, y, key) {
   return `${FLOW_TILE_URL}/${style}/${z}/${x}/${y}.pbf?key=${encodeURIComponent(key)}`;
@@ -207,8 +225,9 @@ function segDist(p, a, b) {
 // moving to a tile line that connects to it (ends within `joinM`) costs a little, jumping to an unconnected one
 // costs a lot. So a chain follows one TomTom line along its road and does not borrow a parallel slip road's or a
 // nearby road's speed for one section. A section matched to none gets no speed (LinkPulse's base layer shows).
-// Returns [[section id, km/h, closed 0/1], ...].
-export function approachSpeeds(features, shapes, { maxM = 35, maxDeg = 45, joinM = 20, sigmaM = 10, lat0 = 1.4 } = {}) {
+// Returns [[section id, level, closed 0/1], ...]: the tile's traffic_level through `level` (km/h, rounded, for the
+// absolute style; relativeLevel for the relative one).
+export function approachSpeeds(features, shapes, { maxM = 35, maxDeg = 45, joinM = 20, sigmaM = 10, lat0 = 1.4, level = Math.round } = {}) {
   const cell = 0.005;
   const grid = new Map();
   const ends = [];
@@ -304,7 +323,7 @@ export function approachSpeeds(features, shapes, { maxM = 35, maxDeg = 45, joinM
     let si = prevCost.indexOf(Math.min(...prevCost));
     for (let k = count - 1; k >= 0; k--) {
       const s = states[k][si];
-      if (s) out.push([first + k, Math.round(s.kmh), s.closed ? 1 : 0]);
+      if (s) out.push([first + k, level(s.kmh), s.closed ? 1 : 0]);
       si = back[k][si];
     }
   }
@@ -313,13 +332,76 @@ export function approachSpeeds(features, shapes, { maxM = 35, maxDeg = 45, joinM
 
 // The approaches feed LinkPulse reads (`approaches-tomtom.json`): speeds only. `shapes` names the approach-roads.json
 // version they belong to; LinkPulse draws them on its copy of that file and shows nothing if the versions differ.
-export function buildApproaches({ speeds, shapesVersion, updatedAtSgt, tilesOk, tilesAsked }) {
+// `relative` (1.20.0) is the same sections' share of free flow, [[section id, share, closed]], present only when
+// the relative tiles came back; LinkPulse colours by it and falls back to `speeds`.
+export function buildApproaches({ speeds, relative = null, shapesVersion, updatedAtSgt, tilesOk, tilesAsked, relativeOk = 0 }) {
   return {
     updated_at_sgt: updatedAtSgt,
     unit: 'km/h',
     direction: 'SG_TO_MY',
-    tiles: { style: APPROACH_TILES.style, zoom: APPROACH_TILES.zoom, ok: tilesOk, asked: tilesAsked },
+    tiles: { style: APPROACH_TILES.style, zoom: APPROACH_TILES.zoom, ok: tilesOk, asked: tilesAsked, relative_ok: relativeOk },
     shapes: shapesVersion,
     speeds,
+    ...(relative ? { relative_unit: 'share of free-flow speed (0-1)', relative } : {}),
   };
+}
+
+// ---- Relative levels along a route line ----
+
+const haversine = (a, b) => {
+  const rad = Math.PI / 180;
+  const h = Math.sin(((b[0] - a[0]) * rad) / 2) ** 2
+    + Math.cos(a[0] * rad) * Math.cos(b[0] * rad) * Math.sin(((b[1] - a[1]) * rad) / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+};
+const round4 = (v) => Math.round(v * 10000) / 10000;
+
+// The route's own line ([lat, lng] in travel order) cut into pieces of at most `stepM`, as one chain in
+// approach-roads.json's shape, with each piece's start and end as shares of the line (routemap.js's shares:
+// straight lines between points, haversine).
+export function routeSections(line, stepM = 50) {
+  const cum = [0];
+  for (let i = 1; i < line.length; i++) cum.push(cum[i - 1] + haversine(line[i - 1], line[i]));
+  const total = cum.at(-1);
+  if (!(total > 0)) return { chains: [], sections: [], shares: [] };
+  const n = Math.max(1, Math.ceil(total / stepM));
+  const at = (d) => {
+    let i = 1;
+    while (i < line.length - 1 && cum[i] < d) i++;
+    const len = cum[i] - cum[i - 1] || 1;
+    const u = Math.min(1, Math.max(0, (d - cum[i - 1]) / len));
+    return { i, p: [line[i - 1][0] + u * (line[i][0] - line[i - 1][0]), line[i - 1][1] + u * (line[i][1] - line[i - 1][1])] };
+  };
+  const sections = [];
+  const shares = [];
+  for (let k = 0; k < n; k++) {
+    const d0 = (total * k) / n;
+    const d1 = (total * (k + 1)) / n;
+    const a = at(d0);
+    const b = at(d1);
+    const c = [a.p];
+    for (let i = a.i; i < b.i; i++) if (cum[i] > d0 && cum[i] < d1) c.push(line[i]);
+    c.push(b.p);
+    sections.push([0, c]); // [road index, line], as approach-roads.json
+    shares.push([d0 / total, d1 / total]);
+  }
+  return { chains: [[0, n]], sections, shares };
+}
+
+// Relative flow along a route line: the relative tiles matched onto the line's own pieces (approachSpeeds, so the
+// same carriageway and the same continuity rule as the approach roads), as [[from_share, to_share, share]] runs, a
+// closure as 0. Pieces no tile line matches (inside a checkpoint, say) are left out: the website draws them from
+// the reading's km/h.
+export function routeLevels(features, line, { stepM = 50, ...opts } = {}) {
+  const net = routeSections(line, stepM);
+  if (!net.sections.length) return [];
+  const out = [];
+  for (const [k, v, closed] of approachSpeeds(features, net, { ...opts, level: relativeLevel })) {
+    const [a, b] = net.shares[k];
+    const share = closed ? 0 : v;
+    const prev = out.at(-1);
+    if (prev && prev[2] === share && Math.abs(prev[1] - a) < 1e-9) prev[1] = b;
+    else out.push([a, b, share]);
+  }
+  return out.map(([a, b, v]) => [round4(a), round4(b), v]);
 }
