@@ -14,12 +14,15 @@
 //             relative flow tiles of the same run (flowtiles.js routeLevels): what the website colours by, as
 //             Google Maps does. Not in BigQuery, so an older reading keeps the rel it was given when it was the
 //             newest (`prevRel`, read back from the last file); a reading without one is coloured by km/h.
+//             1.21.0: each run also has the piece's km/h from the same run's absolute tiles and TomTom's road type
+//             (an index into `reading_format.road_types`), which LinkPulse's colour rules use (config.js TRAFFIC);
+//             a run from before 1.21.0 has only the first three values.
 // Positions are shares of the route (0 at the start, 1 at the end), not metres or point indexes: TomTom's line
 // changes a little between replies (125-200 points, a few metres), and a share puts every reading on the
 // newest line without matching points.
 
 import { calibrateReading, calibrationInfo } from './calibration.js';
-import { routeLevels } from './flowtiles.js';
+import { ROAD_TYPES, routeLevels } from './flowtiles.js';
 
 const R_EARTH_M = 6371000;
 const MAX_HOURS = 24;
@@ -274,7 +277,8 @@ export function relOf(previous) {
   return out;
 }
 
-// `rel`: { t, features } — this run's minute and its decoded relative flow tiles, or null. `prevRel`: relOf(last
+// `rel`: { t, features, abs } — this run's minute, its decoded relative flow tiles and its absolute (km/h) tiles (abs
+// may be null), or null. `prevRel`: relOf(last
 // file).
 export function buildRouteMap({ rows, routes, hours, updatedAtSgt, calibrator = null, rel = null, prevRel = {} }) {
   const out = {};
@@ -333,7 +337,7 @@ export function buildRouteMap({ rows, routes, hours, updatedAtSgt, calibrator = 
     const newest = route.readings.at(-1);
     const pts = newestLine[id];
     if (rel?.features?.length && newest && newest.t === rel.t && pts) {
-      const levels = routeLevels(rel.features, pts.map((p) => [p.lat, p.lng]), { zones: route.zones });
+      const levels = routeLevels(rel.features, pts.map((p) => [p.lat, p.lng]), { zones: route.zones, abs: rel.abs });
       if (levels.length) newest.rel = levels;
     }
   }
@@ -348,7 +352,8 @@ export function buildRouteMap({ rows, routes, hours, updatedAtSgt, calibrator = 
       jams: ['from_share', 'to_share', 'delay_sec', 'speed_kmh', 'magnitude'],
       queues: { cp: 'checkpoint name', from: 'tail share', to: 'front share', back: 'tail at its leg start' },
       slow: ['from_share', 'to_share'],
-      rel: ['from_share', 'to_share', 'share_of_free_flow'],
+      rel: ['from_share', 'to_share', 'share_of_free_flow', 'kmh', 'road_type'],
+      road_types: ROAD_TYPES,
     },
     queue_rule: QUEUE_RULE,
     routes: out,

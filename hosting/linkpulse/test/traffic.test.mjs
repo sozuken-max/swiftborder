@@ -1,0 +1,73 @@
+// LinkPulse's traffic colour rules (js/traffic.js, config.js TRAFFIC), on the V1 proposal's own examples and the
+// Woodlands readings of 14 Dec 2026. Run: node --test hosting/linkpulse/test/*.test.mjs
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { scoreOf, heldScore, classOf, scoreColor } from '../js/traffic.js';
+import { TRAFFIC } from '../js/config.js';
+
+const name = (s) => (s == null ? 'unknown' : TRAFFIC.names[s]);
+const score = (input) => name(scoreOf(input));
+
+test('motorway and border road: the worse of share of normal (A) and km/h (B)', () => {
+  assert.equal(score({ share: 0.9, kmh: 90, cls: 'motorway' }), 'green');
+  assert.equal(score({ share: 0.9, kmh: 50, cls: 'motorway' }), 'yellow'); // B: 45-65
+  assert.equal(score({ share: 0.5, kmh: 70, cls: 'motorway' }), 'orange'); // A: 40-60%
+  assert.equal(score({ share: 0.9, kmh: 11, cls: 'border_road' }), 'red'); // B: 5-12
+  assert.equal(score({ share: 0.9, kmh: 4, cls: 'border_road' }), 'dark_red');
+  // The Causeway's last 488 m To Singapore, 17:22: TomTom 75% of a 27 km/h normal, 20 km/h. Green by share alone.
+  assert.equal(score({ share: 0.75, kmh: 20, cls: 'border_road' }), 'yellow');
+  assert.equal(score({ share: 0.07, kmh: 5, cls: 'border_road' }), 'dark_red');
+});
+
+test('immigration: time against normal time, never green', () => {
+  // The proposal's example, a 2-minute normal: 2 min yellow, 3 orange, 4 red, 6 dark red.
+  for (const [min, want] of [[2, 'yellow'], [3, 'orange'], [4, 'red'], [6, 'dark_red']]) {
+    assert.equal(score({ share: 2 / min, kmh: 5, cls: 'immigration' }), want, `${min} min`);
+  }
+  assert.equal(score({ share: 1, kmh: 30, cls: 'immigration' }), 'yellow');
+  assert.equal(score({ share: 0, kmh: 0, cls: 'immigration' }), 'dark_red');
+  // No share: the fallback normal speed (10 km/h) against km/h; 5 km/h is twice the time.
+  assert.equal(score({ share: null, kmh: 5, cls: 'immigration' }), 'red');
+  // A fixed normal speed for every checkpoint, when set, wins over the share.
+  assert.equal(name(scoreOf({ share: 1, kmh: 3, cls: 'immigration' }, 0, { ...TRAFFIC, immigration: { ...TRAFFIC.immigration, normalKmh: 9 } })), 'dark_red');
+});
+
+test('missing or invalid data is unknown (grey), never green', () => {
+  assert.equal(score({ share: null, kmh: null, cls: 'border_road' }), 'unknown');
+  assert.equal(score({ share: 7, kmh: null, cls: 'border_road' }), 'unknown');
+  assert.equal(score({ share: 0.9, kmh: 90, cls: 'no_such_class' }), 'unknown');
+  assert.equal(scoreColor(null), TRAFFIC.unknown);
+  // No share but km/h: B alone, unless requireShare.
+  assert.equal(score({ share: null, kmh: 40, cls: 'border_road' }), 'green');
+  assert.equal(name(scoreOf({ share: null, kmh: 40, cls: 'border_road' }, 0, { ...TRAFFIC, requireShare: true })), 'unknown');
+  assert.equal(score({ share: 0.9, kmh: 90, cls: 'motorway', closed: true }), 'dark_red');
+});
+
+test('hysteresis: a value within the margin of the threshold it crossed keeps the colour before', () => {
+  assert.equal(name(heldScore({ share: 0.79, kmh: 90, cls: 'motorway' }, 0)), 'green');
+  assert.equal(name(heldScore({ share: 0.76, kmh: 90, cls: 'motorway' }, 0)), 'yellow');
+  assert.equal(name(heldScore({ share: 0.81, kmh: 90, cls: 'motorway' }, 1)), 'yellow');
+  assert.equal(name(heldScore({ share: 0.5, kmh: 90, cls: 'motorway' }, 0)), 'orange');
+  assert.equal(name(heldScore({ share: 0.79, kmh: 90, cls: 'motorway' }, null)), 'yellow');
+  const off = { ...TRAFFIC, hysteresis: { ...TRAFFIC.hysteresis, share: 0, kmh: 0 } };
+  assert.equal(name(heldScore({ share: 0.79, kmh: 90, cls: 'motorway' }, 0, off)), 'yellow');
+});
+
+test('classes: checkpoint first, then route overrides, road names, road types, default', () => {
+  assert.equal(classOf({ roadType: 'Motorway' }), 'motorway');
+  assert.equal(classOf({ roadType: 'International road' }), 'border_road');
+  assert.equal(classOf({ inCheckpoint: true, roadType: 'Motorway' }), 'immigration');
+  const cfg = { ...TRAFFIC, classes: { ...TRAFFIC.classes, routes: { r: [{ fromM: 0, toM: 500, cls: 'motorway' }] }, roadNames: { 'MANDAI ROAD': 'motorway' } } };
+  assert.equal(classOf({ routeId: 'r', m: 100 }, cfg), 'motorway');
+  assert.equal(classOf({ routeId: 'r', m: 600 }, cfg), 'border_road');
+  assert.equal(classOf({ roadName: 'MANDAI ROAD' }, cfg), 'motorway');
+});
+
+test('config: five colours, thresholds best first', () => {
+  assert.equal(TRAFFIC.colors.length, 5);
+  assert.equal(TRAFFIC.names.length, 5);
+  const desc = (xs) => xs.every((x, i) => !i || x < xs[i - 1]);
+  assert.ok(desc(TRAFFIC.relative));
+  for (const xs of Object.values(TRAFFIC.absolute)) assert.ok(desc(xs) && xs.length === 4);
+  assert.ok(TRAFFIC.immigration.timeRatio.every((x, i, a) => !i || x > a[i - 1]));
+});

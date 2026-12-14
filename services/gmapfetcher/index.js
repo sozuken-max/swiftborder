@@ -10,7 +10,7 @@ import { buildRouteMap, parseHours, relOf } from './routemap.js';
 import { CALIBRATION_COLUMNS, annotateRows, calibrationInfo, calibratePoint, makeCalibrator } from './calibration.js';
 import { makeModelLoader, parseModel } from './modelsource.js';
 import { readFileSync } from 'node:fs';
-import { APPROACH_TILES, approachSpeeds, buildApproaches, checkRelative, decodeTile, flowTileUrl, networkLevels, relativeLevel } from './flowtiles.js';
+import { APPROACH_TILES, approachSpeeds, buildApproaches, checkRelative, decodeTile, flowTileUrl, networkLevels, previousApproaches, relativeLevel } from './flowtiles.js';
 import { parseIds, parseMinutes } from './cameras.js';
 import { runCameraHistory } from './camerarun.js';
 import { buildDayHistory, historySources, parseWeeks, windowStart } from './dayhistory.js';
@@ -305,9 +305,10 @@ async function writeSnapshot(observedAt, routes, table, snapshotObject, calibrat
 
 // Query the last `hours` of TomTom readings with their route shape, progress and traffic, and overwrite the
 // website's route-map JSON (routemap.js). Only real readings: OK, shape stored as sent, not carried forward.
-// `relTiles`: this run's relative flow tiles (fetchFlowTiles), or null. With them, the last file is read back first
-// so older readings keep their relative colours (routemap.js relOf); a failed read only loses those.
-async function writeRouteMap(observedAt, routes, table, object, hours, calibrator = null, relTiles = null) {
+// `flowTiles`: this run's flow tiles (fetchFlowTiles, both styles), or null. With them, the last file is read back
+// first so older readings keep their relative colours (routemap.js relOf); a failed read only loses those. The
+// relative tiles give the newest reading its `rel`; the absolute ones its km/h along the same pieces (1.21.0).
+async function writeRouteMap(observedAt, routes, table, object, hours, calibrator = null, flowTiles = null) {
   const query = `
     SELECT
       FORMAT_DATETIME('%Y-%m-%dT%H:%M', observed_at_sgt) AS t,
@@ -332,9 +333,11 @@ async function writeRouteMap(observedAt, routes, table, object, hours, calibrato
   const file = storage.bucket(SNAPSHOT_BUCKET).file(object);
   let prevRel = {};
   let rel = null;
-  if (relTiles) {
-    const tiles = await relTiles;
-    if (tiles?.features?.length && !tiles.refused) rel = { t: toSgtParts(observedAt).datetime.slice(0, 16), features: tiles.features };
+  if (flowTiles) {
+    const { relative, absolute } = (await flowTiles) || {};
+    if (relative?.features?.length && !relative.refused) {
+      rel = { t: toSgtParts(observedAt).datetime.slice(0, 16), features: relative.features, abs: absolute?.features?.length ? absolute.features : null };
+    }
     // Read back even when this run's relative tiles failed: older readings keep theirs, the newest falls back to km/h.
     try {
       const [buf] = await file.download();
@@ -469,8 +472,7 @@ async function runProvider(p, observedAt, flowTiles = null) {
   let routeMapError = null;
   if (p.routeMapObject) {
     try {
-      const relTiles = flowTiles ? flowTiles.then((t) => t.relative) : null;
-      routeMapReadings = await writeRouteMap(observedAt, p.routes, p.table, p.routeMapObject, ROUTE_MAP_HOURS, calibrator, relTiles);
+      routeMapReadings = await writeRouteMap(observedAt, p.routes, p.table, p.routeMapObject, ROUTE_MAP_HOURS, calibrator, flowTiles);
     } catch (err) {
       routeMapError = String(err?.message || err).slice(0, 500);
       console.error(`[${p.name}] Route map write failed:`, routeMapError);
@@ -539,7 +541,8 @@ async function fetchFlowTiles() {
 // LinkPulse's approach roads: the flow tiles' levels given to approach-roads.json and written as APPROACHES_OBJECT,
 // km/h as `speeds` and, when the relative tiles came back, the share of free flow as `relative`. Never throws: the
 // approaches are a picture beside the routes, not data the forecast uses, so a failure is logged and the run goes
-// on. No absolute tile at all writes nothing, so the site keeps the last good file (it shows its age).
+// on. No absolute tile at all writes nothing, so the site keeps the last good file (it shows its age). The last file
+// is read back first for `previous` (1.21.0, LinkPulse's colour hold); a failed read only leaves it out.
 async function runApproaches(observedAt, flowTiles) {
   const { absolute, relative } = await flowTiles;
   const errors = [...absolute.errors, ...relative.errors];
@@ -552,7 +555,16 @@ async function runApproaches(observedAt, flowTiles) {
     const my = { checkpointIds: ROUTE_ROADS_MY.checkpoint_sections || [] };
     const mySpeeds = networkLevels(absolute.features, ROUTE_ROADS_MY, my);
     const myRel = relOk ? networkLevels(relative.features, ROUTE_ROADS_MY, { ...my, level: relativeLevel }) : null;
+    const file = storage.bucket(SNAPSHOT_BUCKET).file(APPROACHES_OBJECT);
+    let previous = null;
+    try {
+      const [buf] = await file.download();
+      previous = previousApproaches(JSON.parse(buf.toString('utf8')));
+    } catch (err) {
+      console.warn(`[approaches] last file not read, no previous run: ${String(err?.message || err).slice(0, 200)}`);
+    }
     const payload = buildApproaches({
+      previous,
       directions: { MY_TO_SG: { shapes: ROUTE_ROADS_MY.version, speeds: mySpeeds, ...(myRel ? { relative: myRel } : {}) } },
       speeds,
       relative: rel,
@@ -562,13 +574,10 @@ async function runApproaches(observedAt, flowTiles) {
       tilesAsked: absolute.asked,
       relativeOk: counts.relative_ok,
     });
-    await storage
-      .bucket(SNAPSHOT_BUCKET)
-      .file(APPROACHES_OBJECT)
-      .save(JSON.stringify(payload), {
-        contentType: 'application/json',
-        metadata: { cacheControl: 'public, max-age=300' },
-      });
+    await file.save(JSON.stringify(payload), {
+      contentType: 'application/json',
+      metadata: { cacheControl: 'public, max-age=300' },
+    });
     return {
       ...counts, sections: speeds.length, relative_sections: rel ? rel.length : 0, of: APPROACH_ROADS.sections.length,
       my_sections: mySpeeds.length, my_relative_sections: myRel ? myRel.length : 0, my_of: ROUTE_ROADS_MY.sections.length, errors,

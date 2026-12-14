@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { APPROACH_TILES, CHECKPOINT_MATCH, approachSpeeds, buildApproaches, checkRelative, decodeTile, flowTileUrl, networkLevels, relativeLevel, routeLevels, routeSections } from '../flowtiles.js';
+import { APPROACH_TILES, CHECKPOINT_MATCH, ROAD_TYPES, approachSpeeds, buildApproaches, checkRelative, decodeTile, flowTileUrl, networkLevels, previousApproaches, relativeLevel, roadTypeCode, routeLevels, routeSections } from '../flowtiles.js';
 
 // A minimal vector tile encoder, enough to build test tiles by hand.
 const varint = (n) => { const o = []; while (n >= 128) { o.push((n % 128) | 128); n = Math.floor(n / 128); } o.push(n); return o; };
@@ -66,7 +66,16 @@ test('approachSpeeds gives each section the speed of the tile line along it, nev
     tline(103.77005, 1.3995, 1.4035, 25), // ~6 m off, northbound
     tline(103.77002, 1.4035, 1.3995, 80), // closer but southbound (the other carriageway): never used
   ], shapes);
-  assert.deepEqual(out, [[0, 25, 0], [1, 25, 0], [2, 25, 0]]);
+  assert.deepEqual(out, [[0, 25, 0, null], [1, 25, 0, null], [2, 25, 0, null]]);
+  // The matched line's road type rides along as its ROAD_TYPES index (1.21.0).
+  const typed = approachSpeeds([{ ...tline(103.77005, 1.3995, 1.4035, 25), props: { traffic_level: 25, road_type: 'Motorway' } }], shapes);
+  assert.deepEqual(typed.map((s) => s[3]), [0, 0, 0]);
+});
+
+test('ROAD_TYPES: indexes stay put; an unknown type is null', () => {
+  assert.deepEqual(ROAD_TYPES.slice(0, 6), ['Motorway', 'International road', 'Major road', 'Secondary road', 'Connecting road', 'Major local road']);
+  assert.equal(roadTypeCode('International road'), 1);
+  assert.equal(roadTypeCode('Hovercraft lane'), null);
 });
 
 test('approachSpeeds stays on one tile line rather than hop to an unconnected one for a section', () => {
@@ -83,7 +92,7 @@ test('approachSpeeds leaves out sections with no tile line near them', () => {
 
 test('buildApproaches sends speeds, and relative shares when there are any, tied to the shapes version', () => {
   const p = buildApproaches({ speeds: [[0, 40, 0]], shapesVersion: 'abc', updatedAtSgt: '2026-12-12T10:00', tilesOk: 2, tilesAsked: 2 });
-  assert.deepEqual(p, { updated_at_sgt: '2026-12-12T10:00', unit: 'km/h', direction: 'SG_TO_MY', tiles: { style: 'absolute', zoom: 11, ok: 2, asked: 2, relative_ok: 0 }, shapes: 'abc', speeds: [[0, 40, 0]] });
+  assert.deepEqual(p, { updated_at_sgt: '2026-12-12T10:00', unit: 'km/h', direction: 'SG_TO_MY', tiles: { style: 'absolute', zoom: 11, ok: 2, asked: 2, relative_ok: 0 }, shapes: 'abc', road_types: ROAD_TYPES, speeds: [[0, 40, 0]] });
   const r = buildApproaches({ speeds: [[0, 40, 0]], relative: [[0, 0.6, 0]], shapesVersion: 'abc', updatedAtSgt: 'x', tilesOk: 2, tilesAsked: 2, relativeOk: 2 });
   assert.equal(r.tiles.relative_ok, 2);
   assert.deepEqual(r.relative, [[0, 0.6, 0]]);
@@ -133,7 +142,21 @@ test('routeLevels: the relative tile along the route in runs; other carriageway 
   assert.ok(b[1] > 0.69 && b[1] < 0.75, `the slow run ends where its tile line does: ${b[1]}`);
   // A closure is 0, whatever its level.
   const closed = routeLevels([{ props: { traffic_level: 0.5, road_closure: true }, c: [[1.3995, 103.77005], [1.4105, 103.77005]] }], routeLine);
-  assert.deepEqual(closed, [[0, 1, 0]]);
+  assert.deepEqual(closed, [[0, 1, 0, 0, null]]);
+});
+
+test('routeLevels: km/h from the absolute tiles on the same pieces, and the road type, split the runs', () => {
+  const rel = [{ props: { traffic_level: 0.5, road_type: 'International road' }, c: [[1.3995, 103.77005], [1.4105, 103.77005]] }];
+  const abs = [
+    { props: { traffic_level: 40, road_type: 'International road' }, c: [[1.3995, 103.77005], [1.4052, 103.77005]] },
+    { props: { traffic_level: 15, road_type: 'International road' }, c: [[1.4052, 103.77005], [1.4105, 103.77005]] },
+  ];
+  const out = routeLevels(rel, routeLine, { abs });
+  assert.equal(out.length, 2);
+  assert.deepEqual(out.map((r) => r.slice(2)), [[0.5, 40, 1], [0.5, 15, 1]]);
+  assert.equal(out[0][1], out[1][0]);
+  // Without absolute tiles: km/h null, one run.
+  assert.deepEqual(routeLevels(rel, routeLine).map((r) => r.slice(2)), [[0.5, null, 1]]);
 });
 
 test('approach-roads.json: chains of sections inside the two tiles, the same file LinkPulse draws', async () => {
@@ -194,7 +217,7 @@ test('networkLevels: the checkpoint pass fills only the listed sections, from th
     { props: { traffic_level: 99, road_type: 'Connecting road' }, c: [[1.3995, 103.76965], [1.4035, 103.76965]] },     // ~39 m west
   ];
   assert.deepEqual(approachSpeeds(far, shapes), []);
-  assert.deepEqual(networkLevels(far, shapes, { checkpointIds: [1] }), [[1, 33, 0]]);
+  assert.deepEqual(networkLevels(far, shapes, { checkpointIds: [1] }), [[1, 33, 0, 1]]);
   assert.deepEqual(networkLevels(far, shapes), []);
 });
 
@@ -203,4 +226,20 @@ test('buildApproaches: other directions ride along under `directions`', () => {
   assert.equal(p.direction, 'SG_TO_MY');
   assert.deepEqual(p.directions.MY_TO_SG, { shapes: 'b', speeds: [[0, 5, 0]], relative: [[0, 0.1, 0]] });
   assert.equal(buildApproaches({ speeds: [], shapesVersion: 'a', updatedAtSgt: 'x', tilesOk: 2, tilesAsked: 2 }).directions, undefined);
+});
+
+test('previousApproaches: the last file\'s rows, one run back, for the next file\'s `previous`', () => {
+  const last = buildApproaches({
+    speeds: [[0, 40, 0, 0]], relative: [[0, 0.5, 0, 0]], shapesVersion: 'a', updatedAtSgt: '2026-12-14T18:20', tilesOk: 2, tilesAsked: 2,
+    directions: { MY_TO_SG: { shapes: 'b', speeds: [[0, 5, 0, 1]] } }, previous: { updated_at_sgt: 'older', shapes: 'a', speeds: [] },
+  });
+  const prev = previousApproaches(last);
+  assert.deepEqual(prev, {
+    updated_at_sgt: '2026-12-14T18:20', shapes: 'a', speeds: [[0, 40, 0, 0]], relative: [[0, 0.5, 0, 0]],
+    directions: { MY_TO_SG: { shapes: 'b', speeds: [[0, 5, 0, 1]] } },
+  });
+  const next = buildApproaches({ speeds: [], shapesVersion: 'a', updatedAtSgt: 'x', tilesOk: 2, tilesAsked: 2, previous: prev });
+  assert.equal(next.previous.previous, undefined);
+  assert.equal(previousApproaches(null), null);
+  assert.equal(previousApproaches({ updated_at_sgt: 'x' }), null);
 });

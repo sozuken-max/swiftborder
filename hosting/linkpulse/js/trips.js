@@ -4,8 +4,8 @@
 // reading GPS, and the history is sample data plus any preview trips saved on this
 // device (localStorage). Nothing is sent anywhere.
 import { DIRS, CROSSINGS } from './config.js';
-import { crossing, recommend, routeGeometry, flowRuns } from './data.js';
-import { esc, fmtDur, clock, dateLabel, sgtHour, level, store, clamp, flowColor, slice } from './util.js';
+import { crossing, recommend, routeGeometry, trafficRuns } from './data.js';
+import { esc, fmtDur, clock, dateLabel, sgtHour, level, store, clamp, slice } from './util.js';
 import { icon, openSheet, closeSheet, toast } from './ui.js';
 
 const TRIPS_KEY = 'lp.trips';
@@ -169,7 +169,7 @@ function finish(save) {
     ctxRef.rerender();
 }
 
-// The route drawn small, in the latest traffic colours (data.js flowRuns, as the map), with the traveller's dot.
+// The route drawn small, in the latest traffic colours (data.js trafficRuns, as the map), with the traveller's dot.
 function routeSvg(g, share) {
     const W = 400, H = 170, pad = 22;
     if (!g) return `<svg viewBox="0 0 ${W} ${H}"></svg>`;
@@ -182,7 +182,7 @@ function routeSvg(g, share) {
     const path = (pts) => pts.map((p, i) => `${i ? 'L' : 'M'}${P(p)[0].toFixed(1)},${P(p)[1].toFixed(1)}`).join('');
     let out = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">`;
     out += `<path d="${path(g.shape)}" fill="none" stroke="#fff" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>`;
-    for (const [from, to, color] of g.latest ? flowRuns(g.latest, g.zones, flowColor) : []) {
+    for (const [from, to, color] of trafficRuns(g)) {
         if (to - from <= 0) continue;
         out += `<path d="${path(slice(g.pm, from, to))}" fill="none" stroke="${color}" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" opacity="${share == null ? 0.9 : 0.55}"/>`;
     }

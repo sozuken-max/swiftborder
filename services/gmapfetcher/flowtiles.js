@@ -39,6 +39,17 @@ export function checkRelative(features) {
   return max > 1.5 ? `relative traffic_level up to ${max}, not a share of free flow` : null;
 }
 
+// TomTom's road_type values, by index: the feeds send a road's index here, not its name (1.21.0), so LinkPulse can
+// tell a motorway from the roads to the border (its colour rules differ by road class: config.js TRAFFIC.classes).
+// The first six are the ones in the Woodlands tiles on 14 Dec 2026; the rest are TomTom's other documented types.
+// Append only, never reorder: older readings keep their indexes. A type not listed is sent as null.
+export const ROAD_TYPES = ['Motorway', 'International road', 'Major road', 'Secondary road', 'Connecting road',
+  'Major local road', 'Local road', 'Minor local road', 'Non public road', 'Parking road'];
+export const roadTypeCode = (t) => {
+  const i = ROAD_TYPES.indexOf(t);
+  return i < 0 ? null : i;
+};
+
 export function flowTileUrl(style, z, x, y, key) {
   return `${FLOW_TILE_URL}/${style}/${z}/${x}/${y}.pbf?key=${encodeURIComponent(key)}`;
 }
@@ -225,8 +236,9 @@ function segDist(p, a, b) {
 // moving to a tile line that connects to it (ends within `joinM`) costs a little, jumping to an unconnected one
 // costs a lot. So a chain follows one TomTom line along its road and does not borrow a parallel slip road's or a
 // nearby road's speed for one section. A section matched to none gets no speed (LinkPulse's base layer shows).
-// Returns [[section id, level, closed 0/1], ...]: the tile's traffic_level through `level` (km/h, rounded, for the
-// absolute style; relativeLevel for the relative one).
+// Returns [[section id, level, closed 0/1, road type], ...]: the tile's traffic_level through `level` (km/h, rounded,
+// for the absolute style; relativeLevel for the relative one) and the matched line's road_type as a ROAD_TYPES index
+// (1.21.0; null for a type not listed).
 export function approachSpeeds(features, shapes, { maxM = 35, maxDeg = 45, joinM = 20, sigmaM = 10, lat0 = 1.4, level = Math.round } = {}) {
   const cell = 0.005;
   const grid = new Map();
@@ -323,7 +335,7 @@ export function approachSpeeds(features, shapes, { maxM = 35, maxDeg = 45, joinM
     let si = prevCost.indexOf(Math.min(...prevCost));
     for (let k = count - 1; k >= 0; k--) {
       const s = states[k][si];
-      if (s) out.push([first + k, level(s.kmh), s.closed ? 1 : 0]);
+      if (s) out.push([first + k, level(s.kmh), s.closed ? 1 : 0, roadTypeCode(features[s.fi].props.road_type)]);
       si = back[k][si];
     }
   }
@@ -337,17 +349,32 @@ export function approachSpeeds(features, shapes, { maxM = 35, maxDeg = 45, joinM
 // `directions` (1.20.0): other networks matched from the same tiles, by direction: { MY_TO_SG: { shapes, speeds,
 // relative } } for approach-roads-my.json (the To Singapore route's own roads). The top level stays To Johor, so an
 // older LinkPulse reads the file as before.
-export function buildApproaches({ speeds, relative = null, shapesVersion, updatedAtSgt, tilesOk, tilesAsked, relativeOk = 0, directions = null }) {
+// 1.21.0: every speeds and relative row has a 4th value, the matched line's road type (`road_types` names them), and
+// `previous` (previousApproaches) holds the last run's rows, so LinkPulse can hold a colour that only wavers at a
+// threshold between two runs (config.js TRAFFIC.hysteresis).
+export function buildApproaches({ speeds, relative = null, shapesVersion, updatedAtSgt, tilesOk, tilesAsked, relativeOk = 0, directions = null, previous = null }) {
   return {
     updated_at_sgt: updatedAtSgt,
     unit: 'km/h',
     direction: 'SG_TO_MY',
     tiles: { style: APPROACH_TILES.style, zoom: APPROACH_TILES.zoom, ok: tilesOk, asked: tilesAsked, relative_ok: relativeOk },
     shapes: shapesVersion,
+    road_types: ROAD_TYPES,
     speeds,
     ...(relative ? { relative_unit: 'share of free-flow speed (0-1)', relative } : {}),
     ...(directions ? { directions } : {}),
+    ...(previous ? { previous } : {}),
   };
+}
+
+// The rows of an earlier approaches file, for the next file's `previous`: its time, shapes, speeds and relative, per
+// direction, without its own `previous` (one run back only). null when the file has no speeds.
+export function previousApproaches(file) {
+  if (!file || !Array.isArray(file.speeds) || !file.updated_at_sgt) return null;
+  const rows = (d) => ({ shapes: d.shapes, speeds: d.speeds, ...(Array.isArray(d.relative) ? { relative: d.relative } : {}) });
+  const dirs = {};
+  for (const [k, d] of Object.entries(file.directions || {})) if (Array.isArray(d?.speeds)) dirs[k] = rows(d);
+  return { updated_at_sgt: file.updated_at_sgt, ...rows(file), ...(Object.keys(dirs).length ? { directions: dirs } : {}) };
 }
 
 // ---- Relative levels along a route line ----
@@ -402,28 +429,38 @@ export function routeSections(line, stepM = 50) {
 export const CHECKPOINT_MATCH = { maxM: 60, roadType: 'International road' };
 
 // Relative flow along a route line: the relative tiles matched onto the line's own pieces (approachSpeeds, so the
-// same carriageway and the same continuity rule as the approach roads), as [[from_share, to_share, share]] runs, a
-// closure as 0. `zones` (routemap.js: checkpoints as { from, to } shares of this line) get the second pass above.
-// Pieces still unmatched are left out: the website draws them from the reading's km/h.
-export function routeLevels(features, line, { stepM = 50, zones = [], ...opts } = {}) {
+// same carriageway and the same continuity rule as the approach roads), as [[from_share, to_share, share, kmh,
+// road type]] runs, a closure as share 0 and km/h 0. `abs` (1.21.0): this run's absolute (km/h) tiles, matched the
+// same way, for the piece's km/h (null without them or where they match nothing); road type is the relative line's
+// ROAD_TYPES index. `zones` (routemap.js: checkpoints as { from, to } shares of this line) get the second pass above.
+// Pieces the relative tiles leave out are left out: the website shows them as no data or, for a short gap, as the
+// piece before.
+export function routeLevels(features, line, { stepM = 50, zones = [], abs = null, ...opts } = {}) {
   const net = routeSections(line, stepM);
   if (!net.sections.length) return [];
   const inZone = net.shares.map(([a, b]) => zones.some((z) => (a + b) / 2 >= z.from && (a + b) / 2 <= z.to));
-  const got = new Map(networkLevels(features, net, { ...opts, level: relativeLevel, checkpointIds: inZone.flatMap((v, k) => (v ? [k] : [])) })
-    .map(([k, v, closed]) => [k, closed ? 0 : v]));
+  const checkpointIds = inZone.flatMap((v, k) => (v ? [k] : []));
+  const got = new Map(networkLevels(features, net, { ...opts, level: relativeLevel, checkpointIds })
+    .map(([k, v, closed, rt]) => [k, [closed ? 0 : v, closed ? 0 : null, rt ?? null]]));
+  if (abs?.length) {
+    for (const [k, v, closed] of networkLevels(abs, net, { ...opts, level: Math.round, checkpointIds })) {
+      const g = got.get(k);
+      if (g && g[1] == null) g[1] = closed ? 0 : v;
+    }
+  }
   const out = [];
   for (const k of [...got.keys()].sort((a, b) => a - b)) {
     const [a, b] = net.shares[k];
-    const share = got.get(k);
+    const v = got.get(k);
     const prev = out.at(-1);
-    if (prev && prev[2] === share && Math.abs(prev[1] - a) < 1e-9) prev[1] = b;
-    else out.push([a, b, share]);
+    if (prev && prev[2] === v[0] && prev[3] === v[1] && prev[4] === v[2] && Math.abs(prev[1] - a) < 1e-9) prev[1] = b;
+    else out.push([a, b, ...v]);
   }
-  return out.map(([a, b, v]) => [round4(a), round4(b), v]);
+  return out.map(([a, b, ...v]) => [round4(a), round4(b), ...v]);
 }
 
 // approachSpeeds, plus the checkpoint pass (CHECKPOINT_MATCH) for the sections in `checkpointIds` the first pass
-// left out. Same [[section id, level, closed 0/1]] as approachSpeeds. Used for the route line and for a road network
+// left out. Same [[section id, level, closed 0/1, road type]] as approachSpeeds. Used for the route line and for a road network
 // that runs through a checkpoint (approach-roads-my.json `checkpoint_sections`).
 export function networkLevels(features, shapes, { checkpointIds = [], ...opts } = {}) {
   const got = new Map(approachSpeeds(features, shapes, opts).map((s) => [s[0], s]));

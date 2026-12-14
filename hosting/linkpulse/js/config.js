@@ -180,24 +180,78 @@ export const COMPARE = {
 // Congestion level on whole minutes (classic site: <30 / 30-50 / >50).
 export const LEVEL = { warn: 30, danger: 50 };
 
-// Traffic colours, as Google Maps draws them: how traffic compares with normal on that road, fast to slow (green,
-// orange, red, dark red). `share` is the speed as a share of the road's free-flow speed, from the feeds' `rel`
-// (route) and `relative` (approach roads), on Woodlands. Where a feed has no share (Tuas, an older reading, a piece
-// of road the share does not cover) the colour comes from km/h on the same four colours (`kmh`: green from 30, the
-// queue rule's slow speed, so nothing counted as queue is green; dark red below 3, stopped). The share thresholds
-// are a starting point: Google does not publish its own, so compare with Google Maps at busy times and tune here.
-export const FLOW = [
-    { share: 0.75, kmh: 30, color: '#22c98a' },
-    { share: 0.5, kmh: 10, color: '#f5923e' },
-    { share: 0.25, kmh: 3, color: '#d01c36' },
-    { share: 0, kmh: 0, color: '#7a0a1c' },
-];
+// Traffic colours (V1 classification, 2026-12-14): what a driver would call the traffic on each piece of road, from
+// three inputs: the speed as a share of that piece's own normal (free-flow) speed, the speed in km/h, and the kind
+// of road. Every number here is a setting; traffic.js applies them and nothing else decides a colour.
+//
+//   A. relative: the share of normal speed (TomTom's free-flow speed for that piece, from the feeds' `rel` on the
+//      route and `relative` on the approach roads) gives a score, 0 green to 4 dark red;
+//   B. absolute: the km/h gives a second score by road class, so a slow road with a low normal speed is never
+//      green; a motorway or border road takes the worse of A and B;
+//   C. immigration (inside a checkpoint): the time through it against its normal time (normal speed / speed, which
+//      is 1 / share) decides alone, and never shows green, because clearing a checkpoint is slow even when clear.
+//
+// Where there is no share (Tuas, an older reading, a piece the tiles miss) B decides alone, on the route's km/h;
+// with no speed at all the piece is `unknown` (grey), never green.
+export const TRAFFIC = {
+    // By score, 0 to 4. Checked with the dataviz palette validator (light map): colour-blind separation of
+    // neighbours ΔE 14.2, normal vision 18.8.
+    colors: ['#1fb87e', '#f5cc3a', '#ee7d26', '#d01c36', '#7a0a1c'],
+    names: ['green', 'yellow', 'orange', 'red', 'dark_red'],
+    unknown: '#a3acb9',
+    // A. The lowest share of normal speed for scores 0-3 (>= 80% green, 60-80% yellow, 40-60% orange, 20-40% red);
+    // below the last, 4 (dark red).
+    relative: [0.8, 0.6, 0.4, 0.2],
+    // B. The lowest km/h for scores 0-3 by road class; below the last, 4. TomTom's tile km/h comes in steps of 5
+    // (0, 3, 5, 10, 15 ...), so 12 acts as 15 on tile speeds.
+    absolute: {
+        motorway: [65, 45, 25, 10],
+        border_road: [30, 20, 12, 5],
+    },
+    // C. Inside a checkpoint. timeRatio: time against normal time at which the score steps up from floorScore
+    // (< 1.5x yellow, 1.5-2x orange, 2-3x red, >= 3x dark red). The normal time is TomTom's free flow for that piece
+    // (about 9-11 km/h through the Woodlands booths, 14 Dec 2026), unless normalKmh sets one speed for all
+    // checkpoints. fallbackNormalKmh: the normal speed where there is no share (Tuas, older readings).
+    immigration: { timeRatio: [1.5, 2, 3], floorScore: 1, normalKmh: null, fallbackNormalKmh: 10 },
+    // Which km/h feeds B: 'tiles' (the same TomTom flow tiles as the share, so A and B agree on the moment) or
+    // 'route' (the route's own speeds, which also give the trip time). Either falls back to the other.
+    speedSource: 'tiles',
+    // true: a piece with no share is unknown (grey) rather than coloured by B alone.
+    requireShare: false,
+    // A gap in the share along the route up to this long takes the piece before it (a single unmatched 50 m piece);
+    // a longer one is coloured by B alone on the route's km/h.
+    fillGapM: 100,
+    // Segment definitions: the class of every piece of road.
+    //   immigration: inside a checkpoint: on the route, between each checkpoint's entry and exit (gmapfetcher
+    //                routes.js `checkpoints`); on To Singapore's road network, approach-roads-my.json
+    //                `checkpoint_sections`. Always wins.
+    //   routes:      per route, by metres from the route's start: [{ fromM, toM, cls }], for a stretch the road
+    //                types get wrong. Empty: the road types decide.
+    //   roadNames:   per approach road (approach-roads.json `roads`), e.g. { 'MANDAI ROAD': 'border_road' }.
+    //   roadTypes:   TomTom's road type (the feeds' road_types) to a class; any other type is `defaultClass`.
+    classes: {
+        routes: {},
+        roadNames: {},
+        roadTypes: { Motorway: 'motorway' },
+        defaultClass: 'border_road',
+    },
+    // Hold a colour that only wavers at a threshold: a piece keeps the colour of the reading before it while the new
+    // value is within these margins of the threshold it crossed (share of normal, km/h). Over the last `readings`
+    // readings (10 minutes apart), each at most maxGapMin after the one before. Margins of 0 turn it off.
+    hysteresis: { share: 0.03, kmh: 2, readings: 3, maxGapMin: 25 },
+    // Queues follow the colours (data.js colourQueues): a checkpoint's queue runs back from its exit, through the
+    // checkpoint, over every piece scored minScore or worse (yellow, orange, red, dark red) to the first green or
+    // grey piece, never past the previous checkpoint's exit. Inside a checkpoint yellow is normal processing, so with
+    // no queue reaching it the queue starts at its first piece scored checkpointMinScore or worse (orange). The
+    // minutes do not change: they come from the trip time.
+    queue: { minScore: 1, checkpointMinScore: 2 },
+};
 
 // The approach roads' base layer, drawn along the whole network under the traffic colours, so a road reads as one
-// continuous line. Where TomTom has no reading for a section the base shows through, so it is a neutral grey, as
+// continuous line. Where TomTom has no reading for a section the base shows through, so it is the unknown grey, as
 // Google Maps shows a road with no traffic data, never a traffic colour: green there would claim the road is clear.
 // With no current data for the direction at all, nothing is drawn (data.js approachLayers).
-export const APPROACH_BASE = '#a3acb9';
+export const APPROACH_BASE = TRAFFIC.unknown;
 
 // The fetcher's queue rule (gmapfetcher QUEUE_RULE); the route feed sends it as `queue_rule` and these are the
 // fallback for an older file. slowKmh: slow road; minM: shortest stretch; gapM, gapKmh: the moving gap filled.
