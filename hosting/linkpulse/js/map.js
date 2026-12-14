@@ -499,7 +499,7 @@ const DIAGRAM = { lane: 10, dot: 14, minRun: 8, none: '#d1d5db' };
 // between the cuts come out exactly the same width.
 const ARROW_CUT = { step: 7, gap: 2.25 };
 
-// A clearance's queue (its tail to the checkpoint's exit, data.js queueSpan): the label over the line, and the
+// A clearance's queue (its tail to the checkpoint's exit, data.js colourQueues): the label over the line, and the
 // screen-reader text. Under 50 m is no queue.
 const queueKm = (l) => `${(l.queueM / 1000).toFixed(1)} km queue`;
 const queueText = (l, known) => (!known ? 'Queue not in reading' : l.queueM >= 50 ? queueKm(l) : 'No queue');

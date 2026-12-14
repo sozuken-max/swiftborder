@@ -119,19 +119,11 @@ function trendOf(series, at) {
     return { key: 'flat', text: 'Steady', pct };
 }
 
-// A checkpoint's queue runs from its tail to the checkpoint's exit: the fetcher's queue ends where the slow line does
-// (at or past the entry), and the rest of the checkpoint, booths included, is part of the same wait. Shares of the
-// route; without the checkpoint's zone, the fetcher's own span.
-export function queueSpan(q, zones = []) {
-    const z = zones.find((x) => x.name === q.cp);
-    return { from: q.from, to: z ? Math.max(q.to, z.to) : q.to };
-}
-
-const queueMetres = (reading, zones) =>
-    reading?.queues ? reading.queues.reduce((a, q) => {
-        const s = queueSpan(q, zones);
-        return a + Math.max(0, s.to - s.from) * (reading.distanceM || 0);
-    }, 0) : 0;
+// A route's queue length in metres: every checkpoint's queue by the colours (colourQueues).
+const queueMetres = (route) => {
+    const reading = route?.readings.at(-1);
+    return reading ? colourQueues(route).reduce((a, q) => a + (q ? (q.to - q.from) * (reading.distanceM || 0) : 0), 0) : 0;
+};
 
 // ── Model ───────────────────────────────────────────────────────────────────
 // One crossing in one direction: the minutes shown everywhere in the app for it.
@@ -162,7 +154,7 @@ export function crossing(cKey, dirKey, now = Date.now()) {
         forecast,
         trend: last ? trendOf(history, last.t) : { key: 'flat', text: 'Steady' },
         everyMin: cadenceMin(history),
-        queueM: queueMetres(latest, route?.zones),
+        queueM: queueMetres(route),
         route,
         latest,
     };
@@ -537,6 +529,11 @@ function readingPieces(reading, zones, routeId) {
 // TRAFFIC.hysteresis.readings readings: each one's score at a point starts from the one before it there
 // (heldScore), so a value wavering at a threshold keeps its colour. `g` is routeGeometry's route.
 export function trafficRuns(g) {
+    return trafficScores(g).map(([a, b, score]) => [a, b, scoreColor(score)]);
+}
+
+// The same as [[from, to, score]] (score 0-4, or null for unknown), neighbours with the same score joined.
+export function trafficScores(g) {
     if (!g?.latest) return [];
     const H = TRAFFIC.hysteresis;
     const chain = [g.latest];
@@ -552,7 +549,37 @@ export function trafficRuns(g) {
             return [a, b, heldScore(input, before ? before[2] : null)];
         });
     }
-    return joinRuns(shown.map(([a, b, score]) => [a, b, scoreColor(score)]));
+    return joinRuns(shown);
+}
+
+// Each checkpoint's queue on a route's latest reading, by the colours (config TRAFFIC.queue): from its tail back up
+// the road to its exit, as { cp, from, to, back } in shares of the route, or null with no queue. The tail: walking
+// back from the checkpoint's entry over pieces scored queue.minScore or worse (yellow and worse) to the first green
+// or grey piece, or the previous checkpoint's exit (then `back`: a tailback to it) or the route's start. With no
+// queue outside, the first piece inside the checkpoint scored queue.checkpointMinScore or worse (orange and worse),
+// yellow there being normal processing. The checkpoint itself, booths included, is part of the same wait. `route`:
+// routeFeed's (readings, zones, id).
+export function colourQueues(route) {
+    const latest = route?.readings?.at(-1);
+    if (!latest || !route.zones?.length) return [];
+    const runs = trafficScores({ ...route, latest });
+    const Q = TRAFFIC.queue, eps = 1e-6;
+    const zones = [...route.zones].sort((a, b) => a.from - b.from);
+    return zones.map((z, i) => {
+        const legStart = i ? zones[i - 1].to : 0;
+        let tail = z.from;
+        for (let k = runs.length - 1; k >= 0; k--) {
+            const [a, b, score] = runs[k];
+            if (a >= z.from - eps) continue;      // inside or past the checkpoint
+            if (b <= legStart + eps) break;       // before this leg
+            if (Math.min(b, z.from) < tail - eps) break; // not touching the queue so far
+            if (score == null || score < Q.minScore) break;
+            tail = Math.max(a, legStart);
+        }
+        if (tail < z.from - eps) return { cp: z.name, from: tail, to: z.to, back: tail <= legStart + eps && i > 0 };
+        const inside = runs.find(([a, b, score]) => b > z.from + eps && a < z.to - eps && score != null && score >= Q.checkpointMinScore);
+        return inside ? { cp: z.name, from: Math.max(inside[0], z.from), to: z.to, back: false } : null;
+    });
 }
 
 function joinRuns(runs) {
@@ -578,7 +605,7 @@ function splitMinutes(secs, total) {
 
 // The queue breakdown for one crossing and direction, as on the classic map: two clearances, from the start of
 // the line to the first checkpoint's exit, then on to the end, each with its checkpoint's country, the queue into
-// it and its minutes. All from the route reading (TomTom), as on the classic map: `min` is the reading's trip
+// it (by the colours, colourQueues) and its minutes. All from the route reading (TomTom), as on the classic map: `min` is the reading's trip
 // time, and each clearance's minutes are its share of it by the reading's time on each part, so they add up to
 // `min`. For Woodlands this is not the Google travel time the rest of LinkPulse shows (a different provider;
 // LinkPulse moves to the route feed everywhere later). null without geometry, or a reading older than
@@ -592,19 +619,19 @@ export function breakdown(cKey, dirKey, now = Date.now()) {
     if (zones[0].to < 1) legs.push({ from: zones[0].to, to: 1, cp: zones[1] || null });
     const total = Math.round(reading.min);
     const mins = splitMinutes(legs.map((l) => partOf(reading, l.from, l.to).sec), total);
+    const queues = colourQueues(r);
     return {
         min: total,
         at: reading.t,
-        known: !!reading.queues,
+        known: true,
         legs: legs.map((l, i) => {
-            const q = l.cp && reading.queues ? reading.queues.find((x) => x.cp === l.cp.name) : null;
-            const span = q ? queueSpan(q, zones) : null;
+            const span = l.cp ? queues.find((q) => q?.cp === l.cp.name) || null : null;
             return {
                 country: l.cp ? CHECKPOINT_COUNTRY[l.cp.name] || l.cp.name : '',
                 checkpoint: l.cp?.name || null,
                 queueM: span ? partOf(reading, span.from, span.to).len : 0,
                 queue: span,
-                back: !!q?.back && i > 0,
+                back: !!span?.back && i > 0,
                 min: mins[i],
             };
         }),

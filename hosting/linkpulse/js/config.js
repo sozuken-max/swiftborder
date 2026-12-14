@@ -239,6 +239,12 @@ export const TRAFFIC = {
     // value is within these margins of the threshold it crossed (share of normal, km/h). Over the last `readings`
     // readings (10 minutes apart), each at most maxGapMin after the one before. Margins of 0 turn it off.
     hysteresis: { share: 0.03, kmh: 2, readings: 3, maxGapMin: 25 },
+    // Queues follow the colours (data.js colourQueues): a checkpoint's queue runs back from its exit, through the
+    // checkpoint, over every piece scored minScore or worse (yellow, orange, red, dark red) to the first green or
+    // grey piece, never past the previous checkpoint's exit. Inside a checkpoint yellow is normal processing, so with
+    // no queue reaching it the queue starts at its first piece scored checkpointMinScore or worse (orange). The
+    // minutes do not change: they come from the trip time.
+    queue: { minScore: 1, checkpointMinScore: 2 },
 };
 
 // The approach roads' base layer, drawn along the whole network under the traffic colours, so a road reads as one
