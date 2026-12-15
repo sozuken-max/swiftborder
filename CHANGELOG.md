@@ -2,6 +2,12 @@
 
 Repo and deploy changes that are not worth repeating in long-lived READMEs. For what is live in GCP, query project `swiftborder` and refresh [docs/inventory.md](docs/inventory.md).
 
+## 2026-12-15 (LinkPulse: colour hold off)
+
+- Why: the fetcher reads TomTom every 10 minutes, and the hold kept a colour while a value sat within 0.03 of share or 2 km/h of a threshold, so a change often showed a reading late: in effect the map moved every 20 minutes. Seen on `/backend/colours.html`: share 0.61 and 25 km/h on a border road, yellow on both A and B, shown orange ("held, now yellow").
+- `hosting/linkpulse/js/config.js` `TRAFFIC.hysteresis`: margins 0 and `readings: 1` (was 0.03, 2, 3), so each reading is coloured on its own, the route line, the queues that follow the colours and the approach roads alike. The code is unchanged and setting the margins back turns it on. `/backend/colours.html` says the hold is off.
+- Tests: the hold test runs on its own settings; a new test checks the setting is off and the 0.61 / 25 km/h case is yellow (18 LinkPulse tests pass).
+
 ## 2026-12-15 (/backend/colours.html: LinkPulse's road colours piece by piece)
 
 - Why: to check the route colours against Google Maps and tune `TRAFFIC`, the team needs to see, for the last few readings, what TomTom sent for each piece of road and how each rule scored it. On 15 Dec 09:10 To Johor, the JB side read orange from the share of normal alone (0.55-0.59 at 20-45 km/h) while Google showed green.
