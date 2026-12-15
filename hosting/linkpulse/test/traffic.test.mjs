@@ -8,29 +8,31 @@ import { TRAFFIC } from '../js/config.js';
 const name = (s) => (s == null ? 'unknown' : TRAFFIC.names[s]);
 const score = (input) => name(scoreOf(input));
 
-test('every class: the lighter of share of normal (A) and km/h (B); the floors agree at the class normal', () => {
-  // Motorway, normal 90: km/h 50 / 40 / 20 / 10, share 0.56 / 0.44 / 0.22 / 0.11.
+test('roads take the lighter of share of normal (A) and km/h (B), checkpoints the darker', () => {
+  // Motorway: km/h 50 / 40 / 20 / 10, share 0.56 / 0.44 / 0.22 / 0.11.
   assert.equal(score({ share: 1, kmh: 90, cls: 'motorway' }), 'green');
   assert.equal(score({ share: 0.5, kmh: 45, cls: 'motorway' }), 'yellow'); // both yellow
   assert.equal(score({ share: 0.3, kmh: 27, cls: 'motorway' }), 'orange');
   assert.equal(score({ share: 0.15, kmh: 13, cls: 'motorway' }), 'red');
   assert.equal(score({ share: 0.05, kmh: 5, cls: 'motorway' }), 'dark_red');
-  // Border road, normal 50: km/h 30 / 20 / 10 / 5, share 0.6 / 0.4 / 0.2 / 0.1.
+  // Border road: km/h 30 / 20 / 10 / 5, share 0.6 / 0.4 / 0.2 / 0.1.
   // TomTom's normal 80 at 26 km/h: share 0.33, A orange; B green (26 is clear for a border road). Lighter: yellow.
   assert.equal(score({ share: 0.325, kmh: 26, cls: 'border_road' }), 'yellow');
   assert.equal(score({ share: 0.5, kmh: 40, cls: 'border_road' }), 'green'); // A yellow, B green
   // A slow road moving at its own normal: the share keeps it green.
   assert.equal(score({ share: 0.75, kmh: 20, cls: 'border_road' }), 'green');
   assert.equal(score({ share: 0.07, kmh: 4, cls: 'border_road' }), 'dark_red');
-  // Immigration, normal 15: km/h 15 / 10 / 5 / 3, share 1 / 0.67 / 0.33 / 0.2.
-  assert.equal(score({ share: 1, kmh: 11, cls: 'immigration' }), 'green'); // at TomTom's normal
-  assert.equal(score({ share: 0.7, kmh: 8, cls: 'immigration' }), 'yellow');
-  assert.equal(score({ share: 0.4, kmh: 4, cls: 'immigration' }), 'orange');
+  // Immigration: km/h 15 / 10 / 5 / 3, share 1 / 0.67 / 0.33 / 0.2; the darker of the two.
+  assert.equal(score({ share: 1, kmh: 11, cls: 'immigration' }), 'yellow'); // at TomTom's normal, 11 km/h: B yellow
+  assert.equal(score({ share: 1, kmh: 16, cls: 'immigration' }), 'green');
+  assert.equal(score({ share: 0.7, kmh: 8, cls: 'immigration' }), 'orange'); // A yellow, B orange
+  assert.equal(score({ share: 0.4, kmh: 12, cls: 'immigration' }), 'orange'); // A orange, B yellow
   assert.equal(score({ share: 0.25, kmh: 3, cls: 'immigration' }), 'red');
   assert.equal(score({ share: 0.1, kmh: 2, cls: 'immigration' }), 'dark_red');
   assert.equal(score({ share: 0, kmh: 0, cls: 'immigration' }), 'dark_red');
-  // 'darker' takes the worse of the two.
+  // 'darker' at the top level takes the worse of the two on a class without its own.
   assert.equal(name(scoreOf({ share: 0.5, kmh: 40, cls: 'border_road' }, 0, { ...TRAFFIC, combine: 'darker' })), 'yellow');
+  assert.equal(TRAFFIC.rules.immigration.combine, 'darker');
 });
 
 test('no share (Tuas): km/h alone on the class\'s own floors; no km/h: the share alone', () => {
@@ -79,14 +81,15 @@ test('classes: checkpoint first, then route overrides, road names, road types, d
   assert.equal(classOf({ roadName: 'MANDAI ROAD' }, cfg), 'motorway');
 });
 
-test('config: five colours, floors best first, share floors from km/h at the normal speed', async () => {
-  const { shareFloors } = await import('../js/traffic.js');
+test('config: five colours, floors best first, share and km/h floors agreeing at 90 / 50 / 15 km/h', () => {
   assert.equal(TRAFFIC.colors.length, 5);
   assert.equal(TRAFFIC.names.length, 5);
   const desc = (xs) => xs.every((x, i) => !i || x < xs[i - 1]);
-  for (const r of Object.values(TRAFFIC.rules)) assert.ok(desc(r.kmh) && r.kmh.length === 4 && r.normalKmh > 0);
-  assert.deepEqual(shareFloors(TRAFFIC.rules.border_road), [0.6, 0.4, 0.2, 0.1]);
-  assert.deepEqual(shareFloors(TRAFFIC.rules.immigration).map((x) => +x.toFixed(2)), [1, 0.67, 0.33, 0.2]);
+  for (const r of Object.values(TRAFFIC.rules)) assert.ok(desc(r.kmh) && desc(r.share) && r.kmh.length === 4 && r.share.length === 4);
+  // The speeds the floors were chosen at (not used by the code): share = km/h / speed, to 2 decimals.
+  for (const [cls, speed] of [['motorway', 90], ['border_road', 50], ['immigration', 15]]) {
+    assert.deepEqual(TRAFFIC.rules[cls].share, TRAFFIC.rules[cls].kmh.map((k) => +(k / speed).toFixed(2)), cls);
+  }
 });
 
 test('score parts for the backend page: A and B beside the score', () => {

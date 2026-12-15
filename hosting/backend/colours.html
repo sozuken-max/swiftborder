@@ -137,7 +137,6 @@
         import { TRAFFIC, REFRESH, CROSSINGS, DIRS } from '../linkpulse/js/config.js';
         import { loadRoutes, colourDetail, feedsNewest } from '../linkpulse/js/data.js';
         import { nextRefresh } from '../linkpulse/js/refresh.js';
-        import { shareFloors } from '../linkpulse/js/traffic.js';
 
         const $ = (s) => document.querySelector(s);
         const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -162,15 +161,15 @@
                 + `<tr><td>${sw(4)}</td><td>&lt; ${fmt(floors.at(-1))}</td></tr>`;
             const H = TRAFFIC.hysteresis;
             const rows = (rule) => {
-                const sf = shareFloors(rule), f2 = (x) => +x.toFixed(2);
-                return rule.kmh.map((k, i) => `<tr><td>${sw(i)}</td><td>≥ ${f2(sf[i])}${i ? ` and &lt; ${f2(sf[i - 1])}` : ''}</td><td>≥ ${k}${i ? ` and &lt; ${rule.kmh[i - 1]}` : ''} km/h</td></tr>`).join('')
-                    + `<tr><td>${sw(4)}</td><td>&lt; ${f2(sf.at(-1))}</td><td>&lt; ${rule.kmh.at(-1)} km/h</td></tr>`;
+                const sf = rule.share;
+                return rule.kmh.map((k, i) => `<tr><td>${sw(i)}</td><td>≥ ${sf[i]}${i ? ` and &lt; ${sf[i - 1]}` : ''}</td><td>≥ ${k}${i ? ` and &lt; ${rule.kmh[i - 1]}` : ''} km/h</td></tr>`).join('')
+                    + `<tr><td>${sw(4)}</td><td>&lt; ${sf.at(-1)}</td><td>&lt; ${rule.kmh.at(-1)} km/h</td></tr>`;
             };
             return `
-                ${Object.entries(TRAFFIC.rules).map(([c, r]) => `<div><h3>${esc(c.replace('_', ' '))} · normal ${r.normalKmh} km/h</h3><table><thead><tr><th></th><th class="l">A · share</th><th class="l">B · km/h</th></tr></thead><tbody>${rows(r)}</tbody></table></div>`).join('')}
+                ${Object.entries(TRAFFIC.rules).map(([c, r]) => `<div><h3>${esc(c.replace('_', ' '))} · ${(r.combine || TRAFFIC.combine) === 'darker' ? 'darker' : 'lighter'} of A and B</h3><table><thead><tr><th></th><th class="l">A · share</th><th class="l">B · km/h</th></tr></thead><tbody>${rows(r)}</tbody></table></div>`).join('')}
                 <div><h3>Which applies</h3>
-                    <p class="muted">Every class: the ${TRAFFIC.combine === 'darker' ? 'worse' : 'lighter'} of A and B; no share: B alone (as at Tuas); no km/h: A alone. A’s floors are B’s at the class’s normal speed (km/h ÷ normal). Class: TomTom road type (${Object.entries(TRAFFIC.classes.roadTypes).map(([t, c]) => `${esc(t)} → ${esc(c)}`).join(', ')}, else ${esc(TRAFFIC.classes.defaultClass)}). Km/h: ${TRAFFIC.speedSource === 'tiles' ? 'the flow tile’s, else the route’s' : 'the route’s, else the tile’s'}.</p>
-                    <p class="muted">${H.share || H.kmh ? `Hold: a value within ${H.share} of share or ${H.kmh} km/h of the threshold it crossed keeps the colour before, over the last ${H.readings} readings (none more than ${H.maxGapMin} min apart). “Shown” is after the hold.` : `Hold: off. Each reading is coloured on its own, so “Shown” is the ${TRAFFIC.combine === 'darker' ? 'worse' : 'lighter'} of A and B.`}</p>
+                    <p class="muted">Each class takes the lighter or the darker of A and B, as its heading says; no share: B alone (as at Tuas); no km/h: A alone. A is against TomTom’s own normal speed for the piece. Class: TomTom road type (${Object.entries(TRAFFIC.classes.roadTypes).map(([t, c]) => `${esc(t)} → ${esc(c)}`).join(', ')}, else ${esc(TRAFFIC.classes.defaultClass)}). Km/h: ${TRAFFIC.speedSource === 'tiles' ? 'the flow tile’s, else the route’s' : 'the route’s, else the tile’s'}.</p>
+                    <p class="muted">${H.share || H.kmh ? `Hold: a value within ${H.share} of share or ${H.kmh} km/h of the threshold it crossed keeps the colour before, over the last ${H.readings} readings (none more than ${H.maxGapMin} min apart). “Shown” is after the hold.` : `Hold: off. Each reading is coloured on its own, so “Shown” is the lighter or darker of A and B by class.`}</p>
                     <p class="muted"><b>Now</b> km/h: TomTom’s flow tile, the speed on the road at this reading (to 1 km/h; steps of 5 before 15 Dec 2026). <b>Normal</b> km/h: TomTom’s free-flow speed for that road, what it does when clear, worked out as now ÷ share (the range the rounding of now and share allows is in its tooltip; – where either is 0). <b>Share</b> = now ÷ normal, TomTom’s relative tile. <b>Route</b> km/h: TomTom Routing’s speed for the stretch (a range where several meet one piece), used only where the tile has no speed. Road names: OpenStreetMap.</p></div>`;
         }
 

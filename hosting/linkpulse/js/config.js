@@ -187,13 +187,10 @@ export const LEVEL = { warn: 30, danger: 50 };
 // Every number here is a setting; traffic.js applies them and nothing else decides a colour.
 //
 // One rule for every class (motorway, border road, immigration inside a checkpoint):
-//   A. share: the share of normal speed (TomTom's free flow for that piece, from the feeds' `rel` on the route and
-//      `relative` on the approach roads) against the class's share floors;
+//   A. share: the share of normal speed, TomTom's own (now / its free flow for that piece, from the feeds' `rel` on
+//      the route and `relative` on the approach roads), against the class's share floors;
 //   B. km/h: the speed against the class's km/h floors;
-//   the piece takes the LIGHTER of A and B (`combine`). The two sets of floors agree at the class's assumed normal
-//   speed: the share floors are the km/h floors / normalKmh. So B keeps a road green where TomTom's own normal is
-//   higher than the class's (a border road with an 80 km/h normal at 40 km/h: share 0.5, A orange, B green), and A
-//   keeps it green where TomTom's normal is lower (a slow road moving at its normal).
+//   the piece takes the lighter of A and B on the roads and the darker inside a checkpoint (`combine`, per class).
 //
 // Where there is no share (Tuas, an older reading, a piece the tiles miss) B decides alone; with no km/h, A alone; with
 // neither the piece is `unknown` (grey), never green.
@@ -203,18 +200,23 @@ export const TRAFFIC = {
     colors: ['#1fb87e', '#f5cc3a', '#ee7d26', '#d01c36', '#7a0a1c'],
     names: ['green', 'yellow', 'orange', 'red', 'dark_red'],
     unknown: '#a3acb9',
-    // Per class: normalKmh, the normal speed the floors assume, and kmh, the lowest km/h for scores 0-3 (green,
-    // yellow, orange, red); below the last, 4 (dark red). The share floors are kmh / normalKmh (motorway 0.56 / 0.44
-    // / 0.22 / 0.11, border road 0.6 / 0.4 / 0.2 / 0.1, immigration 1 / 0.67 / 0.33 / 0.2). Set 15 Dec 2026 by eye
-    // against Google Maps on /backend/colours.html; not fitted. Tile km/h is to the nearest 1 from gmapfetcher 1.22.0.
-    // Inside a checkpoint green needs the full normal speed (share 1, or 15 km/h); TomTom's own normal through the
-    // Woodlands booths is about 9-11 km/h.
+    // Per class, the lowest value for scores 0-3 (green, yellow, orange, red); below the last, 4 (dark red).
+    //   share: of TomTom's normal speed for the piece. kmh: the speed.
+    //   The two were set to agree on a road at a typical normal speed (motorway 90 km/h, border road 50, inside a
+    //   checkpoint 15): share = km/h / that speed, to 2 decimals. Those speeds are only how the floors were chosen;
+    //   A always uses TomTom's own normal for the piece. Set 15 Dec 2026 by eye against Google Maps on
+    //   /backend/colours.html; not fitted. Tile km/h is to the nearest 1 from gmapfetcher 1.22.0.
+    //   combine: how A and B make one score, 'lighter' (the better of the two) or 'darker' (the worse); a class
+    //   without one takes the top-level `combine`. On the roads the lighter: a border road whose TomTom normal is
+    //   80 km/h, at 40 km/h, is green on its km/h; a slow road moving at its own normal is green on its share.
+    //   Inside a checkpoint the darker: TomTom's normal through the Woodlands booths is about 9-11 km/h, so a booth
+    //   crawling at 10 km/h is at share 1, and only its km/h keeps it from green (green from 15 km/h). On 15 Dec
+    //   07:40-10:40, the lighter drew 26-46% of the Woodlands checkpoints green, the darker 5-23%.
     rules: {
-        motorway: { normalKmh: 90, kmh: [50, 40, 20, 10] },
-        border_road: { normalKmh: 50, kmh: [30, 20, 10, 5] },
-        immigration: { normalKmh: 15, kmh: [15, 10, 5, 3] },
+        motorway: { share: [0.56, 0.44, 0.22, 0.11], kmh: [50, 40, 20, 10] },
+        border_road: { share: [0.6, 0.4, 0.2, 0.1], kmh: [30, 20, 10, 5] },
+        immigration: { share: [1, 0.67, 0.33, 0.2], kmh: [15, 10, 5, 3], combine: 'darker' },
     },
-    // How A and B make one score: 'lighter' (the better of the two, since 15 Dec 2026) or 'darker' (the worse).
     combine: 'lighter',
     // Which km/h feeds B: 'tiles' (the same TomTom flow tiles as the share, so A and B agree on the moment) or
     // 'route' (the route's own speeds, which also give the trip time). Either falls back to the other.

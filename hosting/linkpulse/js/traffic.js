@@ -2,8 +2,8 @@
 // share of normal speed, its km/h and its road class, by the rules and numbers in config.js TRAFFIC. Pure: no feeds,
 // no DOM; data.js gathers the inputs (route line and approach roads alike) and the map draws the colours.
 //
-//   every class:  A: the share against TRAFFIC.rules[class].kmh / normalKmh. B: km/h against TRAFFIC.rules[class].kmh.
-//                 The lighter of the two (TRAFFIC.combine 'lighter'; 'darker' takes the worse). Without a share,
+//   every class:  A: the share against TRAFFIC.rules[class].share. B: km/h against TRAFFIC.rules[class].kmh.
+//                 The lighter or the darker of the two, by rules[class].combine, else TRAFFIC.combine. Without a share,
 //                 B alone (or unknown with requireShare); without km/h, A alone.
 //   closed:       4 on any class.
 // A share outside 0-1.5 or a negative or non-numeric km/h counts as missing.
@@ -26,9 +26,6 @@ export function scoreOf(input, lean = 0, cfg = TRAFFIC) {
     return scoreParts(input, lean, cfg).score;
 }
 
-// The share floors for a class: its km/h floors at its assumed normal speed.
-export const shareFloors = (rule) => rule.kmh.map((k) => k / rule.normalKmh);
-
 // The same, with its parts, for the backend's road colours page: { a, b, score }. a: the share's score (A), b: the
 // km/h score (B); null where not used.
 export function scoreParts(input, lean = 0, cfg = TRAFFIC) {
@@ -46,10 +43,10 @@ export function scoreParts(input, lean = 0, cfg = TRAFFIC) {
     }
     const rule = cfg.rules[input.cls];
     if (!rule) return none; // a class with no rules: unknown, never a guess
-    const a = share != null ? byFloor(share, shareFloors(rule)) : null;
+    const a = share != null ? byFloor(share, rule.share) : null;
     const b = kmh != null ? byFloor(kmh, rule.kmh) : null;
     if (a == null && (b == null || cfg.requireShare)) return { ...none, a, b };
-    const pick = cfg.combine === 'darker' ? Math.max : Math.min;
+    const pick = (rule.combine || cfg.combine) === 'darker' ? Math.max : Math.min;
     return { a, b, score: a == null ? b : b == null ? a : pick(a, b) };
 }
 

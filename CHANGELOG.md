@@ -2,6 +2,15 @@
 
 Repo and deploy changes that are not worth repeating in long-lived READMEs. For what is live in GCP, query project `swiftborder` and refresh [docs/inventory.md](docs/inventory.md).
 
+## 2026-12-15 (LinkPulse V2 colour rules; gmapfetcher 1.23.0: shares to 3 decimals)
+
+- Why: on `/backend/colours.html` the km/h floors (B) and the share floors (A) disagreed about what normal is, and the worse of the two won, so a border road whose TomTom normal is 80 km/h read red at 26 km/h. The checkpoints' time ratio was only 1 / share.
+- `hosting/linkpulse/js/config.js` `TRAFFIC.rules` replaces `relative`, `absolute` and `immigration`: per class, share floors and km/h floors for green / yellow / orange / red (motorway 0.56 / 0.44 / 0.22 / 0.11 and 50 / 40 / 20 / 10; border road 0.6 / 0.4 / 0.2 / 0.1 and 30 / 20 / 10 / 5; immigration 1 / 0.67 / 0.33 / 0.2 and 15 / 10 / 5 / 3). The two were chosen to agree on a road at 90, 50 and 15 km/h normal (share = km/h / that speed, to 2 decimals); A always uses TomTom's own normal for the piece, and those speeds are not in the code. `combine`: the lighter of A and B on the roads, the darker inside a checkpoint (TomTom's normal through the Woodlands booths is 9-11 km/h, so a crawl there is at share 1; with the lighter, 26-46% of the Woodlands checkpoint length read green on 15 Dec 07:40-10:40, with the darker 5-23%). No share: km/h alone on the class's own floors, Tuas's checkpoints included (`noShareClass` gone); no km/h: the share alone. The time ratio (C) is gone. `traffic.js` `scoreParts` returns `{ a, b, score }`.
+- Effect on 15 Dec 07:40-10:40, by length (live then → V2): Woodlands roads green To Johor 52% → 60%, To Singapore 72% → 80%, dark red 24% → 2% and 11% → 4%; Woodlands checkpoints green 0% → 5% (To Johor) and 0% → 23% (To Singapore), dark red 38% → 22% and 18% → 11%; Tuas roads unchanged, Tuas checkpoints green 7% → 28% and 17% → 42%.
+- `/backend/colours.html`: the rules card shows, per class, whether it takes the lighter or darker and its A and B floors side by side; A and B columns for every class (the C column is gone); km shows where a piece starts; Normal km/h is one number, the range rounding allows in its tooltip; the share as sent (3 decimals from 1.23.0). `data.js` `normalSpeed` takes the share's step (0.001, or 0.01 on older readings).
+- `services/gmapfetcher` 1.23.0: `relativeLevel` keeps 3 decimals of the share (TomTom sends 3; was 2). Merging deploys it.
+- Tests: `traffic.test.mjs` and `queues.test.mjs` rewritten for the rules (19 LinkPulse tests pass); `flowtiles.test.js` for 3 decimals (132 gmapfetcher tests pass). In Chromium the backend page renders the new card on the live feed with no page errors.
+
 ## 2026-12-15 (/backend/colours.html: normal km/h on every moving piece)
 
 - Why: Normal km/h (tile km/h ÷ share) was left out under a share of 0.25, because with km/h in steps of 5 it meant nothing there (5 km/h at 0.11 allows 22–71). From gmapfetcher 1.22.0 km/h comes to 1, and at 12:00 To Johor 11 of 33 pieces were blank only for that cutoff.
