@@ -20,11 +20,16 @@ export const FLOW_TILE_URL = 'https://api.tomtom.com/traffic/map/4/tile/flow';
 // is about 19 m, the gap between carriageways). Zoom 11 and 13 agreed at 107 of 130 points on 2026-12-11.
 // The Woodlands routes lie inside the same two tiles, so one fetch per style serves both. Tuas (1613/1016) is not
 // fetched: its colours stay on km/h.
+// levelStep (1.22.0): TomTom's `trafficLevelStep` per style, the smallest difference between traffic_level values.
+// Left out, absolute tiles come in steps of 5 km/h (0, 3, 5, 10, 15 ...; not in TomTom's docs, seen on 15 Dec 2026:
+// 23 distinct values in tile 1614/1015, 95 with a step of 1). Relative tiles are not stepped by default (0.023,
+// 0.078 ...), so they are asked for as they are.
 export const APPROACH_TILES = {
   style: 'absolute',
   styles: ['absolute', 'relative'],
   zoom: 11,
   xy: [[1614, 1015], [1614, 1016]],
+  levelStep: { absolute: 1 },
 };
 
 // A relative traffic_level as a share, 2 decimals, within 0-1.
@@ -50,8 +55,10 @@ export const roadTypeCode = (t) => {
   return i < 0 ? null : i;
 };
 
-export function flowTileUrl(style, z, x, y, key) {
-  return `${FLOW_TILE_URL}/${style}/${z}/${x}/${y}.pbf?key=${encodeURIComponent(key)}`;
+// `step`: TomTom's trafficLevelStep, left out when null.
+export function flowTileUrl(style, z, x, y, key, step = null) {
+  const s = step != null ? `&trafficLevelStep=${step}` : '';
+  return `${FLOW_TILE_URL}/${style}/${z}/${x}/${y}.pbf?key=${encodeURIComponent(key)}${s}`;
 }
 
 // ---- Protocol buffers, just what a vector tile uses ----

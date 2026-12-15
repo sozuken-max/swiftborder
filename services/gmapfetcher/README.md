@@ -520,6 +520,16 @@ two tiles in TomTom's `relative` style, where `traffic_level` is the speed as a 
   tiles all 72 sections matched in both styles.
 - Tuas (tile 1613/1016) is not fetched: its colours come from km/h alone (LinkPulse's absolute rule).
 
+### km/h to 1, not steps of 5 (1.22.0)
+
+Absolute flow tiles are asked for with `trafficLevelStep=1` (`APPROACH_TILES.levelStep`, `flowTileUrl`). Without it
+TomTom sends km/h in steps of 5 (0, 3, 5, 10, 15 ... 100, 120), which its documentation does not mention: on 15 Dec
+2026 tile 1614/1015 had 23 distinct values without the step and 95 with it (1,575 and 1,616 lines). The relative tiles
+are not stepped by default (0.023, 0.078 ...) and are asked for as they are (`relativeLevel` rounds them to 2
+decimals). Same calls, slightly bigger tiles; `rel` runs and approach rows split where the finer km/h differ, so the
+route and approach files grow a little. LinkPulse's B thresholds (`TRAFFIC.absolute`) apply as they are; a border
+road at 12-14 km/h is now orange where it read 10 (red) or 15 (orange).
+
 ### km/h and road type beside the share (1.21.0)
 
 LinkPulse's colour rules (V1 classification, `hosting/linkpulse/js/config.js` `TRAFFIC`, `js/traffic.js`) need three

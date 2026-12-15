@@ -207,8 +207,8 @@ export const TRAFFIC = {
     // many border roads have a normal of 80-90 km/h, so 40 km/h on them read orange where Google Maps draws the
     // road clear. Half of a 90 km/h normal is 45, so a motorway needs B's 45 km/h to show better than orange anyway.
     relative: [0.5, 0.4, 0.3, 0.2],
-    // B. The lowest km/h for scores 0-3 by road class; below the last, 4. TomTom's tile km/h comes in steps of 5
-    // (0, 3, 5, 10, 15 ...), so 12 acts as 15 on tile speeds.
+    // B. The lowest km/h for scores 0-3 by road class; below the last, 4. Tile km/h is to the nearest 1 from
+    // gmapfetcher 1.22.0 (trafficLevelStep=1); before, TomTom sent steps of 5 (0, 3, 5, 10, 15 ...).
     absolute: {
         motorway: [65, 45, 25, 10],
         border_road: [30, 20, 12, 5],

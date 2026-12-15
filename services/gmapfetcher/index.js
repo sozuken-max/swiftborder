@@ -516,12 +516,12 @@ async function runProvider(p, observedAt, flowTiles = null) {
 // refused } }; `refused` is set when relative levels are not shares (checkRelative), and those features are then
 // not used.
 async function fetchFlowTiles() {
-  const { styles, zoom, xy } = APPROACH_TILES;
+  const { styles, zoom, xy, levelStep = {} } = APPROACH_TILES;
   const out = {};
   await Promise.all(styles.map(async (style) => {
     const got = await Promise.all(xy.map(async ([x, y]) => {
       try {
-        const res = await fetch(flowTileUrl(style, zoom, x, y, TOMTOM_KEY), { signal: AbortSignal.timeout(10000) });
+        const res = await fetch(flowTileUrl(style, zoom, x, y, TOMTOM_KEY, levelStep[style]), { signal: AbortSignal.timeout(10000) });
         if (!res.ok) return { error: `${style} HTTP_${res.status}` };
         return { features: decodeTile(new Uint8Array(await res.arrayBuffer()), zoom, x, y) };
       } catch (err) {
