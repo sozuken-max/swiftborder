@@ -31,11 +31,12 @@ test('immigration: time against normal time', () => {
   assert.equal(score({ share: 1, kmh: 30, cls: 'immigration' }), 'yellow'); // at the normal speed
   assert.equal(score({ share: 1.2, kmh: 30, cls: 'immigration' }), 'green'); // faster than normal: rare
   assert.equal(score({ share: 0, kmh: 0, cls: 'immigration' }), 'dark_red');
-  // No share: the fallback normal speed (10 km/h) against km/h; 5 km/h is twice the time.
-  assert.equal(score({ share: null, kmh: 5, cls: 'immigration' }), 'red');
-  // Faster than the fixed normal counts as normal: Tuas at 15 km/h stays yellow, not green; 7 km/h is 1.4x, orange.
-  assert.equal(score({ share: null, kmh: 15, cls: 'immigration' }), 'yellow');
-  assert.equal(score({ share: null, kmh: 7, cls: 'immigration' }), 'orange');
+  // No share (Tuas): km/h on border road B, 30/20/12/5.
+  for (const [kmh, want] of [[35, 'green'], [25, 'yellow'], [15, 'orange'], [7, 'red'], [3, 'dark_red']]) {
+    assert.equal(score({ share: null, kmh, cls: 'immigration' }), want, `${kmh} km/h`);
+  }
+  assert.deepEqual(scoreParts({ share: null, kmh: 15, cls: 'immigration' }), { a: null, b: 2, ratio: null, score: 2 });
+  assert.equal(name(scoreOf({ share: null, kmh: 15, cls: 'immigration' }, 0, { ...TRAFFIC, immigration: { ...TRAFFIC.immigration, noShareClass: null } })), 'unknown');
   // A fixed normal speed for every checkpoint, when set, wins over the share.
   assert.equal(name(scoreOf({ share: 1, kmh: 3, cls: 'immigration' }, 0, { ...TRAFFIC, immigration: { ...TRAFFIC.immigration, normalKmh: 9 } })), 'dark_red');
 });

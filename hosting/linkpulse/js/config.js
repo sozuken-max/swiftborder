@@ -218,9 +218,10 @@ export const TRAFFIC = {
     // not go over its free flow, so the ratio is 1 at best and a checkpoint shows yellow at best. Since 15 Dec 2026,
     // from < 1.5x yellow, 1.5-2x orange: closer to Google Maps, which mostly draws the checkpoints orange or red.
     // The normal time is TomTom's free flow for that piece (about 9-11 km/h through the Woodlands booths, 14 Dec
-    // 2026), unless normalKmh sets one speed for all checkpoints. fallbackNormalKmh: the normal speed where there is
-    // no share (Tuas, older readings).
-    immigration: { timeRatio: [1, 1.25, 2, 3], floorScore: 0, normalKmh: null, fallbackNormalKmh: 10 },
+    // 2026), unless normalKmh sets one speed for all checkpoints. noShareClass: where there is no share (Tuas, older
+    // readings), the km/h alone on that class's B rules (since 15 Dec 2026; it was the time against a 10 km/h normal).
+    // null: grey.
+    immigration: { timeRatio: [1, 1.25, 2, 3], floorScore: 0, normalKmh: null, noShareClass: 'border_road' },
     // Which km/h feeds B: 'tiles' (the same TomTom flow tiles as the share, so A and B agree on the moment) or
     // 'route' (the route's own speeds, which also give the trip time). Either falls back to the other.
     speedSource: 'tiles',
