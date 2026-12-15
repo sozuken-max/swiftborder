@@ -1,0 +1,359 @@
+{
+ "about": "Road names along each crossing route, from OpenStreetMap via OpenFreeMap tiles (scripts/build_route_names.mjs). For hosting/backend/colours.html only. [from, to, name] in shares of the route line.",
+ "built": "2026-12-15",
+ "routes": {
+  "mandai_to_shell_jb": [
+   [
+    0,
+    0.0028,
+    "Mandai Road"
+   ],
+   [
+    0.0028,
+    0.3705,
+    "Bukit Timah Expressway (BKE)"
+   ],
+   [
+    0.3705,
+    0.39,
+    "BKE exit 10B Woodlands crossing"
+   ],
+   [
+    0.39,
+    0.4847,
+    "Bukit Timah Expressway (BKE)"
+   ],
+   [
+    0.4847,
+    0.5125,
+    "Woodlands Crossing"
+   ],
+   [
+    0.5125,
+    0.5237,
+    "Woodlands border checkpoint (cars) - zone 2"
+   ],
+   [
+    0.5237,
+    0.532,
+    "Woodlands border checkpoint (cars) - zone 1"
+   ],
+   [
+    0.532,
+    0.5515,
+    "Woodlands border checkpoint (cars)"
+   ],
+   [
+    0.5515,
+    0.649,
+    "Johor–Singapore Causeway"
+   ],
+   [
+    0.649,
+    0.6992,
+    "Johor–Singapore Causeway (E14)"
+   ],
+   [
+    0.6992,
+    0.7911,
+    "Johor-Singapore causeway exit towards JB CIQ (Bus, Car & Lorry) (E14)"
+   ],
+   [
+    0.7911,
+    0.8217,
+    "Johor-Singapore Causeway exit towards JB CIQ (Bus & Cars) (E14)"
+   ],
+   [
+    0.8217,
+    0.8496,
+    "Johor-Singapore Causeway exit towards JB CIQ (Cars) (E14)"
+   ],
+   [
+    0.8496,
+    0.8552,
+    "JB CIQ entrance (Cars)"
+   ],
+   [
+    0.8552,
+    0.8719,
+    "JB CIQ towards Malaysia (Cars) (E14)"
+   ],
+   [
+    0.8719,
+    0.883,
+    "JB CIQ (U-turn lane to Malaysia)"
+   ],
+   [
+    0.883,
+    0.9109,
+    "JB CIQ exit towards Malaysia"
+   ],
+   [
+    0.9109,
+    0.9136,
+    "JB CIQ entrance (Bus & Car) (E14)"
+   ],
+   [
+    0.9136,
+    0.9248,
+    "JB CIQ towards Malaysia (lorries) (E14)"
+   ],
+   [
+    0.9248,
+    0.9276,
+    "CIQ Interchange (E14)"
+   ],
+   [
+    0.9331,
+    1,
+    "Johor Bahru Inner Ring Road (188)"
+   ]
+  ],
+  "jb_to_woodlands": [
+   [
+    0,
+    0.0278,
+    "Jalan Pasir Pelangi (J5)"
+   ],
+   [
+    0.0278,
+    0.0778,
+    "Johor Bahru Eastern Dispersal Link Expressway (E14)"
+   ],
+   [
+    0.0778,
+    0.0917,
+    "Jalan Pasir Pelangi (J5)"
+   ],
+   [
+    0.0917,
+    0.2361,
+    "Johor Bahru Eastern Dispersal Link Expressway (E14)"
+   ],
+   [
+    0.2361,
+    0.2667,
+    "Jalan Pasir Pelangi (J5)"
+   ],
+   [
+    0.2667,
+    0.2694,
+    "Jalan Stulang Darat (J5)"
+   ],
+   [
+    0.2694,
+    0.35,
+    "Johor Bahru Eastern Dispersal Link Expressway (E14)"
+   ],
+   [
+    0.35,
+    0.3861,
+    "Jalan Stulang Darat (E14;J5)"
+   ],
+   [
+    0.3861,
+    0.4361,
+    "Jalan Stulang Darat (E14)"
+   ],
+   [
+    0.4444,
+    0.45,
+    "Johor Bahru Inner Ring Road (188)"
+   ],
+   [
+    0.45,
+    0.475,
+    "JB CIQ entrance (Bus & Car) (E14)"
+   ],
+   [
+    0.475,
+    0.4806,
+    "CIQ Link"
+   ],
+   [
+    0.4806,
+    0.4917,
+    "JB CIQ towards Singapore (Motorcar) (E14)"
+   ],
+   [
+    0.4917,
+    0.5,
+    "JB CIQ towards Singapore (Cars) - C zone (E14)"
+   ],
+   [
+    0.5,
+    0.5028,
+    "CIQ (Motorcar) - C02"
+   ],
+   [
+    0.5028,
+    0.5056,
+    "CIQ (Motorcar) - C05"
+   ],
+   [
+    0.5056,
+    0.5083,
+    "CIQ (Motorcar) - C07"
+   ],
+   [
+    0.5083,
+    0.5111,
+    "CIQ (Motorcar) - C10"
+   ],
+   [
+    0.5111,
+    0.5222,
+    "CIQ (Motorcar)"
+   ],
+   [
+    0.5222,
+    0.5278,
+    "CIQ (Green lane)"
+   ],
+   [
+    0.5278,
+    0.5306,
+    "CIQ (Red lane)"
+   ],
+   [
+    0.5306,
+    0.5361,
+    "JB CIQ exit towards Singapore (Cars)"
+   ],
+   [
+    0.5361,
+    0.5472,
+    "JB CIQ exit towards Singapore (Motorcar) (E14)"
+   ],
+   [
+    0.5472,
+    0.5583,
+    "CIQ (Bus & Motorcar Only) (E14)"
+   ],
+   [
+    0.5583,
+    0.575,
+    "JB CIQ exit towards Singapore (lorry) (E14)"
+   ],
+   [
+    0.575,
+    0.5889,
+    "CIQ (Bus & Motorcar Only) (E14)"
+   ],
+   [
+    0.5889,
+    0.6694,
+    "Johor-Singapore Causeway (Bus, Motorcar & Goods) (E14)"
+   ],
+   [
+    0.6694,
+    0.7194,
+    "Johor–Singapore Causeway (E14)"
+   ],
+   [
+    0.7194,
+    0.7861,
+    "Johor–Singapore Causeway"
+   ],
+   [
+    0.7861,
+    0.7972,
+    "Woodlands Border Checkpoint - Zone 1"
+   ],
+   [
+    0.7972,
+    0.8083,
+    "Johor–Singapore Causeway"
+   ],
+   [
+    0.8083,
+    0.8111,
+    "Woodlands Border Checkpoint - Zone 1"
+   ],
+   [
+    0.8111,
+    0.8694,
+    "Woodlands border checkpoint (cars)"
+   ],
+   [
+    0.8694,
+    0.8778,
+    "Woodlands Crossing"
+   ],
+   [
+    0.8778,
+    1,
+    "Bukit Timah Expressway (BKE)"
+   ]
+  ],
+  "tuas_sg_to_my": [
+   [
+    0,
+    0.3184,
+    "Ayer Rajah Expressway (AYE)"
+   ],
+   [
+    0.3184,
+    0.3245,
+    "Ayer Rajah Expressway"
+   ],
+   [
+    0.3633,
+    0.3694,
+    "Tuas Checkpoint - Block A1"
+   ],
+   [
+    0.3694,
+    0.5673,
+    "Malaysia–Singapore Second Link"
+   ],
+   [
+    0.5673,
+    0.8653,
+    "Second Link Expressway (E3)"
+   ],
+   [
+    0.8653,
+    0.9,
+    "CIQ Sultan Abu Bakar Tanjung Kupang towards Malaysia (cars) (E3)"
+   ],
+   [
+    0.9,
+    1,
+    "Second Link Expressway (E3)"
+   ]
+  ],
+  "tuas_my_to_sg": [
+   [
+    0,
+    0.3945,
+    "Second Link Expressway (E3)"
+   ],
+   [
+    0.403,
+    0.7399,
+    "Second Link Expressway (E3)"
+   ],
+   [
+    0.7399,
+    0.9467,
+    "Malaysia–Singapore Second Link"
+   ],
+   [
+    0.9467,
+    0.9701,
+    "Tuas Checkpoint - Block A1"
+   ],
+   [
+    0.9851,
+    0.9936,
+    "Ayer Rajah Expressway"
+   ],
+   [
+    0.9936,
+    1,
+    "Ayer Rajah Expressway (AYE)"
+   ]
+  ]
+ }
+}
