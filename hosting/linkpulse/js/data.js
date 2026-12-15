@@ -1,7 +1,7 @@
 // Data layer: fetches the public feeds (read-only) and turns them into one model per
 // crossing and direction. Nothing here writes anywhere.
 import { API, CROSSINGS, DIRS, TUNING, QUEUE_RULE, CHECKPOINT_COUNTRY, CAMERA_HEADING, DAY_START_HOUR, SGT, TRAFFIC } from './config.js';
-import { scoreOf, heldScore, scoreColor, classOf } from './traffic.js';
+import { scoreOf, scoreParts, heldScore, scoreColor, classOf } from './traffic.js';
 import { parseSgt, fetchJson, mean, polyMeasure, sgtParam, pool } from './util.js';
 
 const raw = { traffic: null, routes: null, approaches: null, approachShapes: null, approachShapesMy: null, curve: null, days: null, cameras: null };
@@ -104,6 +104,7 @@ function routeFeed(routeId) {
         .map((x) => ({
             t: parseSgt(x.t),
             min: x.sec != null ? x.sec / 60 : null,
+            rawMin: x.sec_raw != null ? x.sec_raw / 60 : null,   // TomTom's own time, before calibration
             typical: x.typical_sec != null ? x.typical_sec / 60 : null,
             free: x.free_sec != null ? x.free_sec / 60 : null,
             distanceM: x.distance_m,
@@ -532,12 +533,10 @@ function readingPieces(reading, zones, routeId) {
         const tileKmh = typeof r?.[3] === 'number' ? r[3] : null;
         const routeKmh = k ? k[2] : null;
         const kmh = TRAFFIC.speedSource === 'route' ? routeKmh ?? tileKmh : tileKmh ?? routeKmh;
-        const cls = classOf({
-            inCheckpoint: zones.some((z) => m >= z.from && m <= z.to),
-            routeId, m: m * L,
-            roadType: typeof r?.[4] === 'number' ? types[r[4]] ?? null : null,
-        });
-        out.push([a, b, { share: r ? r[2] : null, kmh, cls }]);
+        const roadType = typeof r?.[4] === 'number' ? types[r[4]] ?? null : null;
+        const cls = classOf({ inCheckpoint: zones.some((z) => m >= z.from && m <= z.to), routeId, m: m * L, roadType });
+        // tileKmh, routeKmh and roadType ride along for the backend's road colours page; scoring reads share, kmh, cls.
+        out.push([a, b, { share: r ? r[2] : null, kmh, cls, tileKmh, routeKmh, roadType }]);
     }
     return out;
 }
@@ -552,10 +551,15 @@ export function trafficRuns(g) {
 
 // The same as [[from, to, score]] (score 0-4, or null for unknown), neighbours with the same score joined.
 export function trafficScores(g) {
-    if (!g?.latest) return [];
+    return g?.latest ? joinRuns(heldPieces(g, g.latest)) : [];
+}
+
+// One reading's pieces, each [from, to, shown score, input], its score held over the readings before it (up to
+// TRAFFIC.hysteresis.readings, none more than maxGapMin apart).
+function heldPieces(g, latest) {
     const H = TRAFFIC.hysteresis;
-    const chain = [g.latest];
-    for (let i = g.readings.indexOf(g.latest) - 1; i >= 0 && chain.length < H.readings; i--) {
+    const chain = [latest];
+    for (let i = g.readings.indexOf(latest) - 1; i >= 0 && chain.length < H.readings; i--) {
         if (chain[0].t - g.readings[i].t > H.maxGapMin * 60000) break;
         chain.unshift(g.readings[i]);
     }
@@ -564,10 +568,64 @@ export function trafficScores(g) {
         shown = readingPieces(r, g.zones, g.id).map(([a, b, input]) => {
             const m = (a + b) / 2;
             const before = shown?.find(([x, y]) => m >= x && m < y);
-            return [a, b, heldScore(input, before ? before[2] : null)];
+            return [a, b, heldScore(input, before ? before[2] : null), input];
         });
     }
-    return joinRuns(shown);
+    return shown;
+}
+
+// ── Backend: road colours, piece by piece ───────────────────────────────────
+// For hosting/backend/colours.html: the route feed (and Woodlands' Google times) alone, without the rest of the app.
+export async function loadRoutes() {
+    await Promise.all([grab('routes', API.routes), grab('traffic', API.traffic)]);
+    status.fetchedAt = Date.now();
+    return { ok: !!raw.routes, error: status.errors.routes || null, updated: parseSgt(raw.routes?.updated_at_sgt) };
+}
+
+// Every reading of a crossing in a direction from the last `windowMin` minutes of the feed, newest first, with each
+// piece of road as LinkPulse colours it: its inputs (tile km/h, route km/h, share of normal, the normal speed they
+// imply, TomTom road type, class, checkpoint), the parts of its score (A share, B km/h, C time ratio), its score on
+// this reading alone and the score shown after the hold. The same code as the site's line (readingPieces,
+// heldPieces), so the page cannot drift from it.
+const NORMAL_MIN_SHARE = 0.25;
+export function colourDetail(cKey, dirKey, windowMin = 30) {
+    const g = routeGeometry(cKey, dirKey);
+    if (!g?.latest) return null;
+    const google = cKey === 'woodlands' ? gmapsSeries(dirKey) : [];
+    const from = g.latest.t - windowMin * 60000;
+    const readings = g.readings.filter((r) => r.t > from).reverse().map((r) => {
+        const L = r.distanceM || 0;
+        const gp = google.filter((p) => Math.abs(p.t - r.t) <= 10 * 60000).sort((x, y) => Math.abs(x.t - r.t) - Math.abs(y.t - r.t))[0];
+        // Pieces that differ only in the route's own km/h (cut at its stretches, not used while the tile has a
+        // speed) are joined, with that km/h as a range.
+        const same = ['zone', 'roadType', 'cls', 'tileKmh', 'kmh', 'share', 'a', 'b', 'ratio', 'score', 'shown'];
+        const pieces = [];
+        for (const [a, b, shown, input] of heldPieces(g, r)) {
+            const m = (a + b) / 2;
+            const parts = scoreParts(input);
+            const share = typeof input.share === 'number' ? input.share : null;
+            const p = {
+                fromM: a * L, toM: b * L,
+                zone: g.zones.find((z) => m >= z.from && m <= z.to)?.name || null,
+                roadType: input.roadType, cls: input.cls,
+                tileKmh: input.tileKmh, routeKmh: input.routeKmh, routeKmhMax: input.routeKmh, kmh: input.kmh, share,
+                // TomTom's normal (free-flow) speed, tile km/h / share: left out under NORMAL_MIN_SHARE, where the
+                // tile's 5 km/h steps make it meaningless (5 km/h at 0.03 would be 167 km/h).
+                normalKmh: share >= NORMAL_MIN_SHARE && input.tileKmh != null ? input.tileKmh / share : null,
+                a: parts.a, b: parts.b, ratio: parts.ratio, score: parts.score, shown,
+            };
+            const last = pieces.at(-1);
+            if (last && same.every((k) => last[k] === p[k])) {
+                last.toM = p.toM;
+                if (p.routeKmh != null) {
+                    last.routeKmh = last.routeKmh == null ? p.routeKmh : Math.min(last.routeKmh, p.routeKmh);
+                    last.routeKmhMax = last.routeKmhMax == null ? p.routeKmh : Math.max(last.routeKmhMax, p.routeKmh);
+                }
+            } else pieces.push(p);
+        }
+        return { t: r.t, min: r.min, rawMin: r.rawMin, free: r.free, typical: r.typical, distanceM: L, google: gp ? { t: gp.t, min: gp.min } : null, pieces };
+    });
+    return { id: g.id, name: g.name, zones: g.zones, readings };
 }
 
 // Each checkpoint's queue on a route's latest reading, by the colours (config TRAFFIC.queue): from its tail back up

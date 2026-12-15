@@ -2,7 +2,7 @@
 // Woodlands readings of 14 Dec 2026. Run: node --test hosting/linkpulse/test/*.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { scoreOf, heldScore, classOf, scoreColor } from '../js/traffic.js';
+import { scoreOf, scoreParts, heldScore, classOf, scoreColor } from '../js/traffic.js';
 import { TRAFFIC } from '../js/config.js';
 
 const name = (s) => (s == null ? 'unknown' : TRAFFIC.names[s]);
@@ -70,4 +70,11 @@ test('config: five colours, thresholds best first', () => {
   assert.ok(desc(TRAFFIC.relative));
   for (const xs of Object.values(TRAFFIC.absolute)) assert.ok(desc(xs) && xs.length === 4);
   assert.ok(TRAFFIC.immigration.timeRatio.every((x, i, a) => !i || x > a[i - 1]));
+});
+
+test('score parts for the backend page: A, B and the checkpoint ratio beside the score', () => {
+  assert.deepEqual(scoreParts({ share: 0.46, kmh: 30, cls: 'border_road' }), { a: 2, b: 0, ratio: null, score: 2 });
+  assert.deepEqual(scoreParts({ share: 0.5, kmh: 5, cls: 'immigration' }), { a: null, b: null, ratio: 2, score: 3 });
+  assert.deepEqual(scoreParts({ share: null, kmh: null, cls: 'border_road' }), { a: null, b: null, ratio: null, score: null });
+  assert.equal(scoreParts({ closed: true, cls: 'motorway' }).score, 4);
 });

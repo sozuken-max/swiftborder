@@ -2,6 +2,13 @@
 
 Repo and deploy changes that are not worth repeating in long-lived READMEs. For what is live in GCP, query project `swiftborder` and refresh [docs/inventory.md](docs/inventory.md).
 
+## 2026-12-15 (/backend/colours.html: LinkPulse's road colours piece by piece)
+
+- Why: to check the route colours against Google Maps and tune `TRAFFIC`, the team needs to see, for the last few readings, what TomTom sent for each piece of road and how each rule scored it. On 15 Dec 09:10 To Johor, the JB side read orange from the share of normal alone (0.55-0.59 at 20-45 km/h) while Google showed green.
+- `hosting/backend/colours.html` (new, unlisted like `/backend`, linked from its header as "Road colours"; reads only the public route feed, so no password): crossing, direction and a window of the last 30 min, 1 h or 3 h. For each reading, newest first: the shown time, TomTom's own time, free flow and Woodlands' Google time; the route as a strip in the shown colours with the checkpoints outlined; and a table per piece of road: km, length, checkpoint, TomTom road type, class, tile km/h, route km/h (a range where several stretches meet a piece), share of normal, normal km/h (tile km/h / share, left out under a share of 0.25), A (share), B (km/h), C (time ratio in a checkpoint), and the colour shown, marked "held" where the hold kept the colour before. A "Colour rules now" card prints the thresholds from `config.js` `TRAFFIC`. CSV download. Reads the feed on the fetcher's beat like LinkPulse (`refresh.js`).
+- It runs LinkPulse's own code, so it shows what the site shows: `data.js` `loadRoutes` and `colourDetail` (new) use the same `readingPieces` and the hold (`heldPieces`, now shared with `trafficScores`); `traffic.js` `scoreParts` (new) returns A, B and the ratio beside the score, and `scoreOf` is its score. Pieces that differ only in the route's own km/h are joined on the page.
+- Tests: `traffic.test.mjs` adds `scoreParts` (17 LinkPulse tests pass). In Chromium on the live feed: Woodlands and Tuas, both directions, no page errors; the 09:30 To Johor reading matched the hand calculation.
+
 ## 2026-12-14 (LinkPulse: "Updated" on every page, refresh on the fetcher's beat, starting direction by country, map scale bar)
 
 - Why: browsing across a fetcher run, only the overview said how fresh the numbers were, and the page read the feeds every 5 minutes from whenever it was opened, so a new run could take up to 5 minutes to show. People in Malaysia opening the app also had to switch it to To Singapore by hand.
