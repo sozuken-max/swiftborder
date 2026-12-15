@@ -240,7 +240,10 @@ export const TRAFFIC = {
     // Hold a colour that only wavers at a threshold: a piece keeps the colour of the reading before it while the new
     // value is within these margins of the threshold it crossed (share of normal, km/h). Over the last `readings`
     // readings (10 minutes apart), each at most maxGapMin after the one before. Margins of 0 turn it off.
-    hysteresis: { share: 0.03, kmh: 2, readings: 3, maxGapMin: 25 },
+    // Off since 15 Dec 2026: with a reading every 10 minutes, a held colour showed a change a reading late, so the map
+    // moved every 20 minutes in effect. Each reading now stands alone. To bring it back, e.g. share 0.03, kmh 2,
+    // readings 3.
+    hysteresis: { share: 0, kmh: 0, readings: 1, maxGapMin: 25 },
     // Queues follow the colours (data.js colourQueues): a checkpoint's queue runs back from its exit, through the
     // checkpoint, over every piece scored minScore or worse (yellow, orange, red, dark red) to the first green or
     // grey piece, never past the previous checkpoint's exit. Inside a checkpoint yellow is normal processing, so with

@@ -43,14 +43,20 @@ test('missing or invalid data is unknown (grey), never green', () => {
   assert.equal(score({ share: 0.9, kmh: 90, cls: 'motorway', closed: true }), 'dark_red');
 });
 
-test('hysteresis: a value within the margin of the threshold it crossed keeps the colour before', () => {
-  assert.equal(name(heldScore({ share: 0.79, kmh: 90, cls: 'motorway' }, 0)), 'green');
-  assert.equal(name(heldScore({ share: 0.76, kmh: 90, cls: 'motorway' }, 0)), 'yellow');
-  assert.equal(name(heldScore({ share: 0.81, kmh: 90, cls: 'motorway' }, 1)), 'yellow');
-  assert.equal(name(heldScore({ share: 0.5, kmh: 90, cls: 'motorway' }, 0)), 'orange');
-  assert.equal(name(heldScore({ share: 0.79, kmh: 90, cls: 'motorway' }, null)), 'yellow');
-  const off = { ...TRAFFIC, hysteresis: { ...TRAFFIC.hysteresis, share: 0, kmh: 0 } };
-  assert.equal(name(heldScore({ share: 0.79, kmh: 90, cls: 'motorway' }, 0, off)), 'yellow');
+test('hysteresis, when turned on: a value within the margin of the threshold it crossed keeps the colour before', () => {
+  const on = { ...TRAFFIC, hysteresis: { share: 0.03, kmh: 2, readings: 3, maxGapMin: 25 } };
+  assert.equal(name(heldScore({ share: 0.79, kmh: 90, cls: 'motorway' }, 0, on)), 'green');
+  assert.equal(name(heldScore({ share: 0.76, kmh: 90, cls: 'motorway' }, 0, on)), 'yellow');
+  assert.equal(name(heldScore({ share: 0.81, kmh: 90, cls: 'motorway' }, 1, on)), 'yellow');
+  assert.equal(name(heldScore({ share: 0.5, kmh: 90, cls: 'motorway' }, 0, on)), 'orange');
+  assert.equal(name(heldScore({ share: 0.79, kmh: 90, cls: 'motorway' }, null, on)), 'yellow');
+});
+
+test('hysteresis off (the setting now): every reading stands alone', () => {
+  assert.equal(TRAFFIC.hysteresis.share, 0);
+  assert.equal(TRAFFIC.hysteresis.kmh, 0);
+  assert.equal(name(heldScore({ share: 0.79, kmh: 90, cls: 'motorway' }, 0)), 'yellow');
+  assert.equal(name(heldScore({ share: 0.61, kmh: 25, cls: 'border_road' }, 2)), 'yellow');
 });
 
 test('classes: checkpoint first, then route overrides, road names, road types, default', () => {
