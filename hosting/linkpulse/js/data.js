@@ -603,6 +603,47 @@ const kmhStepOf = (inputs) => {
 };
 // A reading's share step: 0.001 when any share in it has a third decimal, else 0.01.
 const shareStepOf = (inputs) => (inputs.some((i) => typeof i.share === 'number' && Math.abs(i.share * 100 - Math.round(i.share * 100)) > 1e-6) ? 0.001 : 0.01);
+// One reading's pieces for the backend's road colours page (colourDetail): each piece's inputs, the parts of its score
+// and the score shown, neighbours that differ only in the route's own km/h joined. `g` is routeGeometry's route.
+export function detailPieces(g, r) {
+    const L = r.distanceM || 0;
+    // Pieces that differ only in the route's own km/h (cut at its stretches, not used while the tile has a
+    // speed) are joined. `sections` keeps each stretch, { fromM, toM, routeKmh } in the order driven (neighbours
+    // at the same km/h as one), for the page to list; routeKmh / routeKmhMax are their lowest and highest.
+    const same = ['zone', 'roadType', 'cls', 'tileKmh', 'kmh', 'share', 'a', 'b', 'score', 'shown'];
+    const pieces = [];
+    const held = heldPieces(g, r);
+    const step = kmhStepOf(held.map((h) => h[3])), shareStep = shareStepOf(held.map((h) => h[3]));
+    for (const [a, b, shown, input] of held) {
+        const m = (a + b) / 2;
+        const parts = scoreParts(input);
+        const share = typeof input.share === 'number' ? input.share : null;
+        const p = {
+            fromM: a * L, toM: b * L,
+            zone: g.zones.find((z) => m >= z.from && m <= z.to)?.name || null,
+            roadType: input.roadType, cls: input.cls,
+            tileKmh: input.tileKmh, routeKmh: input.routeKmh, routeKmhMax: input.routeKmh, kmh: input.kmh, share,
+            normalKmh: normalSpeed(input.tileKmh, share, step, shareStep)?.kmh ?? null,
+            normalLo: normalSpeed(input.tileKmh, share, step, shareStep)?.lo ?? null,
+            normalHi: normalSpeed(input.tileKmh, share, step, shareStep)?.hi ?? null,
+            a: parts.a, b: parts.b, score: parts.score, shown,
+            sections: [{ fromM: a * L, toM: b * L, routeKmh: input.routeKmh }],
+        };
+        const last = pieces.at(-1);
+        if (last && same.every((k) => last[k] === p[k])) {
+            last.toM = p.toM;
+            const s = last.sections.at(-1);
+            if (s.routeKmh === p.routeKmh) s.toM = p.toM;
+            else last.sections.push(p.sections[0]);
+            if (p.routeKmh != null) {
+                last.routeKmh = last.routeKmh == null ? p.routeKmh : Math.min(last.routeKmh, p.routeKmh);
+                last.routeKmhMax = last.routeKmhMax == null ? p.routeKmh : Math.max(last.routeKmhMax, p.routeKmh);
+            }
+        } else pieces.push(p);
+    }
+    return pieces;
+}
+
 export function colourDetail(cKey, dirKey, windowMin = 30) {
     const g = routeGeometry(cKey, dirKey);
     if (!g?.latest) return null;
@@ -611,35 +652,7 @@ export function colourDetail(cKey, dirKey, windowMin = 30) {
     const readings = g.readings.filter((r) => r.t > from).reverse().map((r) => {
         const L = r.distanceM || 0;
         const gp = google.filter((p) => Math.abs(p.t - r.t) <= 10 * 60000).sort((x, y) => Math.abs(x.t - r.t) - Math.abs(y.t - r.t))[0];
-        // Pieces that differ only in the route's own km/h (cut at its stretches, not used while the tile has a
-        // speed) are joined, with that km/h as a range.
-        const same = ['zone', 'roadType', 'cls', 'tileKmh', 'kmh', 'share', 'a', 'b', 'score', 'shown'];
-        const pieces = [];
-        const held = heldPieces(g, r);
-        const step = kmhStepOf(held.map((h) => h[3])), shareStep = shareStepOf(held.map((h) => h[3]));
-        for (const [a, b, shown, input] of held) {
-            const m = (a + b) / 2;
-            const parts = scoreParts(input);
-            const share = typeof input.share === 'number' ? input.share : null;
-            const p = {
-                fromM: a * L, toM: b * L,
-                zone: g.zones.find((z) => m >= z.from && m <= z.to)?.name || null,
-                roadType: input.roadType, cls: input.cls,
-                tileKmh: input.tileKmh, routeKmh: input.routeKmh, routeKmhMax: input.routeKmh, kmh: input.kmh, share,
-                normalKmh: normalSpeed(input.tileKmh, share, step, shareStep)?.kmh ?? null,
-                normalLo: normalSpeed(input.tileKmh, share, step, shareStep)?.lo ?? null,
-                normalHi: normalSpeed(input.tileKmh, share, step, shareStep)?.hi ?? null,
-                a: parts.a, b: parts.b, score: parts.score, shown,
-            };
-            const last = pieces.at(-1);
-            if (last && same.every((k) => last[k] === p[k])) {
-                last.toM = p.toM;
-                if (p.routeKmh != null) {
-                    last.routeKmh = last.routeKmh == null ? p.routeKmh : Math.min(last.routeKmh, p.routeKmh);
-                    last.routeKmhMax = last.routeKmhMax == null ? p.routeKmh : Math.max(last.routeKmhMax, p.routeKmh);
-                }
-            } else pieces.push(p);
-        }
+        const pieces = detailPieces(g, r);
         return { t: r.t, min: r.min, rawMin: r.rawMin, free: r.free, typical: r.typical, distanceM: L, google: gp ? { t: gp.t, min: gp.min } : null, pieces };
     });
     return { id: g.id, name: g.name, zones: g.zones, readings };

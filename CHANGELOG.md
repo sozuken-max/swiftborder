@@ -2,6 +2,13 @@
 
 Repo and deploy changes that are not worth repeating in long-lived READMEs. For what is live in GCP, query project `swiftborder` and refresh [docs/inventory.md](docs/inventory.md).
 
+## 2026-12-15 (/backend/colours.html: route km/h per stretch, comma-separated)
+
+- Why: a row joined over several of TomTom Routing's stretches (the flow tile has one value there, Routing several) showed its route km/h as a min to max range, which read as uncertainty rather than two stretches.
+- `hosting/linkpulse/js/data.js`: the joining moves into `detailPieces` (exported, `colourDetail` calls it), and each piece keeps `sections`: every stretch's `fromM`, `toM` and `routeKmh` in the order driven, neighbours at the same km/h as one. `routeKmh` / `routeKmhMax` stay as the lowest and highest. Colours and the site are unchanged.
+- `hosting/backend/colours.html`: such a row lists each stretch, comma-separated, in **km** (start), **m** (length; the total in its tooltip) and **Route** km/h, e.g. `0.00, 3.00` · `3000, 3000` · `38.4, 45.1`. The CSV keeps `route_kmh_min` / `route_kmh_max` and adds `sections_from_km`, `sections_m`, `sections_route_kmh`.
+- Tests: LinkPulse 21 pass (2 new in `test/detail.test.mjs`). The page was rendered in headless Chrome on a stub route feed (rows as above, no page errors); not checked against the live feed.
+
 ## 2026-12-15 (LinkPulse V2 colour rules; gmapfetcher 1.23.0: shares to 3 decimals)
 
 - Why: on `/backend/colours.html` the km/h floors (B) and the share floors (A) disagreed about what normal is, and the worse of the two won, so a border road whose TomTom normal is 80 km/h read red at 26 km/h. The checkpoints' time ratio was only 1 / share.
