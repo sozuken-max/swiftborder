@@ -2,6 +2,13 @@
 
 Repo and deploy changes that are not worth repeating in long-lived READMEs. For what is live in GCP, query project `swiftborder` and refresh [docs/inventory.md](docs/inventory.md).
 
+## 2026-12-15 (gmapfetcher 1.22.0: tile km/h to 1, not steps of 5)
+
+- Why: every tile km/h on `/backend/colours.html` was a multiple of 5 (or 3), so B's thresholds and the page's normal km/h (now ÷ share) were coarse. The fetcher never set `trafficLevelStep`; left out, TomTom's absolute tiles come in steps of 5, which its documentation does not say (it lists the parameter as optional, with no default). Checked on 15 Dec with 4 calls on tile 1614/1015: absolute 23 distinct values (0, 3, 5, 10 ... 100, 120) without the step, 95 with `trafficLevelStep=1`; relative 302 without a step (not quantised).
+- `services/gmapfetcher/flowtiles.js`: `APPROACH_TILES.levelStep` `{ absolute: 1 }`, and `flowTileUrl` takes the step; `index.js` passes it per style. Relative tiles unchanged. Same 4 tile calls a run. Merging deploys through Cloud Build trigger 33e4b77e.
+- LinkPulse unchanged in behaviour: `config.js` and `/backend/colours.html` no longer say the tile km/h comes in steps of 5.
+- Tests: `flowtiles.test.js` checks both URLs (132 gmapfetcher tests pass).
+
 ## 2026-12-15 (LinkPulse: looser share bands, checkpoint bands from green)
 
 - Why: on `/backend/colours.html`, border roads with a normal (free-flow) speed of 80–90 km/h read orange at 40 km/h (share 0.47) where Google Maps drew them clear, and the JB side To Johor read orange from the share alone. Inside the checkpoints, Google mostly draws orange or red.

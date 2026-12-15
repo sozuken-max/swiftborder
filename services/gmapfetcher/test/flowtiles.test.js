@@ -26,7 +26,10 @@ function tile(lines, { keys, values, extent = 4096, name = 'Traffic flow' }) {
 
 test('flowTileUrl encodes the key and the tile', () => {
   assert.equal(flowTileUrl('absolute', 11, 1614, 1015, 'a b'), 'https://api.tomtom.com/traffic/map/4/tile/flow/absolute/11/1614/1015.pbf?key=a%20b');
-  assert.deepEqual(APPROACH_TILES, { style: 'absolute', styles: ['absolute', 'relative'], zoom: 11, xy: [[1614, 1015], [1614, 1016]] });
+  assert.deepEqual(APPROACH_TILES, { style: 'absolute', styles: ['absolute', 'relative'], zoom: 11, xy: [[1614, 1015], [1614, 1016]], levelStep: { absolute: 1 } });
+  // km/h to the nearest 1 (TomTom's default is steps of 5); relative as sent.
+  assert.equal(flowTileUrl('absolute', 11, 1614, 1015, 'k', APPROACH_TILES.levelStep.absolute), 'https://api.tomtom.com/traffic/map/4/tile/flow/absolute/11/1614/1015.pbf?key=k&trafficLevelStep=1');
+  assert.equal(flowTileUrl('relative', 11, 1614, 1015, 'k', APPROACH_TILES.levelStep.relative), 'https://api.tomtom.com/traffic/map/4/tile/flow/relative/11/1614/1015.pbf?key=k');
   assert.equal(flowTileUrl('relative', 11, 1614, 1016, 'k'), 'https://api.tomtom.com/traffic/map/4/tile/flow/relative/11/1614/1016.pbf?key=k');
 });
 
