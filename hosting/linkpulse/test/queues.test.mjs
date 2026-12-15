@@ -6,7 +6,7 @@ import { colourQueues } from '../js/data.js';
 // A 10 km route with checkpoint A at 3-4 km and B at 8-9 km. rel runs: [from, to, share, kmh, road type 1].
 const zones = [{ name: 'A', from: 0.3, to: 0.4 }, { name: 'B', from: 0.8, to: 0.9 }];
 const route = (rel) => ({ id: 'x', zones, readings: [{ t: 1, distanceM: 10000, segs: [[0, 1, 60]], rel: rel.map((r) => [...r, 1]) }] });
-const green = 0.9, yellow = 0.7, orange = 0.5, red = 0.3;
+const green = 0.9, yellow = 0.45, orange = 0.35, red = 0.25;
 
 test('the queue runs back from the exit over yellow and worse to the first green', () => {
   const q = colourQueues(route([[0, 0.1, green, 60], [0.1, 0.2, yellow, 40], [0.2, 0.3, orange, 40], [0.3, 0.4, 1, 10],
@@ -21,7 +21,7 @@ test('a queue reaching the previous checkpoint\'s exit is a tailback', () => {
 });
 
 test('inside a checkpoint yellow is normal processing: no queue; orange there starts one', () => {
-  const clear = colourQueues(route([[0, 0.3, green, 60], [0.3, 0.4, 1, 10], [0.4, 0.8, green, 60], [0.8, 0.9, 0.8, 10], [0.9, 1, green, 60]]));
+  const clear = colourQueues(route([[0, 0.3, green, 60], [0.3, 0.4, 1, 10], [0.4, 0.8, green, 60], [0.8, 0.9, 0.9, 10], [0.9, 1, green, 60]]));
   assert.deepEqual(clear, [null, null]);
   // B: 1/0.6 = 1.7x normal time from 8.5 km: orange, so the queue is 8.5-9 km.
   const q = colourQueues(route([[0, 0.3, green, 60], [0.3, 0.4, 1, 10], [0.4, 0.8, green, 60], [0.8, 0.85, 1, 10], [0.85, 0.9, 0.6, 10], [0.9, 1, green, 60]]));

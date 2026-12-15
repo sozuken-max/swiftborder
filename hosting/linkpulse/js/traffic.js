@@ -5,7 +5,8 @@
 //   motorway / border_road:  max(A, B). A: the share of normal speed against TRAFFIC.relative. B: km/h against
 //                            TRAFFIC.absolute[class]. Without a share, B alone (or unknown with requireShare).
 //   immigration:             C alone: time against normal time (normal speed / speed) against
-//                            TRAFFIC.immigration.timeRatio, never below floorScore (never green).
+//                            TRAFFIC.immigration.timeRatio, never below floorScore (0 since 15 Dec 2026; at the normal
+//                            speed, a ratio of 1, it is yellow).
 //   closed:                  4 on any class.
 // A share outside 0-1.5 or a negative or non-numeric km/h counts as missing.
 import { TRAFFIC } from './config.js';
@@ -44,10 +45,13 @@ export function scoreParts(input, lean = 0, cfg = TRAFFIC) {
     }
     if (input.cls === 'immigration') {
         const im = cfg.immigration;
+        // Against a fixed normal speed, faster than it counts as the normal time (a ratio of 1), as TomTom's share
+        // through a checkpoint never goes over 1: otherwise Tuas (no share) at over 10 km/h would show green.
+        const fixed = (normal) => (kmh > 0 ? Math.max(1, normal / kmh) : Infinity);
         let ratio = null;
-        if (im.normalKmh && kmh != null) ratio = kmh > 0 ? im.normalKmh / kmh : Infinity;
+        if (im.normalKmh && kmh != null) ratio = fixed(im.normalKmh);
         else if (share != null) ratio = share > 0 ? 1 / share : Infinity;
-        else if (im.fallbackNormalKmh && kmh != null) ratio = kmh > 0 ? im.fallbackNormalKmh / kmh : Infinity;
+        else if (im.fallbackNormalKmh && kmh != null) ratio = fixed(im.fallbackNormalKmh);
         if (ratio == null) return none;
         return { ...none, ratio, score: Math.min(4, im.floorScore + im.timeRatio.filter((t) => ratio >= t).length) };
     }

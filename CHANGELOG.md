@@ -2,6 +2,16 @@
 
 Repo and deploy changes that are not worth repeating in long-lived READMEs. For what is live in GCP, query project `swiftborder` and refresh [docs/inventory.md](docs/inventory.md).
 
+## 2026-12-15 (LinkPulse: looser share bands, checkpoint bands from green)
+
+- Why: on `/backend/colours.html`, border roads with a normal (free-flow) speed of 80–90 km/h read orange at 40 km/h (share 0.47) where Google Maps drew them clear, and the JB side To Johor read orange from the share alone. Inside the checkpoints, Google mostly draws orange or red.
+- `hosting/linkpulse/js/config.js` `TRAFFIC.relative` (A, every road outside a checkpoint): green from 50% of normal, yellow 40–50%, orange 30–40%, red 20–30%, dark red under 20% (was 80/60/40/20%). B (km/h by class) is unchanged, so a motorway still needs 65 km/h for green and a slow border road is still never green.
+- `TRAFFIC.immigration` (C): `timeRatio` 1 / 1.25 / 2 / 3 from `floorScore` 0: under 1× green, 1–1.25× yellow, 1.25–2× orange, 2–3× red, 3× and over dark red (was under 1.5× yellow, 1.5–2× orange, never green). TomTom's share through the booths never goes over 1, so a checkpoint is yellow at best. `traffic.js`: against a fixed normal speed (Tuas's 10 km/h fallback, or `normalKmh`) a faster speed counts as a ratio of 1, so Tuas checkpoints over 10 km/h stay yellow rather than turning green.
+- Queues follow the colours, so orange inside a checkpoint (1.25× and over, was 1.5×) starts a queue there sooner.
+- Effect, main against this change on the live feed's last 3 hours (to about 10:40 SGT, 15 Dec), shown colour by length: every change outside a checkpoint is one or two steps lighter (Woodlands To Johor, border road 16.2 km yellow → green, 4.4 km orange → yellow, 2.1 km orange → green; motorway 4.5 km yellow → green); inside the checkpoints 1.6 km (To Johor) and 2.3 km (To Singapore) yellow → orange at Woodlands, 2.3 and 1.4 km at Tuas; no checkpoint piece turned green; Tuas roads unchanged. Not scored against Google; set by eye.
+- `/backend/colours.html`'s rules card prints the new bands from the config; its checkpoint note now says yellow at best. README and `docs/findings.md` (item 16) updated.
+- Tests: `traffic.test.mjs` (the 85 km/h-normal border road at 40 km/h is yellow; the checkpoint bands; Tuas at 15 km/h yellow, 7 km/h orange; the hold test keeps the old bands it was written for) and `queues.test.mjs` (shares moved to the new bands). 18 LinkPulse tests pass. In Chromium the backend page renders the new bands with no page errors.
+
 ## 2026-12-15 (LinkPulse: colour hold off)
 
 - Why: the fetcher reads TomTom every 10 minutes, and the hold kept a colour while a value sat within 0.03 of share or 2 km/h of a threshold, so a change often showed a reading late: in effect the map moved every 20 minutes. Seen on `/backend/colours.html`: share 0.61 and 25 km/h on a border road, yellow on both A and B, shown orange ("held, now yellow").
