@@ -584,22 +584,25 @@ export async function loadRoutes() {
 
 // Every reading of a crossing in a direction from the last `windowMin` minutes of the feed, newest first, with each
 // piece of road as LinkPulse colours it: its inputs (tile km/h, route km/h, share of normal, the normal speed they
-// imply, TomTom road type, class, checkpoint), the parts of its score (A share, B km/h, C time ratio), its score on
+// imply, TomTom road type, class, checkpoint), the parts of its score (A share, B km/h), its score on
 // this reading alone and the score shown after the hold. The same code as the site's line (readingPieces,
 // heldPieces), so the page cannot drift from it.
-// TomTom's normal (free-flow) speed, tile km/h / share, with the range the rounding of both allows: the share comes
-// to 2 decimals, the km/h to 1 (gmapfetcher 1.22.0) or, on older readings, in steps of 5 (`kmhStep`). None where
-// either is 0 or missing: a standing road says nothing about its normal speed.
-export function normalSpeed(tileKmh, share, kmhStep = 1) {
+// TomTom's normal (free-flow) speed, tile km/h / share, with the range the rounding of both allows (for the
+// tooltip): the km/h to 1 (gmapfetcher 1.22.0) or, on older readings, in steps of 5 (`kmhStep`); the share to 3
+// decimals (1.23.0) or 2 (`shareStep`). None where either is 0 or missing: a standing road says nothing about its
+// normal speed.
+export function normalSpeed(tileKmh, share, kmhStep = 1, shareStep = 0.001) {
     if (!(tileKmh > 0) || !(share > 0)) return null;
-    const e = kmhStep / 2;
-    return { kmh: tileKmh / share, lo: Math.max(0, tileKmh - e) / Math.min(1, share + 0.005), hi: (tileKmh + e) / Math.max(0.001, share - 0.005) };
+    const e = kmhStep / 2, s = shareStep / 2;
+    return { kmh: tileKmh / share, lo: Math.max(0, tileKmh - e) / Math.min(1, share + s), hi: (tileKmh + e) / Math.max(0.0001, share - s) };
 }
 // A reading's km/h step: 5 when every tile km/h in it sits on TomTom's old steps (0, 3, 5, 10 ...), else 1.
 const kmhStepOf = (inputs) => {
     const v = inputs.map((i) => i.tileKmh).filter((k) => typeof k === 'number');
     return v.length && v.every((k) => k % 5 === 0 || k === 3) ? 5 : 1;
 };
+// A reading's share step: 0.001 when any share in it has a third decimal, else 0.01.
+const shareStepOf = (inputs) => (inputs.some((i) => typeof i.share === 'number' && Math.abs(i.share * 100 - Math.round(i.share * 100)) > 1e-6) ? 0.001 : 0.01);
 export function colourDetail(cKey, dirKey, windowMin = 30) {
     const g = routeGeometry(cKey, dirKey);
     if (!g?.latest) return null;
@@ -610,10 +613,10 @@ export function colourDetail(cKey, dirKey, windowMin = 30) {
         const gp = google.filter((p) => Math.abs(p.t - r.t) <= 10 * 60000).sort((x, y) => Math.abs(x.t - r.t) - Math.abs(y.t - r.t))[0];
         // Pieces that differ only in the route's own km/h (cut at its stretches, not used while the tile has a
         // speed) are joined, with that km/h as a range.
-        const same = ['zone', 'roadType', 'cls', 'tileKmh', 'kmh', 'share', 'a', 'b', 'ratio', 'score', 'shown'];
+        const same = ['zone', 'roadType', 'cls', 'tileKmh', 'kmh', 'share', 'a', 'b', 'score', 'shown'];
         const pieces = [];
         const held = heldPieces(g, r);
-        const step = kmhStepOf(held.map((h) => h[3]));
+        const step = kmhStepOf(held.map((h) => h[3])), shareStep = shareStepOf(held.map((h) => h[3]));
         for (const [a, b, shown, input] of held) {
             const m = (a + b) / 2;
             const parts = scoreParts(input);
@@ -623,10 +626,10 @@ export function colourDetail(cKey, dirKey, windowMin = 30) {
                 zone: g.zones.find((z) => m >= z.from && m <= z.to)?.name || null,
                 roadType: input.roadType, cls: input.cls,
                 tileKmh: input.tileKmh, routeKmh: input.routeKmh, routeKmhMax: input.routeKmh, kmh: input.kmh, share,
-                normalKmh: normalSpeed(input.tileKmh, share, step)?.kmh ?? null,
-                normalLo: normalSpeed(input.tileKmh, share, step)?.lo ?? null,
-                normalHi: normalSpeed(input.tileKmh, share, step)?.hi ?? null,
-                a: parts.a, b: parts.b, ratio: parts.ratio, score: parts.score, shown,
+                normalKmh: normalSpeed(input.tileKmh, share, step, shareStep)?.kmh ?? null,
+                normalLo: normalSpeed(input.tileKmh, share, step, shareStep)?.lo ?? null,
+                normalHi: normalSpeed(input.tileKmh, share, step, shareStep)?.hi ?? null,
+                a: parts.a, b: parts.b, score: parts.score, shown,
             };
             const last = pieces.at(-1);
             if (last && same.every((k) => last[k] === p[k])) {

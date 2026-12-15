@@ -103,7 +103,8 @@ test('buildApproaches sends speeds, and relative shares when there are any, tied
 });
 
 test('relativeLevel and checkRelative: shares within 0-1, anything else refused', () => {
-  assert.equal(relativeLevel(0.666), 0.67);
+  assert.equal(relativeLevel(0.666), 0.666);
+  assert.equal(relativeLevel(0.023000000044703484), 0.023); // TomTom's float32 of 0.023
   assert.equal(relativeLevel(1.2), 1);
   assert.equal(relativeLevel(-0.1), 0);
   assert.equal(checkRelative([tline(103.77, 1.4, 1.41, 0.3), tline(103.77, 1.4, 1.41, 1)]), null);

@@ -182,46 +182,42 @@ export const COMPARE = {
 // Congestion level on whole minutes (classic site: <30 / 30-50 / >50).
 export const LEVEL = { warn: 30, danger: 50 };
 
-// Traffic colours (V1 classification, 2026-12-14): what a driver would call the traffic on each piece of road, from
-// three inputs: the speed as a share of that piece's own normal (free-flow) speed, the speed in km/h, and the kind
-// of road. Every number here is a setting; traffic.js applies them and nothing else decides a colour.
+// Traffic colours (V2 rules, 2026-12-15): what a driver would call the traffic on each piece of road, from three
+// inputs: the speed as a share of that piece's own normal (free-flow) speed, the speed in km/h, and the kind of road.
+// Every number here is a setting; traffic.js applies them and nothing else decides a colour.
 //
-//   A. relative: the share of normal speed (TomTom's free-flow speed for that piece, from the feeds' `rel` on the
-//      route and `relative` on the approach roads) gives a score, 0 green to 4 dark red;
-//   B. absolute: the km/h gives a second score by road class, so a slow road with a low normal speed is never
-//      green; a motorway or border road takes the worse of A and B;
-//   C. immigration (inside a checkpoint): the time through it against its normal time (normal speed / speed, which
-//      is 1 / share) decides alone. Moving at the normal speed is already yellow, because clearing a checkpoint is
-//      slow even when clear (Google Maps mostly draws the checkpoints orange or red).
+// One rule for every class (motorway, border road, immigration inside a checkpoint):
+//   A. share: the share of normal speed, TomTom's own (now / its free flow for that piece, from the feeds' `rel` on
+//      the route and `relative` on the approach roads), against the class's share floors;
+//   B. km/h: the speed against the class's km/h floors;
+//   the piece takes the lighter of A and B on the roads and the darker inside a checkpoint (`combine`, per class).
 //
-// Where there is no share (Tuas, an older reading, a piece the tiles miss) B decides alone, on the route's km/h;
-// with no speed at all the piece is `unknown` (grey), never green.
+// Where there is no share (Tuas, an older reading, a piece the tiles miss) B decides alone; with no km/h, A alone; with
+// neither the piece is `unknown` (grey), never green.
 export const TRAFFIC = {
     // By score, 0 to 4. Checked with the dataviz palette validator (light map): colour-blind separation of
     // neighbours ΔE 14.2, normal vision 18.8.
     colors: ['#1fb87e', '#f5cc3a', '#ee7d26', '#d01c36', '#7a0a1c'],
     names: ['green', 'yellow', 'orange', 'red', 'dark_red'],
     unknown: '#a3acb9',
-    // A. The lowest share of normal speed for scores 0-3 (>= 50% green, 40-50% yellow, 30-40% orange, 20-30% red);
-    // below the last, 4 (dark red). The same on every road outside a checkpoint. Since 15 Dec 2026, from 80/60/40/20:
-    // many border roads have a normal of 80-90 km/h, so 40 km/h on them read orange where Google Maps draws the
-    // road clear. Half of a 90 km/h normal is 45, so a motorway needs B's 45 km/h to show better than orange anyway.
-    relative: [0.5, 0.4, 0.3, 0.2],
-    // B. The lowest km/h for scores 0-3 by road class; below the last, 4. Tile km/h is to the nearest 1 from
-    // gmapfetcher 1.22.0 (trafficLevelStep=1); before, TomTom sent steps of 5 (0, 3, 5, 10, 15 ...).
-    absolute: {
-        motorway: [65, 45, 25, 10],
-        border_road: [30, 20, 12, 5],
+    // Per class, the lowest value for scores 0-3 (green, yellow, orange, red); below the last, 4 (dark red).
+    //   share: of TomTom's normal speed for the piece. kmh: the speed.
+    //   The two were set to agree on a road at a typical normal speed (motorway 90 km/h, border road 50, inside a
+    //   checkpoint 15): share = km/h / that speed, to 2 decimals. Those speeds are only how the floors were chosen;
+    //   A always uses TomTom's own normal for the piece. Set 15 Dec 2026 by eye against Google Maps on
+    //   /backend/colours.html; not fitted. Tile km/h is to the nearest 1 from gmapfetcher 1.22.0.
+    //   combine: how A and B make one score, 'lighter' (the better of the two) or 'darker' (the worse); a class
+    //   without one takes the top-level `combine`. On the roads the lighter: a border road whose TomTom normal is
+    //   80 km/h, at 40 km/h, is green on its km/h; a slow road moving at its own normal is green on its share.
+    //   Inside a checkpoint the darker: TomTom's normal through the Woodlands booths is about 9-11 km/h, so a booth
+    //   crawling at 10 km/h is at share 1, and only its km/h keeps it from green (green from 15 km/h). On 15 Dec
+    //   07:40-10:40, the lighter drew 26-46% of the Woodlands checkpoints green, the darker 5-23%.
+    rules: {
+        motorway: { share: [0.56, 0.44, 0.22, 0.11], kmh: [50, 40, 20, 10] },
+        border_road: { share: [0.6, 0.4, 0.2, 0.1], kmh: [30, 20, 10, 5] },
+        immigration: { share: [1, 0.67, 0.33, 0.2], kmh: [15, 10, 5, 3], combine: 'darker' },
     },
-    // C. Inside a checkpoint. timeRatio: time against normal time at which the score steps up from floorScore
-    // (< 1x green, 1-1.25x yellow, 1.25-2x orange, 2-3x red, >= 3x dark red). TomTom's speed through the booths does
-    // not go over its free flow, so the ratio is 1 at best and a checkpoint shows yellow at best. Since 15 Dec 2026,
-    // from < 1.5x yellow, 1.5-2x orange: closer to Google Maps, which mostly draws the checkpoints orange or red.
-    // The normal time is TomTom's free flow for that piece (about 9-11 km/h through the Woodlands booths, 14 Dec
-    // 2026), unless normalKmh sets one speed for all checkpoints. noShareClass: where there is no share (Tuas, older
-    // readings), the km/h alone on that class's B rules (since 15 Dec 2026; it was the time against a 10 km/h normal).
-    // null: grey.
-    immigration: { timeRatio: [1, 1.25, 2, 3], floorScore: 0, normalKmh: null, noShareClass: 'border_road' },
+    combine: 'lighter',
     // Which km/h feeds B: 'tiles' (the same TomTom flow tiles as the share, so A and B agree on the moment) or
     // 'route' (the route's own speeds, which also give the trip time). Either falls back to the other.
     speedSource: 'tiles',

@@ -32,8 +32,9 @@ export const APPROACH_TILES = {
   levelStep: { absolute: 1 },
 };
 
-// A relative traffic_level as a share, 2 decimals, within 0-1.
-export const relativeLevel = (v) => Math.round(Math.min(1, Math.max(0, v)) * 100) / 100;
+// A relative traffic_level as a share, 3 decimals (as TomTom sends it; 2 until 1.23.0), within 0-1. At crawling
+// speeds the normal speed worked out from it (km/h / share) needs the third: 3 km/h at 0.10 is 30 km/h, at 0.105 29.
+export const relativeLevel = (v) => Math.round(Math.min(1, Math.max(0, v)) * 1000) / 1000;
 
 // Relative tiles whose levels are not shares (any over 1.5) are refused rather than drawn wrong: the website then
 // falls back to the km/h colours. Returns an error string, or null when the features look like shares.
