@@ -24,8 +24,15 @@ const MAX_SHARE = 1.5;
 // `input`: { share, kmh, closed, cls }. `lean`: -1, 0 or +1: the values moved by the hysteresis margins toward slower
 // (-1) or faster (+1), for heldScore.
 export function scoreOf(input, lean = 0, cfg = TRAFFIC) {
-    if (!input) return null;
-    if (input.closed) return 4;
+    return scoreParts(input, lean, cfg).score;
+}
+
+// The same, with its parts, for the backend's road colours page: { a, b, ratio, score }. a: the share's score (A),
+// b: the km/h score (B), ratio: time against normal time inside a checkpoint (C); null where not used.
+export function scoreParts(input, lean = 0, cfg = TRAFFIC) {
+    const none = { a: null, b: null, ratio: null, score: null };
+    if (!input) return none;
+    if (input.closed) return { ...none, score: 4 };
     const h = cfg.hysteresis || {};
     let share = num(input.share);
     let kmh = num(input.kmh);
@@ -41,15 +48,15 @@ export function scoreOf(input, lean = 0, cfg = TRAFFIC) {
         if (im.normalKmh && kmh != null) ratio = kmh > 0 ? im.normalKmh / kmh : Infinity;
         else if (share != null) ratio = share > 0 ? 1 / share : Infinity;
         else if (im.fallbackNormalKmh && kmh != null) ratio = kmh > 0 ? im.fallbackNormalKmh / kmh : Infinity;
-        if (ratio == null) return null;
-        return Math.min(4, im.floorScore + im.timeRatio.filter((t) => ratio >= t).length);
+        if (ratio == null) return none;
+        return { ...none, ratio, score: Math.min(4, im.floorScore + im.timeRatio.filter((t) => ratio >= t).length) };
     }
     const floors = cfg.absolute[input.cls];
-    if (!floors) return null; // a class with no rules: unknown, never a guess
+    if (!floors) return none; // a class with no rules: unknown, never a guess
     const a = share != null ? byFloor(share, cfg.relative) : null;
     const b = kmh != null ? byFloor(kmh, floors) : null;
-    if (a == null && (b == null || cfg.requireShare)) return null;
-    return Math.max(a ?? 0, b ?? 0);
+    if (a == null && (b == null || cfg.requireShare)) return { ...none, a, b };
+    return { ...none, a, b, score: Math.max(a ?? 0, b ?? 0) };
 }
 
 // The score with the colour held: when the reading before showed `prev` and the new values are within the margins

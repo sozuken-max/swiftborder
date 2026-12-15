@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!-- Unlisted like /backend: nothing public links here and crawlers are told not to index it. It reads only the
+         public route feed, so it needs no password. -->
+    <meta name="robots" content="noindex, nofollow, noarchive, nosnippet">
+    <meta name="referrer" content="no-referrer">
+    <title>SwiftBorder | Road colours</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>⚡</text></svg>">
+    <style>
+        /* The road colours LinkPulse draws on its route line, piece by piece, with every input and the parts of each
+           score, for the last 30 minutes of route readings. Computed by LinkPulse's own modules (data.js
+           colourDetail, traffic.js scoreParts, config.js TRAFFIC), so this page shows what the site shows. */
+        :root {
+            color-scheme: dark;
+            --page: #070b13;
+            --surface: #111827;
+            --surface-2: #0c1320;
+            --hairline: #243042;
+            --grid: #1c2636;
+            --ink: #f1f5f9;
+            --ink-2: #94a3b8;
+            --accent: #00f2fe;
+            --font-heading: 'Outfit', system-ui, -apple-system, "Segoe UI", sans-serif;
+            --font-body: 'Plus Jakarta Sans', system-ui, -apple-system, "Segoe UI", sans-serif;
+        }
+        * { box-sizing: border-box; }
+        body { margin: 0; background: var(--page); color: var(--ink); font: 14px/1.45 var(--font-body); }
+        header { border-bottom: 1px solid var(--hairline); background: var(--surface-2); }
+        .wrap { max-width: 1320px; margin: 0 auto; padding: 0 20px; }
+        header .wrap { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; padding-top: 14px; padding-bottom: 14px; }
+        header .actions { margin-left: auto; display: flex; gap: 8px; }
+        h1 { font: 700 20px var(--font-heading); margin: 0; }
+        h1 span { color: var(--accent); }
+        h2 { font: 600 16px var(--font-heading); margin: 0 0 2px; }
+        a { color: var(--accent); }
+        .card { background: var(--surface); border: 1px solid var(--hairline); border-radius: 12px; padding: 16px 18px; margin-top: 16px; }
+        .card-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 8px 16px; flex-wrap: wrap; margin-bottom: 10px; }
+        .muted { color: var(--ink-2); font-size: 12.5px; }
+        .filters { display: flex; flex-wrap: wrap; gap: 14px 22px; align-items: flex-end; padding: 16px 0 4px; }
+        .f { display: flex; flex-direction: column; gap: 5px; }
+        .f > .lbl { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-2); font-weight: 600; }
+        .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+        .seg { display: inline-flex; border: 1px solid var(--hairline); border-radius: 8px; overflow: hidden; }
+        .seg button, .btn { background: var(--surface); color: var(--ink-2); border: 0; padding: 6px 11px; font: inherit; font-size: 13px; cursor: pointer; }
+        .seg button + button { border-left: 1px solid var(--hairline); }
+        .seg button[aria-pressed=true] { background: #1d2a3f; color: var(--ink); font-weight: 600; }
+        .btn { border: 1px solid var(--hairline); border-radius: 8px; text-decoration: none; }
+        .btn:hover, .seg button:hover { background: #18233a; }
+        button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+        .status { margin-top: 8px; min-height: 20px; font-size: 13px; color: var(--ink-2); }
+        .status.err { color: #ff8a8a; }
+
+        /* Numbers in the text inks; a colour is a swatch beside its name, never coloured text. */
+        .sw { display: inline-flex; align-items: center; gap: 6px; }
+        .sw i { width: 11px; height: 11px; border-radius: 3px; background: var(--c); box-shadow: 0 0 0 1px rgba(255, 255, 255, .28); flex: none; }
+        .sw.none { color: var(--ink-2); }
+
+        table { border-collapse: collapse; width: 100%; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+        th, td { text-align: right; padding: 5px 7px; border-bottom: 1px solid var(--grid); white-space: nowrap; }
+        th { color: var(--ink-2); font-weight: 600; position: sticky; top: 0; background: var(--surface); vertical-align: bottom; }
+        th .sub-h { display: block; font-weight: 400; font-size: 11px; }
+        .l { text-align: left; }
+        td.shown { border-left: 4px solid var(--c); padding-left: 10px; text-align: left; }
+        tr.cp td { background: rgba(148, 163, 184, .06); }
+        .held, td .sub { display: block; color: var(--ink-2); font-size: 11px; line-height: 1.2; }
+        th.c, td.c { text-align: center; }
+        td.road { max-width: 190px; overflow: hidden; text-overflow: ellipsis; color: var(--ink); }
+        .sw i { width: 13px; height: 13px; }
+        .scroll { overflow-x: auto; }
+
+        .rules { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 10px 24px; }
+        .rules table td:first-child, .rules table th:first-child { text-align: left; }
+        .rules h3 { font: 600 13px var(--font-body); margin: 6px 0 4px; }
+        .rules p { margin: 6px 0 0; }
+
+        /* The route as drawn: the shown colours in proportion, checkpoints outlined. */
+        .strip { position: relative; display: flex; height: 14px; border-radius: 4px; overflow: hidden; margin: 6px 0 4px; }
+        .strip i { display: block; height: 100%; background: var(--c); }
+        .strip b { position: absolute; top: 0; bottom: 0; border: 2px solid #fff; border-radius: 3px; mix-blend-mode: normal; }
+        .strip-scale { display: flex; justify-content: space-between; font-size: 11px; color: var(--ink-2); }
+        .stats { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 13px; color: var(--ink-2); }
+        .stats b { color: var(--ink); font-variant-numeric: tabular-nums; }
+        main { padding-bottom: 40px; }
+        @media (max-width: 640px) {
+            .wrap { padding: 0 12px; }
+            .card { padding: 12px; margin-top: 12px; border-radius: 10px; }
+            h1 { font-size: 17px; }
+        }
+    </style>
+</head>
+
+<body>
+    <header>
+        <div class="wrap">
+            <h1>Swift<span>Border</span> · Road colours</h1>
+            <div class="actions"><a class="btn" href="./">Backend data</a></div>
+        </div>
+    </header>
+    <main class="wrap">
+        <div class="filters">
+            <div class="f"><span class="lbl">Crossing</span>
+                <div class="seg" id="crossing" role="group" aria-label="Crossing">
+                    <button type="button" data-v="woodlands">Woodlands</button>
+                    <button type="button" data-v="tuas">Tuas</button>
+                </div>
+            </div>
+            <div class="f"><span class="lbl">Direction</span>
+                <div class="seg" id="dir" role="group" aria-label="Direction">
+                    <button type="button" data-v="SG_TO_MY">To Johor</button>
+                    <button type="button" data-v="MY_TO_SG">To Singapore</button>
+                </div>
+            </div>
+            <div class="f"><span class="lbl">Window</span>
+                <div class="seg" id="window" role="group" aria-label="Window">
+                    <button type="button" data-v="30">Last 30 min</button>
+                    <button type="button" data-v="60">1 h</button>
+                    <button type="button" data-v="180">3 h</button>
+                </div>
+            </div>
+            <div class="f"><span class="lbl">&nbsp;</span>
+                <div class="row"><button class="btn" id="reload" type="button">Reload now</button><button class="btn" id="csv" type="button">Download CSV</button></div>
+            </div>
+        </div>
+        <div class="status" id="status" role="status"></div>
+        <section class="card">
+            <div class="card-head"><div><h2>Colour rules now</h2><div class="muted">From LinkPulse's <code>config.js</code> <code>TRAFFIC</code>, as deployed with this page.</div></div></div>
+            <div class="rules" id="rules"></div>
+        </section>
+        <div id="readings"></div>
+    </main>
+
+    <script type="module">
+        import { TRAFFIC, REFRESH, CROSSINGS, DIRS } from '../linkpulse/js/config.js';
+        import { loadRoutes, colourDetail, feedsNewest } from '../linkpulse/js/data.js';
+        import { nextRefresh } from '../linkpulse/js/refresh.js';
+
+        const $ = (s) => document.querySelector(s);
+        const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+        const KEY = 'sb.colours';
+        const state = { crossing: 'woodlands', dir: 'SG_TO_MY', window: 30, ...JSON.parse(localStorage.getItem(KEY) || '{}') };
+        const NAMES = ['green', 'yellow', 'orange', 'red', 'dark red'];
+        const clock = (t) => new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Singapore' });
+        const sw = (score, extra = '') => (score == null
+            ? '<span class="sw none">–</span>'
+            : `<span class="sw"><i style="--c:${TRAFFIC.colors[score]}"></i>${NAMES[score]}${extra}</span>`);
+        // A colour alone, its name in the tooltip and for screen readers (the A, B and C columns).
+        const dot = (score) => (score == null ? '<span class="sw none">–</span>'
+            : `<span class="sw" title="${NAMES[score]}"><i style="--c:${TRAFFIC.colors[score]}" role="img" aria-label="${NAMES[score]}"></i></span>`);
+        const n = (v, d = 0) => (v == null || !Number.isFinite(v) ? '–' : v.toFixed(d));
+        const km = (m) => (m / 1000).toFixed(2);
+
+        // ── Rules ───────────────────────────────────────────────────────────
+        function rulesHtml() {
+            const band = (floors, fmt) => floors.map((f, i) => `<tr><td>${sw(i)}</td><td>≥ ${fmt(f)}${i ? ` and &lt; ${fmt(floors[i - 1])}` : ''}</td></tr>`).join('')
+                + `<tr><td>${sw(4)}</td><td>&lt; ${fmt(floors.at(-1))}</td></tr>`;
+            const im = TRAFFIC.immigration, H = TRAFFIC.hysteresis;
+            const classes = Object.entries(TRAFFIC.absolute);
+            const ratioRows = [`<tr><td>${sw(im.floorScore)}</td><td>&lt; ${im.timeRatio[0]}×</td></tr>`,
+                ...im.timeRatio.map((r, i) => `<tr><td>${sw(Math.min(4, im.floorScore + i + 1))}</td><td>≥ ${r}×${im.timeRatio[i + 1] ? ` and &lt; ${im.timeRatio[i + 1]}×` : ''}</td></tr>`)].join('');
+            return `
+                <div><h3>A · share of normal speed (all roads outside checkpoints)</h3><table><tbody>${band(TRAFFIC.relative, (f) => f.toFixed(2))}</tbody></table></div>
+                ${classes.map(([c, f]) => `<div><h3>B · km/h, ${esc(c.replace('_', ' '))}</h3><table><tbody>${band(f, (x) => `${x} km/h`)}</tbody></table></div>`).join('')}
+                <div><h3>C · inside a checkpoint: time against normal time</h3><table><tbody>${ratioRows}</tbody></table>
+                    <p class="muted">Ratio = ${im.normalKmh ? `${im.normalKmh} km/h ÷ km/h` : '1 ÷ share'}${im.fallbackNormalKmh ? ` (no share: ${im.fallbackNormalKmh} km/h ÷ km/h)` : ''}. Never green.</p></div>
+                <div><h3>Which applies</h3>
+                    <p class="muted">Outside a checkpoint: the worse of A and B. Inside: C alone. Class: TomTom road type (${Object.entries(TRAFFIC.classes.roadTypes).map(([t, c]) => `${esc(t)} → ${esc(c)}`).join(', ')}, else ${esc(TRAFFIC.classes.defaultClass)}). Km/h: ${TRAFFIC.speedSource === 'tiles' ? 'the flow tile’s (steps of 5), else the route’s' : 'the route’s, else the tile’s'}.</p>
+                    <p class="muted">Hold: a value within ${H.share} of share or ${H.kmh} km/h of the threshold it crossed keeps the colour before, over the last ${H.readings} readings (none more than ${H.maxGapMin} min apart). “Shown” is after the hold.</p>
+                    <p class="muted"><b>Now</b> km/h: TomTom’s flow tile, the speed on the road at this reading (steps of 5). <b>Normal</b> km/h: TomTom’s free-flow speed for that road, what it does when clear, worked out as now ÷ share (rough, as now comes in steps of 5; left out under a share of 0.25). <b>Share</b> = now ÷ normal, TomTom’s relative tile. <b>Route</b> km/h: TomTom Routing’s speed for the stretch (a range where several meet one piece), used only where the tile has no speed. Road names: OpenStreetMap.</p></div>`;
+        }
+
+        // ── Readings ────────────────────────────────────────────────────────
+        function readingHtml(r, zones, routeId) {
+            const L = r.distanceM || 1;
+            const strip = r.pieces.map((p) => `<i style="--c:${p.shown == null ? TRAFFIC.unknown : TRAFFIC.colors[p.shown]};width:${((p.toM - p.fromM) / L) * 100}%" title="${km(p.fromM)}–${km(p.toM)} km: ${p.shown == null ? 'unknown' : NAMES[p.shown]}"></i>`).join('')
+                + zones.map((z) => `<b style="left:${z.from * 100}%;width:${(z.to - z.from) * 100}%" title="${esc(z.name)}"></b>`).join('');
+            const rows = r.pieces.map((p) => {
+                const imm = p.cls === 'immigration';
+                const held = p.shown !== p.score ? `<span class="held">held (now ${p.score == null ? '–' : NAMES[p.score]})</span>` : '';
+                return `<tr class="${imm ? 'cp' : ''}">
+                    <td class="l">${km(p.fromM)}–${km(p.toM)}</td><td>${Math.round(p.toM - p.fromM)}</td>
+                    <td class="l road" title="${esc(roadName(routeId, p.fromM, p.toM, L, true))}">${esc(roadName(routeId, p.fromM, p.toM, L))}</td><td class="l">${esc(p.roadType || '–')}</td><td class="l">${esc(p.cls)}${p.zone ? `<span class="sub">${esc(p.zone)}</span>` : ''}</td>
+                    <td>${n(p.tileKmh)}</td><td>${p.routeKmhMax != null && p.routeKmhMax !== p.routeKmh ? `${n(p.routeKmh, 1)}–${n(p.routeKmhMax, 1)}` : n(p.routeKmh, 1)}</td><td>${n(p.share, 2)}</td><td>${p.normalKmh == null ? '–' : `≈${n(p.normalKmh)}`}</td>
+                    <td class="c">${imm ? '' : dot(p.a)}</td><td class="c">${imm ? '' : dot(p.b)}</td><td class="l">${imm ? (p.ratio == null ? '–' : `${dot(p.score)} ${n(p.ratio, 2)}×`) : ''}</td>
+                    <td class="shown" style="--c:${p.shown == null ? TRAFFIC.unknown : TRAFFIC.colors[p.shown]}">${sw(p.shown)}${held}</td></tr>`;
+            }).join('');
+            return `<section class="card">
+                <div class="card-head"><div><h2>${clock(r.t)} · ${esc(DIRS[state.dir].label)} · ${esc(CROSSINGS[state.crossing].short)}</h2>
+                    <div class="stats"><span>Shown time <b>${n(r.min)} min</b></span>${r.rawMin != null ? `<span>TomTom <b>${n(r.rawMin)} min</b></span>` : ''}${r.free != null ? `<span>Free flow <b>${n(r.free)} min</b></span>` : ''}${r.google ? `<span>Google <b>${n(r.google.min)} min</b> at ${clock(r.google.t)}</span>` : ''}<span>${km(L)} km</span></div></div></div>
+                <div class="strip" aria-hidden="true">${strip}</div>
+                <div class="strip-scale"><span>0 km</span><span>${km(L)} km</span></div>
+                <div class="scroll"><table>
+                    <thead><tr><th class="l">km</th><th>m</th><th class="l">Road</th><th class="l">TomTom road type</th><th class="l">Class<span class="sub-h">checkpoint</span></th>
+                        <th title="TomTom flow tile: the speed on the road now, in steps of 5">Now<span class="sub-h">km/h, tile</span></th><th title="TomTom Routing's speed for the stretch: used only where the tile has none">Route<span class="sub-h">km/h</span></th><th title="Now ÷ normal, from TomTom's relative tile">Share<span class="sub-h">now ÷ normal</span></th><th title="TomTom's free-flow speed for the road: now ÷ share">Normal<span class="sub-h">km/h, free flow</span></th>
+                        <th class="c">A<span class="sub-h">share</span></th><th class="c">B<span class="sub-h">km/h</span></th><th class="l">C<span class="sub-h">time ratio</span></th><th class="l">Shown</th></tr></thead>
+                    <tbody>${rows}</tbody></table></div>
+            </section>`;
+        }
+
+        // Road names along each route (route-names.json, built offline by scripts/build_route_names.mjs from
+        // OpenStreetMap). Shown: the one or two names covering most of the piece (each at least a quarter of it, else
+        // the longest), in the order driven; `all`: every name covering at least 20 m, for the tooltip and the CSV.
+        let names = {};
+        fetch('route-names.json', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : null)).then((j) => { names = j?.routes || {}; render(); }).catch(() => {});
+        function roadName(routeId, fromM, toM, L, all = false) {
+            const a = fromM / L, b = toM / L;
+            const by = new Map();
+            for (const [x, y, nm] of names[routeId] || []) {
+                const o = Math.min(b, y) - Math.max(a, x);
+                if (o * L < 20) continue;
+                const e = by.get(nm) || { nm, o: 0, first: Math.max(a, x) };
+                e.o += o;
+                by.set(nm, e);
+            }
+            const list = [...by.values()];
+            list.sort((p, q) => q.o - p.o);
+            let pick = all ? list : list.filter((e, i) => i < 2 && e.o >= (b - a) / 4);
+            if (!pick.length && list.length) pick = [list[0]];   // many short lanes (inside a checkpoint): the longest
+            return pick.sort((p, q) => p.first - q.first).map((e) => e.nm).join(' → ');
+        }
+
+        let detail = null;
+        function render() {
+            for (const [id, k] of [['#crossing', 'crossing'], ['#dir', 'dir'], ['#window', 'window']]) {
+                document.querySelectorAll(`${id} button`).forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === String(state[k]))));
+            }
+            detail = colourDetail(state.crossing, state.dir, state.window);
+            $('#readings').innerHTML = detail?.readings.length
+                ? detail.readings.map((r) => readingHtml(r, detail.zones, detail.id)).join('')
+                : '<section class="card"><p class="muted">No readings for this crossing and direction in the feed.</p></section>';
+        }
+
+        function csv() {
+            if (!detail) return;
+            const head = ['reading_sgt', 'from_km', 'to_km', 'length_m', 'road', 'checkpoint', 'road_type', 'class', 'tile_kmh', 'route_kmh_min', 'route_kmh_max', 'share', 'normal_kmh', 'A', 'B', 'C_ratio', 'score', 'shown'];
+            const name = (s) => (s == null ? '' : NAMES[s]);
+            const lines = [head.join(',')];
+            for (const r of detail.readings) for (const p of r.pieces) {
+                lines.push([new Date(r.t).toLocaleString('sv-SE', { timeZone: 'Asia/Singapore' }), km(p.fromM), km(p.toM), Math.round(p.toM - p.fromM), roadName(detail.id, p.fromM, p.toM, r.distanceM || 1, true), p.zone || '', p.roadType || '', p.cls,
+                    p.tileKmh ?? '', p.routeKmh ?? '', p.routeKmhMax ?? '', p.share ?? '', p.normalKmh == null ? '' : p.normalKmh.toFixed(1), name(p.a), name(p.b), p.ratio == null ? '' : p.ratio.toFixed(2), name(p.score), name(p.shown)]
+                    .map((v) => (/[",]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : v)).join(','));
+            }
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' }));
+            a.download = `road-colours-${state.crossing}-${state.dir}.csv`;
+            a.click();
+        }
+
+        // ── Loading: on the fetcher's beat, as LinkPulse does (refresh.js) ──────
+        let timer = null, attempt = 0, nextAt = 0;
+        async function load() {
+            clearTimeout(timer);
+            $('#status').textContent = 'Reading the route feed…';
+            const res = await loadRoutes();
+            $('#status').className = res.ok ? 'status' : 'status err';
+            const plan = nextRefresh({ now: Date.now(), newest: feedsNewest(), attempt, cfg: REFRESH });
+            attempt = plan.attempt;
+            nextAt = plan.at;
+            timer = setTimeout(load, Math.max(1000, nextAt - Date.now()));
+            $('#status').textContent = res.ok
+                ? `Route feed written ${res.updated ? clock(res.updated) : '?'} SGT · next read ${clock(nextAt)} · times are SGT`
+                : `The route feed did not load (${res.error}). Trying again at ${clock(nextAt)}.`;
+            render();
+        }
+        document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() >= nextAt) { attempt = 0; load(); } });
+
+        for (const [id, k, conv] of [['#crossing', 'crossing', String], ['#dir', 'dir', String], ['#window', 'window', Number]]) {
+            $(id).addEventListener('click', (e) => {
+                const b = e.target.closest('button');
+                if (!b) return;
+                state[k] = conv(b.dataset.v);
+                localStorage.setItem(KEY, JSON.stringify(state));
+                render();
+            });
+        }
+        $('#reload').addEventListener('click', () => { attempt = 0; load(); });
+        $('#csv').addEventListener('click', csv);
+        $('#rules').innerHTML = rulesHtml();
+        load();
+    </script>
+</body>
+
+</html>
