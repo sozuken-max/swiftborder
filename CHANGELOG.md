@@ -2,6 +2,13 @@
 
 Repo and deploy changes that are not worth repeating in long-lived READMEs. For what is live in GCP, query project `swiftborder` and refresh [docs/inventory.md](docs/inventory.md).
 
+## 2026-12-15 (/backend/colours.html: normal km/h on every moving piece)
+
+- Why: Normal km/h (tile km/h ÷ share) was left out under a share of 0.25, because with km/h in steps of 5 it meant nothing there (5 km/h at 0.11 allows 22–71). From gmapfetcher 1.22.0 km/h comes to 1, and at 12:00 To Johor 11 of 33 pieces were blank only for that cutoff.
+- `hosting/linkpulse/js/data.js` `normalSpeed` (new): the normal speed and the range the rounding allows (share to 2 decimals, km/h to 1, or to 5 on a reading whose km/h all sit on TomTom's old steps). `colourDetail` gives it wherever share and km/h are above 0 (`normalLo`, `normalHi` beside `normalKmh`); none where either is 0 or missing, as a standing road says nothing of its normal. The `NORMAL_MIN_SHARE` cutoff is gone. LinkPulse's colours do not use it.
+- The page shows "≈88" where the range is within ±15%, else the range ("24–37", mostly 2–3 km/h at a share near 0.1), with the range in the tooltip and `normal_kmh_lo` / `normal_kmh_hi` in the CSV.
+- Tests: `traffic.test.mjs` adds `normalSpeed` (19 LinkPulse tests pass). In Chromium on the live feed, no page errors: at 12:00 To Johor every piece has a value or a range; 11:50 (old steps) shows wider ranges.
+
 ## 2026-12-15 (gmapfetcher 1.22.0: tile km/h to 1, not steps of 5)
 
 - Why: every tile km/h on `/backend/colours.html` was a multiple of 5 (or 3), so B's thresholds and the page's normal km/h (now ÷ share) were coarse. The fetcher never set `trafficLevelStep`; left out, TomTom's absolute tiles come in steps of 5, which its documentation does not say (it lists the parameter as optional, with no default). Checked on 15 Dec with 4 calls on tile 1614/1015: absolute 23 distinct values (0, 3, 5, 10 ... 100, 120) without the step, 95 with `trafficLevelStep=1`; relative 302 without a step (not quantised).
