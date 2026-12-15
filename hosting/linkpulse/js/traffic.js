@@ -5,7 +5,8 @@
 //   motorway / border_road:  max(A, B). A: the share of normal speed against TRAFFIC.relative. B: km/h against
 //                            TRAFFIC.absolute[class]. Without a share, B alone (or unknown with requireShare).
 //   immigration:             C alone: time against normal time (normal speed / speed) against
-//                            TRAFFIC.immigration.timeRatio, never below floorScore (never green).
+//                            TRAFFIC.immigration.timeRatio, never below floorScore (0 since 15 Dec 2026; at the normal
+//                            speed, a ratio of 1, it is yellow).
 //   closed:                  4 on any class.
 // A share outside 0-1.5 or a negative or non-numeric km/h counts as missing.
 import { TRAFFIC } from './config.js';
@@ -33,6 +34,7 @@ export function scoreParts(input, lean = 0, cfg = TRAFFIC) {
     const none = { a: null, b: null, ratio: null, score: null };
     if (!input) return none;
     if (input.closed) return { ...none, score: 4 };
+    let cls = input.cls;
     const h = cfg.hysteresis || {};
     let share = num(input.share);
     let kmh = num(input.kmh);
@@ -42,16 +44,22 @@ export function scoreParts(input, lean = 0, cfg = TRAFFIC) {
         if (share != null) share = Math.max(0, share + lean * (h.share || 0));
         if (kmh != null) kmh = Math.max(0, kmh + lean * (h.kmh || 0));
     }
-    if (input.cls === 'immigration') {
+    if (cls === 'immigration') {
         const im = cfg.immigration;
+        // Against a fixed normal speed, faster than it counts as the normal time (a ratio of 1), as TomTom's share
+        // through a checkpoint never goes over 1.
+        const fixed = (normal) => (kmh > 0 ? Math.max(1, normal / kmh) : Infinity);
         let ratio = null;
-        if (im.normalKmh && kmh != null) ratio = kmh > 0 ? im.normalKmh / kmh : Infinity;
+        if (im.normalKmh && kmh != null) ratio = fixed(im.normalKmh);
         else if (share != null) ratio = share > 0 ? 1 / share : Infinity;
-        else if (im.fallbackNormalKmh && kmh != null) ratio = kmh > 0 ? im.fallbackNormalKmh / kmh : Infinity;
-        if (ratio == null) return none;
-        return { ...none, ratio, score: Math.min(4, im.floorScore + im.timeRatio.filter((t) => ratio >= t).length) };
+        if (ratio != null) {
+            return { ...none, ratio, score: Math.min(4, im.floorScore + im.timeRatio.filter((t) => ratio >= t).length) };
+        }
+        // No share (Tuas): the km/h alone, on another class's B rules.
+        if (!im.noShareClass) return none;
+        cls = im.noShareClass;
     }
-    const floors = cfg.absolute[input.cls];
+    const floors = cfg.absolute[cls];
     if (!floors) return none; // a class with no rules: unknown, never a guess
     const a = share != null ? byFloor(share, cfg.relative) : null;
     const b = kmh != null ? byFloor(kmh, floors) : null;

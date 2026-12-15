@@ -191,7 +191,8 @@ export const LEVEL = { warn: 30, danger: 50 };
 //   B. absolute: the km/h gives a second score by road class, so a slow road with a low normal speed is never
 //      green; a motorway or border road takes the worse of A and B;
 //   C. immigration (inside a checkpoint): the time through it against its normal time (normal speed / speed, which
-//      is 1 / share) decides alone, and never shows green, because clearing a checkpoint is slow even when clear.
+//      is 1 / share) decides alone. Moving at the normal speed is already yellow, because clearing a checkpoint is
+//      slow even when clear (Google Maps mostly draws the checkpoints orange or red).
 //
 // Where there is no share (Tuas, an older reading, a piece the tiles miss) B decides alone, on the route's km/h;
 // with no speed at all the piece is `unknown` (grey), never green.
@@ -201,9 +202,11 @@ export const TRAFFIC = {
     colors: ['#1fb87e', '#f5cc3a', '#ee7d26', '#d01c36', '#7a0a1c'],
     names: ['green', 'yellow', 'orange', 'red', 'dark_red'],
     unknown: '#a3acb9',
-    // A. The lowest share of normal speed for scores 0-3 (>= 80% green, 60-80% yellow, 40-60% orange, 20-40% red);
-    // below the last, 4 (dark red).
-    relative: [0.8, 0.6, 0.4, 0.2],
+    // A. The lowest share of normal speed for scores 0-3 (>= 50% green, 40-50% yellow, 30-40% orange, 20-30% red);
+    // below the last, 4 (dark red). The same on every road outside a checkpoint. Since 15 Dec 2026, from 80/60/40/20:
+    // many border roads have a normal of 80-90 km/h, so 40 km/h on them read orange where Google Maps draws the
+    // road clear. Half of a 90 km/h normal is 45, so a motorway needs B's 45 km/h to show better than orange anyway.
+    relative: [0.5, 0.4, 0.3, 0.2],
     // B. The lowest km/h for scores 0-3 by road class; below the last, 4. TomTom's tile km/h comes in steps of 5
     // (0, 3, 5, 10, 15 ...), so 12 acts as 15 on tile speeds.
     absolute: {
@@ -211,10 +214,14 @@ export const TRAFFIC = {
         border_road: [30, 20, 12, 5],
     },
     // C. Inside a checkpoint. timeRatio: time against normal time at which the score steps up from floorScore
-    // (< 1.5x yellow, 1.5-2x orange, 2-3x red, >= 3x dark red). The normal time is TomTom's free flow for that piece
-    // (about 9-11 km/h through the Woodlands booths, 14 Dec 2026), unless normalKmh sets one speed for all
-    // checkpoints. fallbackNormalKmh: the normal speed where there is no share (Tuas, older readings).
-    immigration: { timeRatio: [1.5, 2, 3], floorScore: 1, normalKmh: null, fallbackNormalKmh: 10 },
+    // (< 1x green, 1-1.25x yellow, 1.25-2x orange, 2-3x red, >= 3x dark red). TomTom's speed through the booths does
+    // not go over its free flow, so the ratio is 1 at best and a checkpoint shows yellow at best. Since 15 Dec 2026,
+    // from < 1.5x yellow, 1.5-2x orange: closer to Google Maps, which mostly draws the checkpoints orange or red.
+    // The normal time is TomTom's free flow for that piece (about 9-11 km/h through the Woodlands booths, 14 Dec
+    // 2026), unless normalKmh sets one speed for all checkpoints. noShareClass: where there is no share (Tuas, older
+    // readings), the km/h alone on that class's B rules (since 15 Dec 2026; it was the time against a 10 km/h normal).
+    // null: grey.
+    immigration: { timeRatio: [1, 1.25, 2, 3], floorScore: 0, normalKmh: null, noShareClass: 'border_road' },
     // Which km/h feeds B: 'tiles' (the same TomTom flow tiles as the share, so A and B agree on the moment) or
     // 'route' (the route's own speeds, which also give the trip time). Either falls back to the other.
     speedSource: 'tiles',

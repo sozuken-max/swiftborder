@@ -11,7 +11,11 @@ const score = (input) => name(scoreOf(input));
 test('motorway and border road: the worse of share of normal (A) and km/h (B)', () => {
   assert.equal(score({ share: 0.9, kmh: 90, cls: 'motorway' }), 'green');
   assert.equal(score({ share: 0.9, kmh: 50, cls: 'motorway' }), 'yellow'); // B: 45-65
-  assert.equal(score({ share: 0.5, kmh: 70, cls: 'motorway' }), 'orange'); // A: 40-60%
+  assert.equal(score({ share: 0.35, kmh: 70, cls: 'motorway' }), 'orange'); // A: 30-40%
+  // A border road with a normal of about 85 km/h at 40: 47% of normal, yellow (orange before 15 Dec).
+  assert.equal(score({ share: 0.47, kmh: 40, cls: 'border_road' }), 'yellow');
+  assert.equal(score({ share: 0.5, kmh: 45, cls: 'motorway' }), 'yellow'); // A green from 50%, B 45-65
+  assert.equal(score({ share: 0.25, kmh: 90, cls: 'motorway' }), 'red'); // A: 20-30%
   assert.equal(score({ share: 0.9, kmh: 11, cls: 'border_road' }), 'red'); // B: 5-12
   assert.equal(score({ share: 0.9, kmh: 4, cls: 'border_road' }), 'dark_red');
   // The Causeway's last 488 m To Singapore, 17:22: TomTom 75% of a 27 km/h normal, 20 km/h. Green by share alone.
@@ -19,15 +23,20 @@ test('motorway and border road: the worse of share of normal (A) and km/h (B)', 
   assert.equal(score({ share: 0.07, kmh: 5, cls: 'border_road' }), 'dark_red');
 });
 
-test('immigration: time against normal time, never green', () => {
-  // The proposal's example, a 2-minute normal: 2 min yellow, 3 orange, 4 red, 6 dark red.
-  for (const [min, want] of [[2, 'yellow'], [3, 'orange'], [4, 'red'], [6, 'dark_red']]) {
+test('immigration: time against normal time', () => {
+  // A 2-minute normal: 2 to 2.5 min yellow, then orange to 4, red to 6, dark red from 6.
+  for (const [min, want] of [[2, 'yellow'], [2.4, 'yellow'], [2.5, 'orange'], [3, 'orange'], [4, 'red'], [6, 'dark_red']]) {
     assert.equal(score({ share: 2 / min, kmh: 5, cls: 'immigration' }), want, `${min} min`);
   }
-  assert.equal(score({ share: 1, kmh: 30, cls: 'immigration' }), 'yellow');
+  assert.equal(score({ share: 1, kmh: 30, cls: 'immigration' }), 'yellow'); // at the normal speed
+  assert.equal(score({ share: 1.2, kmh: 30, cls: 'immigration' }), 'green'); // faster than normal: rare
   assert.equal(score({ share: 0, kmh: 0, cls: 'immigration' }), 'dark_red');
-  // No share: the fallback normal speed (10 km/h) against km/h; 5 km/h is twice the time.
-  assert.equal(score({ share: null, kmh: 5, cls: 'immigration' }), 'red');
+  // No share (Tuas): km/h on border road B, 30/20/12/5.
+  for (const [kmh, want] of [[35, 'green'], [25, 'yellow'], [15, 'orange'], [7, 'red'], [3, 'dark_red']]) {
+    assert.equal(score({ share: null, kmh, cls: 'immigration' }), want, `${kmh} km/h`);
+  }
+  assert.deepEqual(scoreParts({ share: null, kmh: 15, cls: 'immigration' }), { a: null, b: 2, ratio: null, score: 2 });
+  assert.equal(name(scoreOf({ share: null, kmh: 15, cls: 'immigration' }, 0, { ...TRAFFIC, immigration: { ...TRAFFIC.immigration, noShareClass: null } })), 'unknown');
   // A fixed normal speed for every checkpoint, when set, wins over the share.
   assert.equal(name(scoreOf({ share: 1, kmh: 3, cls: 'immigration' }, 0, { ...TRAFFIC, immigration: { ...TRAFFIC.immigration, normalKmh: 9 } })), 'dark_red');
 });
@@ -44,7 +53,8 @@ test('missing or invalid data is unknown (grey), never green', () => {
 });
 
 test('hysteresis, when turned on: a value within the margin of the threshold it crossed keeps the colour before', () => {
-  const on = { ...TRAFFIC, hysteresis: { share: 0.03, kmh: 2, readings: 3, maxGapMin: 25 } };
+  // On the earlier A thresholds (80/60/40/20%), which these values were written for.
+  const on = { ...TRAFFIC, relative: [0.8, 0.6, 0.4, 0.2], hysteresis: { share: 0.03, kmh: 2, readings: 3, maxGapMin: 25 } };
   assert.equal(name(heldScore({ share: 0.79, kmh: 90, cls: 'motorway' }, 0, on)), 'green');
   assert.equal(name(heldScore({ share: 0.76, kmh: 90, cls: 'motorway' }, 0, on)), 'yellow');
   assert.equal(name(heldScore({ share: 0.81, kmh: 90, cls: 'motorway' }, 1, on)), 'yellow');
@@ -55,7 +65,7 @@ test('hysteresis, when turned on: a value within the margin of the threshold it 
 test('hysteresis off (the setting now): every reading stands alone', () => {
   assert.equal(TRAFFIC.hysteresis.share, 0);
   assert.equal(TRAFFIC.hysteresis.kmh, 0);
-  assert.equal(name(heldScore({ share: 0.79, kmh: 90, cls: 'motorway' }, 0)), 'yellow');
+  assert.equal(name(heldScore({ share: 0.49, kmh: 90, cls: 'motorway' }, 0)), 'yellow');
   assert.equal(name(heldScore({ share: 0.61, kmh: 25, cls: 'border_road' }, 2)), 'yellow');
 });
 
@@ -79,7 +89,7 @@ test('config: five colours, thresholds best first', () => {
 });
 
 test('score parts for the backend page: A, B and the checkpoint ratio beside the score', () => {
-  assert.deepEqual(scoreParts({ share: 0.46, kmh: 30, cls: 'border_road' }), { a: 2, b: 0, ratio: null, score: 2 });
+  assert.deepEqual(scoreParts({ share: 0.36, kmh: 30, cls: 'border_road' }), { a: 2, b: 0, ratio: null, score: 2 });
   assert.deepEqual(scoreParts({ share: 0.5, kmh: 5, cls: 'immigration' }), { a: null, b: null, ratio: 2, score: 3 });
   assert.deepEqual(scoreParts({ share: null, kmh: null, cls: 'border_road' }), { a: null, b: null, ratio: null, score: null });
   assert.equal(scoreParts({ closed: true, cls: 'motorway' }).score, 4);
