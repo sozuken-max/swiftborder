@@ -137,6 +137,7 @@
         import { TRAFFIC, REFRESH, CROSSINGS, DIRS } from '../linkpulse/js/config.js';
         import { loadRoutes, colourDetail, feedsNewest } from '../linkpulse/js/data.js';
         import { nextRefresh } from '../linkpulse/js/refresh.js';
+        import { shareFloors } from '../linkpulse/js/traffic.js';
 
         const $ = (s) => document.querySelector(s);
         const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -147,34 +148,30 @@
         const sw = (score, extra = '') => (score == null
             ? '<span class="sw none">–</span>'
             : `<span class="sw"><i style="--c:${TRAFFIC.colors[score]}"></i>${NAMES[score]}${extra}</span>`);
-        // A colour alone, its name in the tooltip and for screen readers (the A, B and C columns).
+        // A colour alone, its name in the tooltip and for screen readers (the A and B columns).
         const dot = (score) => (score == null ? '<span class="sw none">–</span>'
             : `<span class="sw" title="${NAMES[score]}"><i style="--c:${TRAFFIC.colors[score]}" role="img" aria-label="${NAMES[score]}"></i></span>`);
         const n = (v, d = 0) => (v == null || !Number.isFinite(v) ? '–' : v.toFixed(d));
-        // Normal km/h: ≈ the value where the rounding of now and share allows within ±15% of it, else that range.
-        const normalCell = (p) => {
-            if (p.normalKmh == null) return '–';
-            return (p.normalHi - p.normalLo) / 2 <= 0.15 * p.normalKmh ? `≈${n(p.normalKmh)}` : `${n(p.normalLo)}–${n(p.normalHi)}`;
-        };
+        // Normal km/h: one number, the range the rounding allows in the tooltip.
+        const normalCell = (p) => (p.normalKmh == null ? '–' : `≈${n(p.normalKmh)}`);
         const km = (m) => (m / 1000).toFixed(2);
 
         // ── Rules ───────────────────────────────────────────────────────────
         function rulesHtml() {
             const band = (floors, fmt) => floors.map((f, i) => `<tr><td>${sw(i)}</td><td>≥ ${fmt(f)}${i ? ` and &lt; ${fmt(floors[i - 1])}` : ''}</td></tr>`).join('')
                 + `<tr><td>${sw(4)}</td><td>&lt; ${fmt(floors.at(-1))}</td></tr>`;
-            const im = TRAFFIC.immigration, H = TRAFFIC.hysteresis;
-            const classes = Object.entries(TRAFFIC.absolute);
-            const ratioRows = [`<tr><td>${sw(im.floorScore)}</td><td>&lt; ${im.timeRatio[0]}×</td></tr>`,
-                ...im.timeRatio.map((r, i) => `<tr><td>${sw(Math.min(4, im.floorScore + i + 1))}</td><td>≥ ${r}×${im.timeRatio[i + 1] ? ` and &lt; ${im.timeRatio[i + 1]}×` : ''}</td></tr>`)].join('');
+            const H = TRAFFIC.hysteresis;
+            const rows = (rule) => {
+                const sf = shareFloors(rule), f2 = (x) => +x.toFixed(2);
+                return rule.kmh.map((k, i) => `<tr><td>${sw(i)}</td><td>≥ ${f2(sf[i])}${i ? ` and &lt; ${f2(sf[i - 1])}` : ''}</td><td>≥ ${k}${i ? ` and &lt; ${rule.kmh[i - 1]}` : ''} km/h</td></tr>`).join('')
+                    + `<tr><td>${sw(4)}</td><td>&lt; ${f2(sf.at(-1))}</td><td>&lt; ${rule.kmh.at(-1)} km/h</td></tr>`;
+            };
             return `
-                <div><h3>A · share of normal speed (all roads outside checkpoints)</h3><table><tbody>${band(TRAFFIC.relative, (f) => f.toFixed(2))}</tbody></table></div>
-                ${classes.map(([c, f]) => `<div><h3>B · km/h, ${esc(c.replace('_', ' '))}</h3><table><tbody>${band(f, (x) => `${x} km/h`)}</tbody></table></div>`).join('')}
-                <div><h3>C · inside a checkpoint: time against normal time</h3><table><tbody>${ratioRows}</tbody></table>
-                    <p class="muted">Ratio = ${im.normalKmh ? `${im.normalKmh} km/h ÷ km/h` : '1 ÷ share'}${im.noShareClass ? ` (no share, as at Tuas: km/h on B, ${im.noShareClass.replace('_', ' ')})` : ''}. ${im.floorScore ? 'Never green.' : 'TomTom’s speed through a checkpoint does not go over its free flow, so the ratio is 1 at best: yellow at best in practice.'}</p></div>
+                ${Object.entries(TRAFFIC.rules).map(([c, r]) => `<div><h3>${esc(c.replace('_', ' '))} · normal ${r.normalKmh} km/h</h3><table><thead><tr><th></th><th class="l">A · share</th><th class="l">B · km/h</th></tr></thead><tbody>${rows(r)}</tbody></table></div>`).join('')}
                 <div><h3>Which applies</h3>
-                    <p class="muted">Outside a checkpoint: the worse of A and B. Inside: C alone. Class: TomTom road type (${Object.entries(TRAFFIC.classes.roadTypes).map(([t, c]) => `${esc(t)} → ${esc(c)}`).join(', ')}, else ${esc(TRAFFIC.classes.defaultClass)}). Km/h: ${TRAFFIC.speedSource === 'tiles' ? 'the flow tile’s, else the route’s' : 'the route’s, else the tile’s'}.</p>
-                    <p class="muted">${H.share || H.kmh ? `Hold: a value within ${H.share} of share or ${H.kmh} km/h of the threshold it crossed keeps the colour before, over the last ${H.readings} readings (none more than ${H.maxGapMin} min apart). “Shown” is after the hold.` : 'Hold: off. Each reading is coloured on its own, so “Shown” is the worse of A and B (C in a checkpoint).'}</p>
-                    <p class="muted"><b>Now</b> km/h: TomTom’s flow tile, the speed on the road at this reading (to 1 km/h; steps of 5 before 15 Dec 2026). <b>Normal</b> km/h: TomTom’s free-flow speed for that road, what it does when clear, worked out as now ÷ share (≈ within ±15% from the rounding of now and share, else the range it allows; – where either is 0). <b>Share</b> = now ÷ normal, TomTom’s relative tile. <b>Route</b> km/h: TomTom Routing’s speed for the stretch (a range where several meet one piece), used only where the tile has no speed. Road names: OpenStreetMap.</p></div>`;
+                    <p class="muted">Every class: the ${TRAFFIC.combine === 'darker' ? 'worse' : 'lighter'} of A and B; no share: B alone (as at Tuas); no km/h: A alone. A’s floors are B’s at the class’s normal speed (km/h ÷ normal). Class: TomTom road type (${Object.entries(TRAFFIC.classes.roadTypes).map(([t, c]) => `${esc(t)} → ${esc(c)}`).join(', ')}, else ${esc(TRAFFIC.classes.defaultClass)}). Km/h: ${TRAFFIC.speedSource === 'tiles' ? 'the flow tile’s, else the route’s' : 'the route’s, else the tile’s'}.</p>
+                    <p class="muted">${H.share || H.kmh ? `Hold: a value within ${H.share} of share or ${H.kmh} km/h of the threshold it crossed keeps the colour before, over the last ${H.readings} readings (none more than ${H.maxGapMin} min apart). “Shown” is after the hold.` : `Hold: off. Each reading is coloured on its own, so “Shown” is the ${TRAFFIC.combine === 'darker' ? 'worse' : 'lighter'} of A and B.`}</p>
+                    <p class="muted"><b>Now</b> km/h: TomTom’s flow tile, the speed on the road at this reading (to 1 km/h; steps of 5 before 15 Dec 2026). <b>Normal</b> km/h: TomTom’s free-flow speed for that road, what it does when clear, worked out as now ÷ share (the range the rounding of now and share allows is in its tooltip; – where either is 0). <b>Share</b> = now ÷ normal, TomTom’s relative tile. <b>Route</b> km/h: TomTom Routing’s speed for the stretch (a range where several meet one piece), used only where the tile has no speed. Road names: OpenStreetMap.</p></div>`;
         }
 
         // ── Readings ────────────────────────────────────────────────────────
@@ -186,10 +183,10 @@
                 const imm = p.cls === 'immigration';
                 const held = p.shown !== p.score ? `<span class="held">held (now ${p.score == null ? '–' : NAMES[p.score]})</span>` : '';
                 return `<tr class="${imm ? 'cp' : ''}">
-                    <td class="l">${km(p.fromM)}–${km(p.toM)}</td><td>${Math.round(p.toM - p.fromM)}</td>
+                    <td class="l">${km(p.fromM)}</td><td>${Math.round(p.toM - p.fromM)}</td>
                     <td class="l road" title="${esc(roadName(routeId, p.fromM, p.toM, L, true))}">${esc(roadName(routeId, p.fromM, p.toM, L))}</td><td class="l">${esc(p.roadType || '–')}</td><td class="l">${esc(p.cls)}${p.zone ? `<span class="sub">${esc(p.zone)}</span>` : ''}</td>
-                    <td>${n(p.tileKmh)}</td><td>${p.routeKmhMax != null && p.routeKmhMax !== p.routeKmh ? `${n(p.routeKmh, 1)}–${n(p.routeKmhMax, 1)}` : n(p.routeKmh, 1)}</td><td>${n(p.share, 2)}</td><td title="${p.normalKmh == null ? 'No normal speed: share or km/h is 0 or missing' : `Rounding allows ${n(p.normalLo)}–${n(p.normalHi)} km/h`}">${normalCell(p)}</td>
-                    <td class="c">${imm ? '' : dot(p.a)}</td><td class="c">${imm ? '' : dot(p.b)}</td><td class="l">${imm ? (p.ratio == null ? '–' : `${dot(p.score)} ${n(p.ratio, 2)}×`) : ''}</td>
+                    <td>${n(p.tileKmh)}</td><td>${p.routeKmhMax != null && p.routeKmhMax !== p.routeKmh ? `${n(p.routeKmh, 1)}–${n(p.routeKmhMax, 1)}` : n(p.routeKmh, 1)}</td><td>${p.share == null ? '–' : p.share}</td><td title="${p.normalKmh == null ? 'No normal speed: share or km/h is 0 or missing' : `Rounding allows ${n(p.normalLo)}–${n(p.normalHi)} km/h`}">${normalCell(p)}</td>
+                    <td class="c">${dot(p.a)}</td><td class="c">${dot(p.b)}</td>
                     <td class="shown" style="--c:${p.shown == null ? TRAFFIC.unknown : TRAFFIC.colors[p.shown]}">${sw(p.shown)}${held}</td></tr>`;
             }).join('');
             return `<section class="card">
@@ -198,9 +195,9 @@
                 <div class="strip" aria-hidden="true">${strip}</div>
                 <div class="strip-scale"><span>0 km</span><span>${km(L)} km</span></div>
                 <div class="scroll"><table>
-                    <thead><tr><th class="l">km</th><th>m</th><th class="l">Road</th><th class="l">TomTom road type</th><th class="l">Class<span class="sub-h">checkpoint</span></th>
+                    <thead><tr><th class="l" title="Where the piece starts, from the route's start">km<span class="sub-h">from</span></th><th>m</th><th class="l">Road</th><th class="l">TomTom road type</th><th class="l">Class<span class="sub-h">checkpoint</span></th>
                         <th title="TomTom flow tile: the speed on the road now, to 1 km/h">Now<span class="sub-h">km/h, tile</span></th><th title="TomTom Routing's speed for the stretch: used only where the tile has none">Route<span class="sub-h">km/h</span></th><th title="Now ÷ normal, from TomTom's relative tile">Share<span class="sub-h">now ÷ normal</span></th><th title="TomTom's free-flow speed for the road: now ÷ share">Normal<span class="sub-h">km/h, free flow</span></th>
-                        <th class="c">A<span class="sub-h">share</span></th><th class="c">B<span class="sub-h">km/h</span></th><th class="l">C<span class="sub-h">time ratio</span></th><th class="l">Shown</th></tr></thead>
+                        <th class="c">A<span class="sub-h">share</span></th><th class="c">B<span class="sub-h">km/h</span></th><th class="l">Shown</th></tr></thead>
                     <tbody>${rows}</tbody></table></div>
             </section>`;
         }
@@ -240,12 +237,12 @@
 
         function csv() {
             if (!detail) return;
-            const head = ['reading_sgt', 'from_km', 'to_km', 'length_m', 'road', 'checkpoint', 'road_type', 'class', 'tile_kmh', 'route_kmh_min', 'route_kmh_max', 'share', 'normal_kmh', 'normal_kmh_lo', 'normal_kmh_hi', 'A', 'B', 'C_ratio', 'score', 'shown'];
+            const head = ['reading_sgt', 'from_km', 'to_km', 'length_m', 'road', 'checkpoint', 'road_type', 'class', 'tile_kmh', 'route_kmh_min', 'route_kmh_max', 'share', 'normal_kmh', 'normal_kmh_lo', 'normal_kmh_hi', 'A', 'B', 'score', 'shown'];
             const name = (s) => (s == null ? '' : NAMES[s]);
             const lines = [head.join(',')];
             for (const r of detail.readings) for (const p of r.pieces) {
                 lines.push([new Date(r.t).toLocaleString('sv-SE', { timeZone: 'Asia/Singapore' }), km(p.fromM), km(p.toM), Math.round(p.toM - p.fromM), roadName(detail.id, p.fromM, p.toM, r.distanceM || 1, true), p.zone || '', p.roadType || '', p.cls,
-                    p.tileKmh ?? '', p.routeKmh ?? '', p.routeKmhMax ?? '', p.share ?? '', p.normalKmh == null ? '' : p.normalKmh.toFixed(1), p.normalLo == null ? '' : p.normalLo.toFixed(1), p.normalHi == null ? '' : p.normalHi.toFixed(1), name(p.a), name(p.b), p.ratio == null ? '' : p.ratio.toFixed(2), name(p.score), name(p.shown)]
+                    p.tileKmh ?? '', p.routeKmh ?? '', p.routeKmhMax ?? '', p.share ?? '', p.normalKmh == null ? '' : p.normalKmh.toFixed(1), p.normalLo == null ? '' : p.normalLo.toFixed(1), p.normalHi == null ? '' : p.normalHi.toFixed(1), name(p.a), name(p.b), name(p.score), name(p.shown)]
                     .map((v) => (/[",]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : v)).join(','));
             }
             const a = document.createElement('a');
