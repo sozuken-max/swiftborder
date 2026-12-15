@@ -94,3 +94,15 @@ test('score parts for the backend page: A, B and the checkpoint ratio beside the
   assert.deepEqual(scoreParts({ share: null, kmh: null, cls: 'border_road' }), { a: null, b: null, ratio: null, score: null });
   assert.equal(scoreParts({ closed: true, cls: 'motorway' }).score, 4);
 });
+
+test('normal speed for the backend page: tile km/h / share, with the range rounding allows', async () => {
+  const { normalSpeed } = await import('../js/data.js');
+  const a = normalSpeed(15, 0.17); // 88 km/h, now to 1 km/h
+  assert.equal(Math.round(a.kmh), 88);
+  assert.ok(a.lo > 80 && a.hi < 96);
+  const old = normalSpeed(15, 0.17, 5); // the same reading in steps of 5: much wider
+  assert.ok(old.hi - old.lo > 25);
+  assert.equal(normalSpeed(0, 0.5), null);
+  assert.equal(normalSpeed(10, 0), null);
+  assert.equal(normalSpeed(null, 0.5), null);
+});
